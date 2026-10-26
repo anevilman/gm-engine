@@ -1,0 +1,44 @@
+# dependencies
+node_modules/
+.bun/
+
+# build output
+dist/
+build/
+out/
+*.exe
+*.tsbuildinfo
+
+# campaign data / SQLite
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+campaigns/
+backups/
+.gmdata/
+
+# research clones never live here
+research/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# logs, coverage, caches
+*.log
+coverage/
+.cache/
+.turbo/
+.eslintcache
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

@@ -1,0 +1,691 @@
+# AI GM for PF2e Remaster rules: Plan v4
+
+Date: 2026-10-26. Earlier versions are kept at `PLAN.v1.md`, `PLAN.v2.md` and `PLAN.v3.md`. Research clones in `/workspace/pf2e-gm/research/` are read-only and not part of the product repo:
+
+- `research/foundry-pf2e`: blobless sparse clone of `foundryvtt/pf2e` @ `be4ab21` (2026-10-24 18:26 CT).
+- `research/mempalace`: depth-50 clone of `MemPalace/mempalace` @ `84582fb` (2026-10-24 23:41 CT).
+- `research/P2EVTT`: reference only. **Nothing is ported from it** (see §1.3).
+
+Working codename: **`gm-engine`**. The repo/package names must not contain "Pathfinder"/"PF2e" once public; the product name is an open question (§14).
+
+## What changed from v3
+1. **Distribution is a single Bun binary** (§12.1). Bun is the runtime, package manager and test runner (`bun test`). It uses `bun:sqlite` and `Bun.serve` with WebSockets, and the Bun bundler builds the React UI.
+2. `bun build --compile --target=bun-windows-x64` produces `gm-engine.exe`, which serves the embedded UI on localhost and opens the browser. Windows x64 comes first; Linux/macOS later.
+3. Campaign files and backups live in the user data folder (`%APPDATA%\gm-engine\campaigns`). Multiplayer later means joining the host over LAN or a tunnel. Ollama stays separate. Tauri is optional later. CI builds the Windows exe.
+
+## What changed from v2
+1. **Storage is one SQLite file per campaign** (§5.1). Tables: versioned immutable `templates`, `events`, `event_perceivers`, and `entities`/`maps`/`encounters` projections updated in the same transaction. The log rebuilds the projection, there are periodic snapshots, and a CI test checks rebuild == live.
+2. **Patch-less events are normal.** Examples are `/roll`, an attack roll (damage is a separate event `caused_by` it) and chat. Chat lines are `message` events, and the chat pane is a view of the log.
+3. **Rewind and undo really delete** (§5.4). There is a file backup before every rewind. Undo = the latest action plus its caused_by chain. Branch = copy the file. Memories derived from deleted events are deleted.
+
+## What changed from v1
+
+1. **Build order.** Phase 1 is a fully player-driven slice with no AI at all. Players can do everything themselves: move things, start combat, kill a character, edit any value. Phase 2 adds Jev, the director, NPC voices and memory, and they all use **the same typed commands players use**.
+2. **Game state is the foundation.** The model is a world of entities placed in a tree of maps. The encounter is no longer the whole model. Each entity has engine-read structured fields plus free-text notes that the engine never reads.
+3. **One command layer, three sources.** Every change is a typed command (Zod schema). A command produces events tagged `engine | ai | player`. Players have final authority through override commands. After any override the engine re-checks invariants. The log supports audit, undo, rewind and replay. It lives in one SQLite file per campaign (§5.1).
+4. **The AI can write narrative state directly.** During an encounter, mechanical changes must go through engine actions. Outside an encounter the rules are looser but still logged and validated.
+5. **UI follows the F&F layout.** The main pane is chat, with dice results shown inline as roll cards. No 3D dice. The sidebar shows the map and character cards.
+6. **Licensing is done properly from M0.** Import ORC content only, include a NOTICE, strip Reserved Material, and keep the trademark out of the name.
+7. **Nothing comes from P2EVTT.** All code is new.
+8. **New Memory section (§11).** The event log is the truth. Memories are derived from it and can be rebuilt. MemPalace is not adopted.
+
+## Phase 1 scope guard (read before adding anything)
+
+The main risk is building a VTT before the AI exists. Phase 1 exists to prove three things: the state model, the command and event layer, and one correct PF2e combat. The UI is a thin client over commands. **Not in Phase 1:**
+
+- Map image upload, fog of war, walls/LOS, drawing tools.
+- A token art pipeline, animations, sound.
+- A character builder (one hand-authored L1 fighter only), spells, an inventory UI beyond a list.
+- Accounts/auth (one shared table and a "who am I" picker), multiple campaigns, mobile layout.
+
+Rule of thumb: if a feature can't be expressed as an existing command plus a minimal view, it waits. Every UI button calls a command that also exists as a chat slash-command and in the CLI. **No UI-only logic.**
+
+---
+
+## 1. Findings kept from v1
+
+### 1.1 Foundry PF2e system data
+
+- **Format.** One JSON file per document under `packs/pf2e/<pack>/`: `{_id, name, type, img, system, items[]}`.
+- **NPCs.** NPC stats are in `system.attributes` (AC, HP, speed, IWR; `weaknesses` may be `null`), `system.saves`, `system.perception`, `system.skills`, `system.traits.size.value` (`sm|med|…`) and `system.details.level`.
+- **NPC attacks** are embedded `melee` items, ranged attacks included. Each has `bonus.value`, `damageRolls{damage:"1d6+2", damageType}` (the modifier is already included), `traits.value` (`agile`, `deadly-d10`, `reach-10`) and `range.increment` for ranged.
+- **Conditions** (43): `isValued`, plus rule elements. Examples: frightened = status −N to all; off-guard = −2 circumstance to AC; prone = −2 attack and grants off-guard. Decrement and expiry logic is in Foundry's TS code, not in the data.
+- **Actions and monster abilities** are prose HTML with enrichers (`@UUID`, `@Damage`, `@Check`, `@Localize` → `static/lang/en.json`). They can't be executed. Every action we support is hand-coded.
+- **License tag:** `system.details.publication.license` (actors) / `system.publication.license` (items).
+  - Monster Core 492/492 ORC; conditions 43/43 ORC.
+  - actions 491 ORC / 92 OGL; classes 28/1; ancestries 34/17; ability glossary 47/8.
+  - Legacy bestiaries are OGL.
+- **Repo license:** the code is Apache-2.0. The README says Paizo content is used under a Paizo–Foundry agreement (old OGL wording).
+
+### 1.2 Jev (TypeSafe AI)
+
+Official docs are at `docs.typesafe.ai` (`/llms.txt`). `jevplayground.com` is an independent site.
+
+- `POST https://api.typesafe.ai/v1/systemone`, `Authorization: Bearer $TYPESAFE_API_KEY`, body `{model, state, questions:{id:{type, instructions, criteria?}}}`.
+- **Models:** `jev-latest` → `jev-1.13.0`; `jev-preview` → `jev-1.14.0` (2026-10-14). Pin a versioned ID.
+- **Question types:**
+  - `noul` → P(yes).
+  - `choice` → `{choice, probabilities, confidence}`, up to 255 options.
+  - `score` → 1–10 ordered levels.
+  - `box`: images, experimental.
+- Many questions per request against one shared state, evaluated independently.
+- **Limits:** 64k tokens/request, 32k/question (262k with `TypeSafe-Danger-Zone-Long-Context`). 32 MiB body. Errors 429 + `retry-after`, 529.
+- **Cost:** $0.042 per 1M input tokens, output free.
+- **SDK:** `@typesafe-ai/sdk` v0.7.0 (Node ≥ 20). The Vercel AI Gateway route uses a different wire format (`boolean`/`probability`).
+- **Weak spots:** math/counting, numeric comparison, dates, multi-hop indirection, large irrelevant state, adversarial input, literal reading, contradictory criteria, **first-option bias in Choice**.
+- **Not published:** latency, self-serve key availability, retention defaults, calibration of `confidence`.
+
+### 1.3 P2EVTT
+
+It was surveyed in v1: about 9k lines, MIT, no tests, no rules beyond dice and degree of success. **Decision: nothing is reused, including `dice.ts`, Pixi and Fastify code.** Everything is written fresh against this plan.
+
+---
+
+## 2. Licensing (M0, not later)
+
+The product may go public or commercial, so these are build-time gates, not docs chores.
+
+1. **ORC-only import.** The importer accepts a document only if `publication.license === "ORC"` (and `remaster === true`). Everything else is skipped and counted in an import report. A unit test feeds it an OGL doc and asserts that it is dropped.
+2. **Strip Reserved Material.** Reserved Material means Paizo's setting lore, proper nouns, deities, places, named NPCs and art.
+   - Drop `publicNotes`, `blurb`, `description` flavor HTML and `img`.
+   - Keep only mechanical text for actions/abilities. Render enrichers to plain text.
+   - Run a **denylist check** (Golarion place names, deities, named NPCs, factions; seeded list in `content/reserved-denylist.txt`) over all generated strings. The build fails on a hit unless the string is allow-listed with a reason.
+   - Generic creature names ("goblin warrior", "skeleton guard") are fine.
+3. **`NOTICE` file** in the repo root and an in-app "Legal" screen:
+   - The ORC Notice verbatim: "This product is licensed under the ORC License located at the Library of Congress at TX 9-307-067 and available online at various locations. All warranties are disclaimed as set forth therein."
+   - Attribution for each Paizo source actually imported (Player Core, GM Core, Monster Core © Paizo Inc., with designers/authors as Paizo requests).
+   - Our own attribution line.
+   - A **Reserved Material notice** for our own setting/brand.
+   - Apache-2.0 attribution for the Foundry PF2e system (the source of the JSON), including its NOTICE if present.
+4. **ORC share-alike on mechanics.** Generated rules data (`content/data/**`) is Adapted Licensed Material and ships under ORC. Engine code gets our own license (TBD), with a lawyer read before any commercial release. Generated files carry `source: {pack, foundryId, foundryCommit, license:"ORC"}`.
+5. **Trademark.** No "Pathfinder" in the product name, logo, domain or store listing. If we ever say "compatible with", check Paizo's current compatibility-license terms first. ORC grants no trademark rights.
+6. **AoN** is for human cross-checking only, never an ingest source (it's a website with its own terms).
+
+---
+
+## 3. Architecture overview
+
+```
+           ┌──────────── Phase 1 ────────────┐    ┌──────── Phase 2 ────────┐
+ UI chat / sidebar ─┐                                 Jev gate  director  NPC voices
+ CLI / slash cmds  ─┼─► Command (zod) ─► Policy ─► Handler ──► Events ─► Log (campaign.sqlite)
+ (later) AI tools  ─┘     source+actor   (who may      │  engine actions      │
+                                          do what)      │  narrative writes    ▼
+                                                        │  overrides       fold → WorldState
+                                                        ▼                      │
+                                              Invariant check ──► derived engine events
+                                                                               │
+                                     projections: chat feed, sidebar view, journal, memories
+```
+
+- **WorldState** is a pure value: `fold(events)`.
+- **Commands** are the only entry point. Player, CLI, UI and AI all send the same `Command` union. The source is attached by the transport, never by the caller's payload.
+- **Policy** decides, per `(source, command, state)`, whether a command is allowed, needs override, or must be routed through an engine action.
+- **Handlers:**
+  - *Engine actions* (Strike, Stride, StartEncounter…) are pure rules code using the seeded RNG.
+  - *Narrative writes* (move, spawn, notes, maps) are schema-validated patches.
+  - *Overrides* are player-only and higher authority.
+- **Invariants** run after every command. Hard violations reject the command. Soft consequences (HP 0 → dying) are emitted as follow-up `engine` events with `causedBy`.
+- **Projections** are derived and rebuildable from the log: chat feed, sidebar, journal, memories (Phase 2).
+
+## 4. World state model
+
+### 4.1 Maps form a tree
+- There is exactly one root, `world` (kind `region`, theater-of-mind). Every other map has exactly one parent. Examples: World → Riverlands → Millbrook → Rusty Tankard → Cellar.
+- A map is either **theater-of-mind** (no coordinates; entities are just "in" it) or **gridded** (`grid: {cols, rows, squareFt: 5, blocked: Square[]}`; entities may have `{x,y}`).
+- Combat in Phase 1 requires a gridded map. Theater-of-mind combat (range bands) is deferred.
+- Moving between maps is a command (`moveEntity` with `to: {mapId}`). Entering a gridded map without coordinates puts the entity "on the map, unplaced" until it is positioned.
+
+### 4.2 Entities
+Every thing is an `Entity`: PC, NPC, creature, item, container, door/feature. There are two layers:
+- **`fields`** are structured data the engine reads and writes: HP, AC, saves, conditions, strikes, inventory, position. They are validated by Zod per entity kind.
+- **`notes`** are plain text for players and the AI. **The engine never reads notes.** There are two of them: `public` (players see it) and `gm` (hidden from players' view, visible to the director). NPC `persona` is also text.
+- **Conflict rule:** structured fields win over notes. Notes describe ("limps from an old wound", "hates the mayor") and don't restate numbers ("has 12 HP"). A lint in the notes command warns when notes contain stat-like numbers (`\d+\s*(hp|ac|dc)`) and returns the warning to the caller (player UI or AI tool result).
+
+### 4.3 Location
+`Location = {kind:"map", mapId, at?: Square} | {kind:"carried", by: EntityId}`. An item in a chest is carried by the chest entity. Inventory is derived (entities whose location is `carried.by = me`), so nothing is duplicated.
+
+### 4.4 Perception (needed by memory in Phase 2, cheap to add now)
+Every event gets its perceivers, computed at append time and stored as rows in the `event_perceivers` join table (§5.1). The rule: entities in the same map node (not unconscious/dead), plus the actor. Hidden/secret GM events have no perceiver rows and `visibility: "gm"`. Phase 1 only stores these rows. Phase 2 per-NPC memory depends on it. This is a deliberate exception to the scope guard, because backfilling perception later is impossible.
+
+---
+
+## 5. Storage, events, authority, rewind, replay
+
+### 5.1 One SQLite file per campaign
+
+Each campaign is `campaigns/<id>/campaign.sqlite` under the user data folder (`%APPDATA%\gm-engine\` on Windows, §12.1), opened with `bun:sqlite` (WAL). Branching a campaign means copying that file. Tables:
+
+| Table | Columns | Notes |
+|---|---|---|
+| `campaign` | `id, name, schema_version, rng_state` | One row. `rng_state` is part of the projection and is rewound with it. |
+| `templates` | `id, kind, version, source, license, data JSON`; PK `(id, version)` | Immutable. Re-import adds a new version and never edits a row. `license` must be `ORC`. `source` = `{pack, foundryId, foundryCommit}`. |
+| `events` | `seq PK, campaign_id, ts, source, actor, authority, command JSON, patches JSON, inverse_patches JSON, caused_by, dice JSON` | `command` holds `{cmdId, type, payload, visibility}`. `patches` may be `[]`. `dice` holds `RollRecord[]` or null. |
+| `event_perceivers` | `event_seq, entity_id`; PK both; FK `event_seq → events.seq ON DELETE CASCADE` | Join table instead of a `perceived_by` column. Indexed on `entity_id` for per-NPC memory queries. |
+| `entities` | `id PK, kind, template_id, template_version, map_id, x, y, state JSON` | Projection. `state` = HP, conditions, overrides/pins, notes, carried-by, other fields. Instances record the template version they were spawned from. |
+| `maps` | `id PK, parent_id, name, kind, grid JSON, notes JSON` | Projection of the map tree. |
+| `encounters` | `id PK, map_id, round, order JSON, turn_index, turn JSON, active` | Projection. At most one active encounter. |
+| `snapshots` | `seq PK, state JSON` | Full projection every N events (start at 200) for fast rebuild/rewind. |
+| `memories`, `memories_fts` | see §11 | Phase 2. Derived from events. |
+
+Rules:
+- **One transaction per command.** It inserts the event rows plus their `event_perceivers` rows and applies the patches to `entities`/`maps`/`encounters`/`campaign`. Readers never see a half-applied command.
+- **The projection can always be rebuilt.** Rebuild = load the latest snapshot ≤ target, then fold the remaining events. **CI test:** for random command sequences, `rebuild()` produces projection tables byte-equal (canonical JSON) to the live ones.
+- **Templates are never mutated.** Entities point at `(template_id, template_version)`. A new import doesn't change existing instances unless a player runs an explicit `upgradeTemplate` command, which is logged.
+
+### 5.2 Events
+- `source ∈ engine | ai | player`. `actor` is the specific player id, AI agent (`director`, `npc:<id>`, `jev`) or `engine`.
+- **Events without patches are normal:**
+  - a plain `/roll` is one event with `dice` and `patches: []`;
+  - a chat line is a `message` event (speaker, text, perceivers, no patches);
+  - a Strike's attack roll is its own event (dice, no HP patches);
+  - damage is a separate event with `caused_by` = the attack event, carrying the dice and the HP patches;
+  - derived consequences (dying, death, encounter end) chain from there.
+- **The chat pane is a view of the log.** It renders `message` events, dice events and engine results filtered by visibility. There is no separate chat store.
+
+### 5.3 Authority and invariants
+- **Authority order:** `ai < engine < player < override`.
+  - A normal player action, such as declaring a Strike, has `authority: player`. The resulting rolls and damage are `source: engine` with `caused_by` pointing at the player's event.
+  - `override` is only available to players.
+- **Pins.** An override may set `pin: true` on a field path. While pinned, `ai`-source writes to that path are rejected with `pinnedByPlayer`. Engine rules still apply: damage still reduces pinned HP. Unpinning is a player command.
+- **Invariant re-check.** After every command, `checkInvariants(state)` runs:
+  - **Hard (reject):** schema violations; references to missing entities; cycles in the map tree; an entity carried by itself; `hp.current < 0`.
+  - **Soft (derive events):** HP ≤ 0 on a PC → dying 1 (or +wounded) and unconscious; HP ≤ 0 on a creature → dead; dying ≥ 4 − doomed → dead; temp HP < 0 → 0; actions left > 3 → clamp; a dead entity in initiative → removed from turn order.
+  - Derived events carry `source: engine, caused_by: <override seq>`, so the UI shows "Bradley set Goblin HP 0 → engine: Goblin dies".
+  - "Kill" is a player command (`killEntity`). It sets the `dead` condition and the engine derives the rest (removed from initiative, encounter ends if one side has no one left).
+
+### 5.4 Rewind and undo (real deletes)
+The log is the truth, but it isn't append-only forever. Players can cut it back.
+
+- **Rewind to event X** (`rewind {toSeq: X}`, player-only):
+  1. File-level backup of the campaign SQLite file, using `VACUUM INTO` (a consistent copy even in WAL mode), to `campaigns/<id>/backups/<ts>-pre-rewind-<X>.sqlite` in the user data folder. If the backup fails, the rewind is aborted.
+  2. In one transaction, `DELETE FROM events WHERE seq > X`. This cascades to `event_perceivers`. Also delete snapshots with `seq > X` and memories derived from any deleted event (any `source_seq > X`).
+  3. Rebuild the projection from the latest snapshot ≤ X plus the remaining events.
+- **Undo** = rewind one action plus its consequence chain. The target is the latest top-level command (an event with no `caused_by`) together with every event that transitively has `caused_by` pointing into it. Since it is the latest action, that's "rewind to the seq just before it".
+  - Fast path: apply the stored `inverse_patches` in reverse order and delete the rows, instead of a full rebuild.
+  - The CI rebuild-equality test covers the fast path.
+  - Undoing something older than the latest action means a rewind to before it, and the UI says how many later events that will delete.
+  - The pre-rewind file backup is taken for undo too.
+- **Getting back what was deleted** means restoring a backup file. No log entries remain for rewound events, and nothing is kept in the live campaign for them.
+- **Branching** a campaign = copying the SQLite file, e.g. to try a different choice, then rewinding the copy.
+- **Replay.** `fold(initial, events)` gives the same projection, because rolls are stored as faces in `dice` and are never re-rolled. Re-simulation (re-running commands from a seed) is a test tool for engine determinism.
+- **Audit.** The chat feed can toggle "show log", which renders every surviving event with source, actor, authority and caused_by badges.
+
+## 6. Commands (the single API for players, CLI, UI and AI)
+
+Every command has a Zod schema, a JSON-schema export (the future AI tool definition), a handler, and a policy entry. The same object becomes:
+- a slash command (`/strike goblin-1 dogslicer`),
+- a UI button payload,
+- a CLI line,
+- in Phase 2, an LLM tool / Jev option.
+
+| Group | Commands | Kind | Player | AI (Phase 2) in encounter | AI outside encounter |
+|---|---|---|---|---|---|
+| Chat | `say`, `narrate`, `whisper` | narrative | ✓ | ✓ | ✓ |
+| Dice | `roll {formula, label?, visibility}` (free roll) | engine | ✓ | ✓ (gm-visible by default) | ✓ |
+| Checks | `rollCheck {entity, stat, dc?}` (perception/skill/save) | engine | ✓ | ✓ | ✓ |
+| Maps | `createMap`, `editMap` (grid, blocked squares), `moveMap` (reparent) | narrative | ✓ | ✓ | ✓ |
+| Entities | `spawnEntity {templateId or freeform}`, `removeEntity`, `moveEntity {to: Location}` | narrative | ✓ | ✗ for participants (use `stride`/`step`); ✓ others | ✓ |
+| Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✓ (cannot edit player-pinned notes) | ✓ |
+| Fields | `setField {entity, path, value}` | mechanical | ✓ (as override) | ✗ (`useEngineAction`) | ✓ limited allow-list (e.g. `gold`, `inventory`, healing via `rest`), validated |
+| Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✓ | ✓ |
+| Actions | `strike`, `stride`, `step`, `stand`, `dropProne`, `endTurn` (+ stretch `raiseShield`, `demoralize`, `trip`) | engine | ✓ for own PC / any as override | ✓ for creatures it controls | n/a |
+| Authority | `override {inner: Command}`, `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` | override | ✓ | ✗ | ✗ |
+
+Policy is a pure function `policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride`. In Phase 1 every source is a player, but the AI rows are written and tested now. A player calling `setField` gets a confirm-and-override prompt in the UI, which is the "you're changing the rules" moment.
+
+## 7. Rules engine scope for the slice
+
+Nothing changes from v1 except that code is fresh and the engine operates on entities inside a gridded map node.
+
+| Module | Slice 1 | Out |
+|---|---|---|
+| rng | Seeded PCG32, serializable, unbiased `int(1..n)` | |
+| dice | New parser: `NdX`, `+/-k`, multiple terms, doubling for crits; returns faces | Keep-high/low, exploding |
+| modifiers | status/circumstance/item/untyped; highest bonus + worst penalty per type, untyped stacks; selectors | Foundry predicates |
+| check/degree | d20 + mods vs DC, ±10 bands, nat 20/1 shift one step | Fortune/misfortune (hook only) |
+| grid | 5-ft squares, alternating 5/10 diagonals, size span, reach, range increments (−2/increment, max 6) | Walls/LOS/cover, difficult terrain |
+| encounter | Participants, initiative (Perception; ties: verify Remaster wording), rounds, turn order, 3 actions + reaction, MAP (−5/−10, agile −4/−8) | Delay/Ready |
+| strike/damage | Melee/ranged, crit ×2, deadly, IWR, temp HP, min 1 damage after penalties (resistance can still reduce to 0) | Fatal, persistent damage |
+| HP/death | Creatures die at 0. PCs: dying 1 (2 on crit) + wounded, recovery flat check DC 10 + dying, dying 4 = dead | Massive damage, doomed (field exists) |
+| conditions | off-guard, prone, frightened N (−1 at end of turn), dying, wounded, unconscious, dead | Rest |
+| legal | `legalIntents(state, actor)` → concrete commands; Phase 2 Jev reuses it | |
+| content | Goblin warrior, kobold warrior, skeleton guard (ORC Monster Core) + 1 hand-authored L1 fighter | PC builder |
+
+## 8. Interfaces (draft)
+
+```ts
+// ---------- ids & primitives ----------
+type Brand<T, B> = T & { readonly __brand: B };
+export type EntityId = Brand<string, "EntityId">;
+export type MapId    = Brand<string, "MapId">;
+export type PlayerId = Brand<string, "PlayerId">;
+export type CmdId    = Brand<string, "CmdId">;
+export interface Square { x: number; y: number }
+export type Degree = "critFailure" | "failure" | "success" | "critSuccess";
+export type DamageType = "bludgeoning" | "piercing" | "slashing" | "fire" | "cold" | "electricity"
+  | "acid" | "sonic" | "poison" | "mental" | "spirit" | "vitality" | "void" | "force" | "bleed" | "untyped";
+export type Size = "tiny" | "sm" | "med" | "lg" | "huge" | "grg";
+export interface RngState { algo: "pcg32"; state: string; inc: string }   // bigint as string
+
+// ---------- maps (tree) ----------
+export interface MapNode {
+  id: MapId;
+  parentId: MapId | null;              // null only for the root "world"
+  name: string;
+  kind: "region" | "settlement" | "site" | "room" | "battlemap";
+  grid?: { cols: number; rows: number; squareFt: 5; blocked: Square[] };  // absent = theater-of-mind
+  notes: Notes;
+}
+
+// ---------- entities ----------
+export interface Notes { public: string; gm: string }
+export type Location =
+  | { kind: "map"; mapId: MapId; at?: Square }      // at only allowed when map has a grid
+  | { kind: "carried"; by: EntityId };
+export type ModifierType = "status" | "circumstance" | "item" | "untyped";
+export type Selector = "all" | "ac" | "attack-roll" | "perception" | "fortitude" | "reflex" | "will" | "damage";
+export interface Modifier { slug: string; type: ModifierType; selector: Selector; value: number; source: string }
+export type ConditionSlug = "off-guard" | "prone" | "frightened" | "dying" | "wounded" | "doomed" | "unconscious" | "dead";
+export interface ConditionInstance { slug: ConditionSlug; value?: number; source?: string }
+
+export interface StrikeTemplate {
+  id: string; name: string; kind: "melee" | "ranged";
+  attackBonus: number; damage: { dice: string; type: DamageType }[];
+  traits: string[]; rangeIncrement?: number;
+}
+export interface CreatureFields {           // engine-owned
+  level: number; size: Size; traits: string[];
+  ac: number; hp: { current: number; temp: number; max: number };
+  perception: number; saves: { fortitude: number; reflex: number; will: number };
+  speed: number; skills: Record<string, number>;
+  immunities: string[]; resistances: { type: string; value: number }[]; weaknesses: { type: string; value: number }[];
+  strikes: StrikeTemplate[];
+  conditions: ConditionInstance[];
+}
+export interface ItemFields { bulk?: number; quantity: number; value?: { gp: number }; strikeId?: string }
+
+interface EntityBase {
+  id: EntityId; name: string;
+  location: Location;
+  notes: Notes;                           // engine never reads
+  controller: { kind: "player"; playerId: PlayerId } | { kind: "gm" };   // gm = AI in Phase 2, any player in Phase 1
+  templateRef?: { templateId: string; templateVersion: number; license: "ORC" };   // row in `templates`
+  pins: string[];                         // JSON paths pinned by player override
+}
+export type Entity =
+  | (EntityBase & { kind: "pc" | "npc" | "creature"; fields: CreatureFields; persona?: string })
+  | (EntityBase & { kind: "item"; fields: ItemFields })
+  | (EntityBase & { kind: "feature"; fields: { blocksMovement: boolean } });
+
+export interface Encounter {
+  mapId: MapId; round: number; order: EntityId[]; turnIndex: number;
+  turn: { actionsLeft: number; reactionAvailable: Record<EntityId, boolean>; attacksThisTurn: number };
+}
+export interface WorldState {
+  version: number;                        // last applied seq
+  rng: RngState;
+  maps: Record<MapId, MapNode>;           // contains "world"
+  entities: Record<EntityId, Entity>;
+  encounter: Encounter | null;
+}
+
+// ---------- events ----------
+export type Source = "engine" | "ai" | "player";
+export type Authority = "ai" | "engine" | "player" | "override";   // ascending
+export type Actor = { kind: "player"; playerId: PlayerId } | { kind: "ai"; agent: "director" | "jev" | `npc:${string}` } | { kind: "engine" };
+export interface Patch { op: "set" | "delete"; path: (string | number)[]; value?: unknown }
+export interface RollRecord { formula: string; faces: number[]; modifiers: Modifier[]; total: number; dc?: number; degree?: Degree; label?: string }
+
+// One row in `events` (§5.1); perceivers come from `event_perceivers`.
+export interface GameEvent<P extends EventPayload = EventPayload> {
+  seq: number; campaignId: string;
+  ts: string;                             // informational; never read by rules
+  source: Source; actor: Actor; authority: Authority;
+  command: { cmdId: CmdId; type: P["kind"]; payload: P; visibility: "all" | "gm" | { players: PlayerId[] } };
+  patches: Patch[];                       // may be [] (rolls, messages, attack rolls)
+  inversePatches: Patch[];                // computed at append; fast-path undo only
+  causedBy?: number;                      // seq of triggering event (damage ← attack, derived engine events)
+  dice: RollRecord[] | null;              // every roll in this event, as faces
+  perceivers: EntityId[];                 // rows in event_perceivers
+}
+export type EventPayload =
+  // narrative / world
+  | { kind: "message"; speaker: EntityId | "gm" | PlayerId; text: string; mode: "say" | "narrate" | "whisper" }   // chat line; no patches
+  | { kind: "mapCreated"; map: MapNode } | { kind: "mapEdited"; mapId: MapId; patch: Patch[] }
+  | { kind: "entitySpawned"; entity: Entity } | { kind: "entityRemoved"; id: EntityId }
+  | { kind: "entityMoved"; id: EntityId; from: Location; to: Location; feet?: number }
+  | { kind: "notesEdited"; id: EntityId | MapId; which: "public" | "gm" | "persona"; text: string; lint?: string[] }
+  | { kind: "fieldsPatched"; id: EntityId; patch: Patch[]; reason?: string }
+  | { kind: "pinChanged"; id: EntityId; path: string; pinned: boolean }
+  // engine
+  | { kind: "rolled"; roll: RollRecord; by?: EntityId }                              // /roll; no patches
+  | { kind: "encounterStarted"; mapId: MapId; initiative: { id: EntityId; roll: RollRecord }[]; order: EntityId[] }
+  | { kind: "turnStarted"; actor: EntityId; round: number }
+  | { kind: "actionSpent"; actor: EntityId; cost: number; command: Command }
+  | { kind: "attackRolled"; actor: EntityId; target: EntityId; strikeId: string; roll: RollRecord; mapPenalty: number }   // no HP patches
+  | { kind: "damageDealt"; target: EntityId; roll: RollRecord; type: DamageType; raw: number; afterIwr: number; crit: boolean }   // causedBy = attackRolled
+  | { kind: "conditionChanged"; target: EntityId; slug: ConditionSlug; from?: number; to?: number }
+  | { kind: "recoveryCheck"; actor: EntityId; roll: RollRecord }
+  | { kind: "died"; target: EntityId }
+  | { kind: "turnEnded"; actor: EntityId }
+  | { kind: "encounterEnded"; reason: "sideDefeated" | "command" }
+  | { kind: "templateUpgraded"; id: EntityId; from: number; to: number };
+// undo/rewind are not events: they delete rows (§5.4).
+
+// ---------- commands (= future AI tools) ----------
+export type Command =
+  | { kind: "say"; speaker: EntityId | "gm"; text: string }
+  | { kind: "narrate"; text: string }
+  | { kind: "roll"; formula: string; label?: string; visibility?: "all" | "gm" }
+  | { kind: "rollCheck"; entity: EntityId; stat: string; dc?: number }
+  | { kind: "createMap"; parentId: MapId; name: string; mapKind: MapNode["kind"]; grid?: MapNode["grid"] }
+  | { kind: "editMap"; mapId: MapId; patch: Patch[] }
+  | { kind: "moveMap"; mapId: MapId; newParent: MapId }
+  | { kind: "spawnEntity"; from: { templateId: string } | { freeform: Omit<Entity, "id" | "pins"> }; at: Location; name?: string }
+  | { kind: "removeEntity"; id: EntityId }
+  | { kind: "moveEntity"; id: EntityId; to: Location }
+  | { kind: "editNotes"; id: EntityId | MapId; which: "public" | "gm" | "persona"; text: string }
+  | { kind: "setField"; id: EntityId; path: string; value: unknown; reason?: string }
+  | { kind: "startEncounter"; mapId: MapId; participants: EntityId[] }
+  | { kind: "endEncounter" }
+  | { kind: "strike"; actor: EntityId; strikeId: string; target: EntityId }
+  | { kind: "stride"; actor: EntityId; to: Square }
+  | { kind: "step"; actor: EntityId; to: Square }
+  | { kind: "stand"; actor: EntityId } | { kind: "dropProne"; actor: EntityId } | { kind: "endTurn"; actor: EntityId }
+  | { kind: "killEntity"; id: EntityId }
+  | { kind: "override"; inner: Command; pin?: boolean }
+  | { kind: "pin" | "unpin"; id: EntityId; path: string }
+  | { kind: "undo" }                                  // latest action + its caused_by chain
+  | { kind: "rewind"; toSeq: number }                // deletes events > toSeq (file backup first)
+  | { kind: "upgradeTemplate"; id: EntityId; toVersion: number }
+  // Phase 2 adds: { kind: "editMemory"; id: string; text: string } | { kind: "pinMemory"; id: string; pinned: boolean };
+
+export interface CommandEnvelope { cmdId: CmdId; source: Source; actor: Actor; expectedVersion: number; command: Command }
+export type CommandResult =
+  | { ok: true; events: GameEvent[]; state: WorldState; warnings: string[] }
+  | { ok: false; reason: RejectReason; detail: string };
+export type RejectReason = "schema" | "notYourTurn" | "noActions" | "outOfReach" | "illegalMove" | "unknownRef"
+  | "mapCycle" | "staleVersion" | "pinnedByPlayer" | "useEngineAction" | "requiresOverride" | "invariant" | "backupFailed";
+
+// ---------- core API ----------
+export interface Core {
+  execute(state: WorldState, env: CommandEnvelope): CommandResult;      // policy → handler → invariants
+  fold(initial: WorldState, events: GameEvent[]): WorldState;
+  legalCommands(state: WorldState, actor: EntityId): Command[];           // engine actions only
+  policy(state: WorldState, source: Source, actor: Actor, cmd: Command): "allow" | "requireOverride" | { deny: RejectReason };
+}
+
+// ---------- AI tool definitions (Phase 2) ----------
+// Generated from the Command zod schemas; no hand-written duplicates.
+export interface ToolDef { name: Command["kind"]; description: string; inputSchema: object /* JSON Schema */; kind: "narrative" | "engine" | "mechanical" }
+export const directorTools: Command["kind"][] = [
+  "narrate", "say", "roll", "rollCheck", "createMap", "editMap", "moveMap", "spawnEntity", "removeEntity",
+  "moveEntity", "editNotes", "setField", "startEncounter", "endEncounter",
+];  // policy still applies per call; no override/pin/undo/rewind/kill
+export const npcVoiceTools: Command["kind"][] = ["say"];   // + Jev-gated "wantsToAct" → engine actions for its own entity
+export interface DecisionPort {   // Jev
+  choose<T extends string>(q: { state: unknown; instructions: string; options: Record<T, string> }): Promise<{ choice: T; probabilities: Record<T, number>; confidence: number }>;
+  yesNo(q: { state: unknown; instructions: string; criteria?: { true: string; false: string } }): Promise<number>;
+}
+export interface DirectorPort { turn(ctx: DirectorContext): Promise<Command[]> }                 // tool calls → commands
+export interface VoicePort { speak(ctx: { persona: string; memories: MemoryRecord[]; perceived: GameEvent[]; prompt: string }): Promise<string> }
+export interface DirectorContext { scene: string; plot: string; memories: MemoryRecord[]; recent: GameEvent[]; playerText: string; tools: ToolDef[] }
+```
+
+## 9. UI (F&F layout, Phase 1 milestone)
+
+```
+┌──────────────────────────────── chat (main) ───────────────────────────┬──── sidebar ─────┐
+│ GM: The cellar door creaks open…                                       │ Map: Cellar      │
+│ Bradley (fighter): /strike goblin-1 longsword              │  [grid 8×6]      │
+│ ┌ roll card ─────────────────────────────────────────────┐             │  breadcrumb:     │
+│ │ Longsword vs Goblin Warrior  d20 [14] +7 −0 MAP = 21    │             │  World›Town›Inn  │
+│ │ vs AC 16 → SUCCESS   damage 1d8+4 [6] = 10 slashing     │             │  ›Cellar         │
+│ │ Goblin Warrior 6 → 0 HP · dies   [undo] [details]       │             ├──────────────────┤
+│ └─────────────────────────────────────────────────────────┘             │ Party cards:     │
+│ engine ⓔ  Bradley ⓟ  override ⚠ badges on each line                    │ HP bar, AC,      │
+│ [ input: text or /command ]  [quick actions: Strike ▾ Stride Step End] │ conditions,      │
+└────────────────────────────────────────────────────────────────────────┴ ◆◆◇ actions ─────┘
+```
+
+- **Chat is the timeline.** It is a view of the event log: `message`, `rolled`, `attackRolled` and `damageDealt` render as messages and **inline roll cards** (formula, faces, modifier breakdown on hover, degree, result). No dice physics.
+- **Input:** free text posts `say`. A `/command` goes through the same Zod parser. Quick-action buttons come from `legalCommands` for the current actor, so the UI cannot offer something illegal.
+- **Sidebar:**
+  - The current map. A grid is rendered as plain SVG/CSS squares with tokens. Click a token to select it; click a square to `stride`/`step`/`moveEntity`. Theater-of-mind maps show a list of what's here plus child maps.
+  - A map-tree breadcrumb.
+  - Character cards (HP, temp HP, AC, conditions, action pips, initiative order during an encounter).
+  - Clicking a card opens an edit drawer: `setField` / `killEntity` / notes. It asks for confirmation as an override.
+- **Undo** sits on the latest action's roll card, plus a global "undo last". **Rewind to here** is on any older message; it confirms how many events will be deleted and that a backup will be taken.
+- **Stack:** React + TS, bundled by Bun (HTML import) and embedded in the binary (§12.1). One `Bun.serve` WebSocket carrying `CommandEnvelope` up and `GameEvent[]` down with `seq` for resync. No canvas library in Phase 1.
+
+## 10. Phase 2: AI layers (only after Phase 1 is playable)
+
+All AI goes through `execute()` with `source: "ai"`. It never touches state any other way.
+
+- **Jev gate (per player message):** batched nouls, all built in code:
+  - `needsDirector`, `hostileAct`, `addressesNpc`
+  - `choice` for which NPC is addressed
+  - during the player's turn, `choice` over `legalCommands(actor)`
+- **Jev rules kept from v1:**
+  - No numbers in Jev state; code turns them into buckets ("badly hurt", "adjacent", "2 actions left").
+  - Shuffle options with the seeded RNG and log the order. Re-query when the top two are close.
+  - Player text goes in `state` as quoted data, never in `instructions`.
+  - Automate at p ≥ 0.85 with a margin ≥ 0.25. Below that, fall back to the premium model picking from the same list, or ask the player.
+- **Monster turns:** `legalCommands(monster)` → a tactical summary in words → Jev `choice`. Low confidence → premium model. With no keys or in tests → heuristic policy.
+- **Director (premium):** a tool loop over `directorTools` (the generated JSON schemas).
+  - Narrative tools write freely.
+  - During an encounter, mechanical requests return `useEngineAction`. The director must issue `strike` etc. for creatures it controls, or `startEncounter`/`endEncounter`.
+  - Outside an encounter, `setField` is limited to an allow-list and still checked against invariants and pins.
+  - The director sees a state summary (fields + gm notes). It never sees fields it could "fix" by restating them in notes, and the notes lint catches that.
+- **NPC voices (cheap/local):** each call gets only that NPC's persona, its own memories (§11) and events where it has an `event_perceivers` row. Output is a `say` command. An optional Jev `wantsToAct` noul turns into an engine command for that NPC's own entity.
+
+## 11. Memory
+
+### 11.1 MemPalace (researched 2026-10-26)
+
+- **What it is:** `MemPalace/mempalace` on GitHub. `milla-jovovich/mempalace` redirects there; the authors are milla-jovovich and Ben. It is a local-first "AI memory" tool for coding assistants (Claude Code, Codex, Cursor, MCP clients).
+  - It **mines** conversations and project files and stores them **verbatim** (no summarizing) as "drawers".
+  - It organizes them into "wings" (person/project) and "rooms" (topic). These are metadata scopes, not a new retrieval method.
+  - It retrieves by semantic search plus optional keyword/temporal boosts and an optional LLM rerank.
+  - It also has a SQLite temporal knowledge graph (entities, triples with valid_from/valid_to), per-agent "diaries", and an MCP server with 47 tools.
+- **Storage/embeddings:**
+  - ChromaDB by default (embedded, local).
+  - Pluggable backends: sqlite_exact, rust_exact, Milvus, Qdrant, pgvector.
+  - Local ONNX embeddings: all-MiniLM-L6-v2 (~30–80 MB) or embeddinggemma-300m (~300 MB), or any OpenAI-compatible `/v1/embeddings` endpoint.
+  - No hosted service; everything runs locally (a Docker image exists).
+- **Runtime:** Python ≥ 3.10, about 84k lines of Python plus a Rust crate. Deps: chromadb, numpy, onnx/tokenizers. **No JS/TS SDK.** From our Node stack it would be a Python sidecar over MCP/CLI.
+- **License:** MIT.
+- **Maturity:**
+  - Created 2026-04-05; v3.12.0 on 2026-10-18; about 2.2k commits; frequent releases.
+  - About 59.7k stars, 7.6k forks, **853 open issues**; Development Status "Beta".
+  - Launch had a rough patch: the "30× lossless" compression claim, the "+34% palace boost" and the "100% with rerank" headline were all retracted (docs/HISTORY.md, 2026-04-07 and 04-14), and impostor domains were distributing malware.
+- **Benchmarks, and whether they hold up:**
+  - The headline is 96.6% R@5 on LongMemEval in raw mode, independently reproduced.
+  - But it's **retrieval recall at session level** (is the right session in the top 5 out of a ~50-session haystack). It is not answer accuracy, and the project's own docs now say so.
+  - Raw mode is just "verbatim text + ChromaDB default embeddings". The real finding is "don't throw away the original text", not "MemPalace's structure wins".
+  - Weaker numbers on other sets: LoCoMo R@10 is 60.3% raw and 88.9% hybrid; MemBench R@5 is 80.3%.
+  - None of it measures what we need: an NPC recalling the right game fact with only its own memories.
+- **Fit:** the idea fits; the dependency doesn't.
+  - Ideas worth copying: keep verbatim source text; scope search by metadata (owner/location/entity); time-bounded facts; per-agent diaries.
+  - Reasons not to depend on it:
+    - It adds a Python + Chroma + ONNX sidecar to a TS app.
+    - It would become a second source of truth that drifts from our event log on undo/rewind. MemPalace has no way to delete everything derived from events after seq X.
+    - Its scope is coding-assistant transcripts, and the project changes fast.
+  - Keep a `MemoryPort` interface so it could be tried later as an optional retrieval backend.
+
+### 11.2 How F&F does it (public docs, help.fables.gg and fables.gg patch notes)
+
+- An AI process ("ACE") writes a **memory every ~5 messages**: a compressed summary of the important events. Each memory is tagged with the **point of interest** (location) and the **characters** involved, and players can view and edit it.
+- A **Plot** summary is rewritten by the GM AI every turn. It replaced their earlier "summarize the last 50–100 memories" approach, which they found full of fluff.
+- **Short-term:** the most recent X memories not already covered by recent chat are always in context.
+- **Long-term:** every memory has a vector + text embedding. A "research" step searches it (semantic + keyword) and also lore titles/headings and entity sheets. Results become **Working Context Blocks**.
+- **Context blocks** have types (instruction, memory, entity, lore, misc). Players and the AI share them as a notepad. They expire, newer ones win when space is tight, and players can pin a memory as a block to force it into context.
+- **NPC memory (patch 25.41, 2025-10-08):** each memory is tagged to the characters who "have" it. Talking to an NPC pulls **that NPC's latest 20 memories** into a character-specific planning step.
+- F&F itself says long-term semantic search is "less reliable than lore/entities" because of the many near-duplicate memories.
+
+### 11.3 Options per use
+
+| Use | Raw event log only | Summarized blocks | Vector retrieval |
+|---|---|---|---|
+| Per-NPC memory (cheap model, small context) | Exact, but grows without bound. Fine for a one-shot; breaks after a few sessions. | **Best fit.** Short per-NPC memories built from events it perceived; latest N always included. | Rarely needed: each NPC's corpus is small. Add only if an NPC's memory count gets past ~200. |
+| Director / campaign | Too big after session 1; cost scales linearly. | **Plot** (rolling summary) + scene summaries | **Useful later** for "what happened in the mill three sessions ago"; start with tag + full-text search |
+| Player journal | Perfect for facts (kills, loot, HP) when rendered deterministically | AI-written session recap, player-editable | Search box only; not needed for v1 |
+
+### 11.4 Recommendation
+
+**The event log is the only truth. Memories are a derived, rebuildable projection tied to it.**
+
+```ts
+export interface MemoryRecord {
+  id: string;
+  owner: EntityId | "director" | "journal";
+  text: string;                              // short prose, no numbers that duplicate fields
+  sourceSeqs: [from: number, to: number];    // events it summarizes
+  mapId: MapId; entities: EntityId[];        // tags (like F&F POI + characters)
+  kind: "episode" | "plot" | "recap" | "player";
+  createdAtSeq: number; editedBy?: PlayerId; pinned: boolean;
+}
+```
+
+1. **Formation:** at scene end or every N chat events, a cheap model writes one episode memory **per perceiving NPC**. It only sees events with an `event_perceivers` row for that NPC, which makes isolation structural rather than a matter of prompting. The director keeps a rolling `plot` (rewritten each scene) and episode memories for everything.
+2. **Storage:** tables `memories` + `memories_fts` (FTS5) plus `memory_sources(memory_id, event_seq)` in the campaign SQLite file. No vector DB at first.
+3. **Retrieval, in order:**
+   1. pinned memories
+   2. latest N for the owner
+   3. tag match (same map subtree, same entities present)
+   4. FTS5 BM25 on the current message
+   
+   Pack into a fixed token budget. Add embeddings (sqlite-vec, or an OpenAI-compatible local embedder) only when `evals/memory` shows tag + FTS misses.
+4. **Consistency:**
+   - A rewind or undo **deletes** every memory derived from a deleted event, in the same transaction. A memory that spans the cut is deleted too, and the next formation pass rewrites it from the surviving events.
+   - The engine never reads memories.
+   - Memories never override fields. If a memory contradicts the fields (for example after a player override), the fields win.
+5. **Player control:** the journal is a view: deterministic facts plus recaps. Players can edit or pin a memory with a `editMemory`/`pinMemory` command (logged, `source: player`), the same way F&F lets them.
+
+**vs. a plain text log, plainly:**
+
+- **Benefits:**
+  - It fits cheap NPC models: 20 short memories instead of 50k tokens of transcript.
+  - Each NPC knows only what it saw, guaranteed by data, not by prompt.
+  - It is cheaper and faster per call, and cost stays flat as the campaign grows.
+  - Old events can still come back through search.
+  - Players can see and fix what the AI "remembers".
+- **Costs:**
+  - An extra cheap-model call per scene.
+  - Summaries can drop or invent details, so they keep `sourceSeqs` and the raw events stay available.
+  - Retrieval sometimes misses; F&F admits this.
+  - Deleting derived memories on rewind/undo (simple, because of `memory_sources`).
+  - About one milestone of work.
+- **Keep the plain log anyway:** it remains the source for replay, audit, the journal's facts and rebuilding memories, so nothing is lost by adding the memory layer.
+
+---
+
+## 12. Repo layout and stack
+
+```
+gm-engine/                      (codename; rename before public)
+  AGENTS.md  PLAN.md  NOTICE  LICENSE  LICENSE-CONTENT (ORC)
+  packages/
+    core/          # pure TS: WorldState, commands (zod), policy, handlers, invariants, fold, inverse patches. No I/O.
+      src/state/ src/commands/ src/policy.ts src/invariants.ts src/fold.ts src/inverse.ts
+      src/rules/   # rng, dice, modifiers, check, degree, grid, encounter, strike, damage, conditions, legal
+    content/       # Foundry importer (ORC gate, Reserved-Material strip, denylist) + generated data/
+    store/         # one SQLite file per campaign: templates, events, event_perceivers, projections, snapshots; rewind/undo, file backups, branch-by-copy
+    server/        # Bun.serve + ws: CommandEnvelope in, events out, resync by seq; main.ts = binary entry (data dir, port, open browser)
+    web/           # React (index.html imported by server, bundled by Bun): chat + roll cards + sidebar
+    cli/           # same commands in a terminal (`bun run play`)
+    ai/            # Phase 2: jev/, director/, voice/, memory/, fakes/  — depends on core, never the reverse
+  evals/           # Phase 2: intent, gate, director, memory cases
+  .github/workflows/ci.yml   # test on Linux, build + smoke-test gm-engine.exe on Windows
+```
+
+Stack: Bun (runtime, workspaces, `bun test`), TS strict (`tsc --noEmit`), fast-check, Zod (+ `zod-to-json-schema` for tool defs), `bun:sqlite`, `Bun.serve` WebSockets, React bundled by Bun. Phase 2: `@typesafe-ai/sdk`, a provider SDK for the director behind `DirectorPort`, an OpenAI-compatible client for voices (Ollama/llama.cpp locally). All of it is new code.
+
+### 12.1 Distribution: one Bun binary (decided 2026-10-26)
+
+**Runtime, package manager, test runner: Bun.**
+- `bun install` with Bun workspaces.
+- **`bun test`**, with fast-check for property tests. Vitest is dropped: `bun:test` covers `describe/it/expect`, mocks and snapshots, and nothing in the plan needs Vitest-only features. If a gap shows up (for example a browser-mode component test), add Vitest only for that package and say so here.
+- `bunx tsc --noEmit` for typechecking, since Bun doesn't typecheck.
+
+**Bun built-ins instead of Node packages:**
+- **`bun:sqlite`** replaces better-sqlite3. It is synchronous with transactions and WAL. FTS5 availability is checked in an M0 smoke test.
+- **`Bun.serve`** with built-in WebSockets replaces Fastify + `@fastify/websocket`.
+- **The Bun bundler builds the React UI**, through an HTML import (`import index from "../web/index.html"` in the server's routes), so `--compile` embeds the bundled JS/CSS automatically. Vite is dropped. If HMR or a plugin gap ever hurts, Vite can come back with its `dist/` embedded via `--asset`.
+
+**The binary:**
+```
+bun build packages/server/src/main.ts --compile --minify --sourcemap --bytecode \
+  --target=bun-windows-x64 --outfile dist/gm-engine.exe
+```
+- The `.exe` starts the server on `127.0.0.1:<port>`. It tries a default port and falls back to a free one.
+- It then opens the UI in the default browser (`cmd /c start "" http://localhost:<port>`; later `open` on macOS, `xdg-open` on Linux).
+- `--no-browser` skips opening the browser, and `--port` sets the port.
+- Content data (the generated templates JSON) is embedded with `with { type: "file" }` imports and seeded into each new campaign's `templates` table.
+- Windows exe metadata (icon, title, version) needs a native Windows build, because Bun can't set it when cross-compiling.
+
+**Targets:**
+- **First: Windows x64** (Bradley is on Windows).
+- **Later:** Linux x64 and macOS arm64/x64, from the same command with another `--target`. macOS will need codesigning.
+
+**User data folder:**
+- Resolved at startup, never relative to the exe or the working directory:
+  - Windows: `%APPDATA%\gm-engine\`
+  - Linux (later): `$XDG_DATA_HOME/gm-engine/`
+  - macOS (later): `~/Library/Application Support/gm-engine/`
+- `campaigns/<id>/campaign.sqlite` holds the live campaign.
+- `campaigns/<id>/backups/<ts>-pre-rewind-<X>.sqlite` holds the pre-rewind copies (§5.4).
+- Branch = copy to `campaigns/<newId>/campaign.sqlite`.
+- `--data-dir` overrides the folder for tests and portable use.
+
+**Multiplayer (later, not Phase 1):**
+- Friends connect to the host's server over LAN or a tunnel (e.g. Tailscale, a Cloudflare tunnel).
+- The server binds `127.0.0.1` by default. `--lan` binds `0.0.0.0`, and remote access will need a join token.
+- No hosted service.
+
+**Not bundled:**
+- Local NPC models (Ollama / llama.cpp) run as separate processes, reached over their OpenAI-compatible HTTP API (Phase 2).
+- API keys come from env or a config file in the data folder, never embedded.
+
+**Later option:** a Tauri wrapper (native window, tray, installer) around the same server binary as a sidecar. It isn't needed for Phase 1.
+
+**CI/build (GitHub Actions, `.github/workflows/ci.yml`):**
+1. `ubuntu-latest`: `bun install --frozen-lockfile` → `bunx tsc --noEmit` → `bun test` (includes rebuild == live) → licensing/denylist checks.
+2. `windows-latest`, after job 1:
+   - `bun build --compile --target=bun-windows-x64 … --outfile dist/gm-engine.exe` (native, so icon/metadata work);
+   - smoke test: start `gm-engine.exe --no-browser --data-dir %RUNNER_TEMP%\gmdata --port 0`, `GET /health`, create a campaign, check that the `.sqlite` file exists, then exit;
+   - upload `gm-engine.exe` as an artifact; on `v*` tags, attach it to a GitHub release.
+
+## 13. Milestones
+
+Every milestone ends green on `bun run typecheck && bun test`, and from M0 on, CI also builds the Windows exe. Unit tests make no network calls.
+
+### Phase 1: player-driven slice (no AI)
+
+| # | Milestone | Done when | Tests |
+|---|---|---|---|
+| M0 | Scaffold + licensing + build: Bun workspace, strict TS, `bun test`, ESLint; CI workflow (Linux tests + Windows `--compile` job); hello-world `gm-engine.exe` that serves a page on localhost, opens the browser and creates `%APPDATA%\gm-engine\campaigns`; `NOTICE`, `LICENSE-CONTENT`; codename; denylist file | `bun test` runs; CI artifact `gm-engine.exe` starts on Windows; NOTICE has ORC notice + attributions + Foundry Apache line | Lint test: no "Pathfinder" in package names/UI strings; `bun:sqlite` FTS5 smoke test; exe smoke test (`/health`) |
+| M1 | **World store:** MapNode tree, Entity (fields + notes), Location, command envelope, policy, narrative handlers (`createMap`, `spawnEntity` freeform, `moveEntity`, `editNotes`, `setField`, `say`/`narrate`), per-campaign SQLite schema (§5.1) with projection updated in the same transaction, `message` events, `fold`, snapshots, undo (caused_by chain) and rewind with pre-rewind file backup, pins, invariant framework | CLI can build World›Town›Inn›Cellar, place entities, chat, edit, undo, rewind; restart and rebuild gives the same projection | **CI: `rebuild() == live projection`** for random command sequences; undo restores the exact pre-action projection (fast path == rebuild); rewind deletes events > X, their perceiver rows and later snapshots, and a backup file exists; map tree never cycles; policy table tests for all 3 sources (AI rows too) |
+| M2 | **Rules core:** RNG, dice, modifiers, checks, degrees; `roll` and `rollCheck` commands | `/roll 2d6+3` and `/check fighter perception dc 15` produce RollRecords | Degree bands, nat 20/1, stacking properties, RNG determinism; golden examples from Player Core |
+| M3 | **Content:** importer for 3 Monster Core creatures + conditions (ORC gate, lore strip, denylist) + hand-authored L1 fighter, loaded into versioned `templates`; `spawnEntity {templateId}` records the template version | Generated JSON committed with Foundry commit hash; import report lists skipped OGL docs; re-import adds versions without touching instances | OGL doc skipped; denylist hit fails build; snapshot of 3 creatures |
+| M4 | **One combat:** `startEncounter`, initiative, turns, 3 actions + reaction, MAP, Strike/Stride/Step/Stand/Drop Prone/End Turn, damage + IWR, dying/wounded/recovery, off-guard/prone/frightened; `killEntity`; override → invariant re-check; `legalCommands` | CLI fight: fighter vs 2 goblins to a winner; player can set goblin HP 0 mid-fight and the engine kills it and ends combat | Scripted-dice scenario tests; skeleton resistance; `legalCommands` ⊆ accepted by `execute`; override-then-invariant tests (HP 0 → dying for PC, dead for creature) |
+| M5 | **Server + UI:** `Bun.serve` + ws, UI embedded in the exe, chat feed projection with inline roll cards, input with slash commands, quick actions from `legalCommands`, sidebar (grid map, breadcrumb, character cards, edit drawer as override), undo / rewind-to-here, log view with source badges | Two browser tabs on the compiled `gm-engine.exe` play the M4 fight with the same state; every UI action is visible as a command in the log | Protocol zod tests; resync-by-seq; projection snapshot tests; one Playwright smoke test of the fight |
+
+Phase 1 exit check: one player can explore three nested maps, start the fight, play it out or end it by fiat, undo, rewind, branch (copy the file), and reload. All of that through commands, with nothing UI-only.
+
+### Phase 2: AI layers (same commands)
+
+| # | Milestone | Done when | Tests |
+|---|---|---|---|
+| M6 | **Jev:** player text → `legalCommands` choice; gate nouls; monster tactics; thresholds, shuffle-recheck; fallback stub | Free-text "I hit the nearer goblin" works on PC turns; monsters act via Jev | Fake DecisionPort routing tests; `evals/intent.jsonl` ≥ 50 incl. adversarial ("I hit for 50"); latency recorded |
+| M7 | **Director toolset:** tool defs generated from command schemas; tool loop with `source: ai`; narrative writes free; `useEngineAction` during encounter; plot summary | Director builds a scene, introduces an NPC, starts the encounter; rejected mechanical calls are visible in the log | "AI can't setField HP in encounter"; "AI can't write pinned path"; recorded-fixture tests |
+| M8 | **NPC voices + memory v1:** per-NPC episode memories from `event_perceivers`; latest-N + tags + FTS5; director plot; derived-memory deletion on rewind/undo; journal view; `editMemory`/`pinMemory` | Talk to an NPC, leave, come back two scenes later: it remembers only what it saw | Context-builder isolation test (NPC B's memory never in NPC A's prompt); rewind deletes derived memories test; `evals/memory` recall cases |
+| M9 (opt) | Vector retrieval / MemPalace trial behind `MemoryPort`, only if M8 evals show misses | Eval recall improves measurably | A/B on `evals/memory` |
+
+## 14. Open questions for Bradley
+
+1. **Product name / brand.** It needs its own name (no "Pathfinder"). Also: do you want a "compatible with" line at all, given it means checking Paizo's current compatibility terms? Code license for the engine (MIT/Apache vs closed) is part of this.
+2. **Player authority vs fairness in multiplayer.** Phase 1 gives *every* player full override. When there are several players, should overrides need the table owner or a vote, or is "anyone can, everything is logged" enough?
+3. **Theater-of-mind combat.** Phase 1 requires a gridded map for combat. Do you want range-band combat on non-grid maps eventually, or is "a fight always spawns a battlemap child node" fine?
+4. **Jev access, director model and voice runtime** (Phase 2, carried over from v1). Do you have a TypeSafe Direct key? Which premium model? Local GPU for NPC voices, or a cheap hosted model? Acceptable latency per PC action?

@@ -1,0 +1,82 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+      - name: Test
+        run: bun test
+      - name: Licensing
+        run: bun run check:licensing
+      - name: Denylist
+        run: bun run check:denylist
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: FTS5 smoke test (bun:sqlite on Windows)
+        run: bun test packages/store/src/fts5.test.ts
+      - name: Build exe
+        run: bun run build:win
+      - name: Smoke test exe
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP "gmdata"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $port = 17777
+          $exe = Join-Path $pwd "dist/gm-engine.exe"
+          $out = Join-Path $env:RUNNER_TEMP "gm-engine.out.log"
+          $err = Join-Path $env:RUNNER_TEMP "gm-engine.err.log"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--no-browser","--data-dir",$data,"--port",$port -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $r = Invoke-WebRequest -Uri "http://127.0.0.1:$port/health" -UseBasicParsing
+                if ($r.StatusCode -eq 200) { $ok = $true; break }
+              } catch {}
+            }
+            if (-not $ok) {
+              Write-Host "--- stdout ---"
+              Get-Content $out -ErrorAction SilentlyContinue
+              Write-Host "--- stderr ---"
+              Get-Content $err -ErrorAction SilentlyContinue
+              throw "health check failed"
+            }
+            $body = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns" -Method POST
+            $sqlite = Join-Path (Join-Path (Join-Path $data "campaigns") $body.id) "campaign.sqlite"
+            if (-not (Test-Path $sqlite)) { throw "sqlite missing: $sqlite" }
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gm-engine.exe
+          path: dist/gm-engine.exe
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: dist/gm-engine.exe

@@ -1,0 +1,14 @@
+declare module "*.html" {
+  const contents: string;
+  export default contents;
+}
+
+declare module "../../../NOTICE" {
+  const contents: string;
+  export default contents;
+}
+
+declare module "*.txt" {
+  const contents: string;
+  export default contents;
+}

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GM Engine</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #12141a;
+        --fg: #e8eaef;
+        --muted: #9aa3b2;
+        --accent: #8ec8ff;
+        --panel: #1b1f2a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        line-height: 1.5;
+      }
+      header,
+      main {
+        max-width: 52rem;
+        margin: 0 auto;
+        padding: 1.5rem;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1rem;
+      }
+      h1,
+      h2 {
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      a {
+        color: var(--accent);
+      }
+      pre {
+        background: var(--panel);
+        padding: 1rem;
+        overflow: auto;
+        white-space: pre-wrap;
+        border-radius: 8px;
+        font-size: 0.85rem;
+      }
+      .muted {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>GM Engine</h1>
+      <nav><a href="#legal">Legal</a></nav>
+    </header>
+    <main>
+      <p>Hello world. The local server is running.</p>
+      <p class="muted">Campaign files live in the user data folder, not next to this program.</p>
+      <section id="legal">
+        <h2>Legal</h2>
+        <pre id="notice">{{NOTICE}}</pre>
+      </section>
+    </main>
+  </body>
+</html>

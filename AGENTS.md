@@ -97,13 +97,29 @@ evals/             Phase 2: intent, gate, director, memory cases
 ```
 bun install
 bun run typecheck         # bunx tsc --noEmit
+bun run lint              # ESLint (flat config, typescript-eslint)
 bun test                  # unit/property tests, no network
-bun run --filter content import -- --foundry ../pf2e-gm/research/foundry-pf2e
-bun run play              # CLI
-bun run dev               # server + web with --watch
+bun run check:licensing   # NOTICE / LICENSE / LICENSE-CONTENT gates
+bun run check:denylist    # scan packages/content/data against reserved-denylist.txt
+bun run --filter content import -- --foundry ../pf2e-gm/research/foundry-pf2e   # M3
+bun run play              # CLI (placeholder until M1)
+bun run dev               # server + web with --watch (does not open a browser)
 bun run build:win         # bun build --compile --target=bun-windows-x64 → dist/gm-engine.exe
+bun run build:linux       # same, bun-linux-x64 → dist/gm-engine
 EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 ```
+
+## Gotchas
+- `process.argv` is `[exe, ...flags]` for a compiled binary and `[bun, script.ts, ...flags]` when running via Bun. Flag parsing must skip the script path only when it is not a flag.
+- The user data folder is `%APPDATA%\gm-engine` (Windows), `$XDG_DATA_HOME/gm-engine` or `~/.local/share/gm-engine` (Linux), `~/Library/Application Support/gm-engine` (macOS). Never resolve it relative to the exe or cwd. Tests pass `--data-dir`.
+- Bind `127.0.0.1` unless `--lan`. `--port` default is 7777 (fall back to a free port if busy); `--port 0` is a random free port; an explicit busy port fails.
+- `packages/web/index.html` and root `NOTICE` are imported `with { type: "text" }` so `bun build --compile` embeds them. Serve `/` by injecting NOTICE into the HTML; do not read those files from disk at runtime. `@types/bun` still types `.html` imports as `HTMLBundle`; coerce with a runtime `typeof === "string"` check.
+- `bun:sqlite` includes FTS5 (M0 smoke test). No extra compile flag.
+- The Windows CI job also runs the FTS5 test natively, so FTS5 is confirmed on both Linux and Windows Bun.
+- `build:win` cross-compiles from Linux (`--sourcemap` also writes a `.map` next to the exe). Windows exe icon/metadata still need the native `windows-latest` CI job.
+- M0 imports `packages/web/index.html` as text (a static hello page). M5 switches to Bun's HTML-bundle import (`import index from "../web/index.html"` in `routes`) when React arrives.
+- `grok` (Grok Build CLI) headless: `grok --always-approve --cwd <repo> --prompt-file <file>`; plain output only shows final text, so check `git status` for progress.
+- Do not put "Pathfinder" in package names or in `packages/web` / `packages/server` UI strings. Attribution belongs in NOTICE / LICENSE*.
 
 ## Testing expectations
 - Every command has tests for:

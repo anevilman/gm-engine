@@ -1,0 +1,9 @@
+{
+  "name": "@gm-engine/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@gm-engine/core": "workspace:*"
+  }
+}

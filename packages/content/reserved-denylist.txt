@@ -1,0 +1,117 @@
+# Reserved Material denylist (seed). One term per line.
+# Comments start with #. Matching is case-insensitive with word boundaries.
+# Generic creature names (goblin warrior, skeleton guard) are allowed.
+
+# Places
+Golarion
+Absalom
+Varisia
+Cheliax
+Nidal
+Nirmathas
+Lastwall
+Ustalav
+Taldor
+Qadira
+Osirion
+Katapesh
+Geb
+Nex
+Numeria
+Irrisen
+Belkzen
+Isger
+Andoran
+Galt
+Rahadoum
+Thuvia
+Jalmeray
+Mwangi
+Avistan
+Garund
+Arcadia
+Casmaron
+Tian Xia
+Darklands
+Sandpoint
+Magnimar
+Korvosa
+Kaer Maga
+Starstone
+Kortos
+Worldwound
+Sarkoris
+Eye of Abendego
+Inner Sea
+Stolen Lands
+River Kingdoms
+Druma
+Kyonin
+Thassilon
+Azlant
+Goka
+Minkai
+
+# Deities
+Desna
+Iomedae
+Sarenrae
+Pharasma
+Gorum
+Gozreh
+Irori
+Abadar
+Shelyn
+Cayden Cailean
+Nethys
+Torag
+Erastil
+Calistria
+Asmodeus
+Lamashtu
+Rovagug
+Norgorber
+Urgathoa
+Zon-Kuthon
+Achaekek
+Groetus
+Aroden
+Nocticula
+Ragathiel
+Milani
+
+# Named NPCs
+Valeros
+Seelah
+Merisiel
+Kyra
+Ezren
+Harsk
+Amiri
+Lini
+Seltyiel
+Seoni
+Lem
+Abrogail
+Karzoug
+Alaznist
+Baba Yaga
+Tar-Baphon
+Whispering Tyrant
+
+# Factions
+Aspis Consortium
+Hellknight
+Hellknights
+Red Mantis
+Bellflower Network
+Eagle Knights
+Lion Blades
+Firebrands
+Knights of Lastwall
+Magaambya
+Whispering Way
+House Thrune
+Pathfinder Society
+Technic League
+Gray Gardeners

@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHandler } from "./handler.ts";
+import { renderHomepage } from "./html.ts";
+
+const notice = "NOTICE LINE FOR TEST";
+const homepage = "<html><body><pre>{{NOTICE}}</pre></body></html>";
+
+function handlerFor(tmp: string) {
+  return createHandler({
+    dataDir: tmp,
+    version: "0.0.0",
+    homepageHtml: homepage,
+    noticeText: notice,
+  });
+}
+
+describe("http handler", () => {
+  test("GET /health", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(new Request("http://127.0.0.1/health"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; version: string; dataDir: string };
+    expect(body.ok).toBe(true);
+    expect(body.version).toBe("0.0.0");
+    expect(body.dataDir).toBe(tmp);
+  });
+
+  test("GET / embeds NOTICE in the Legal section", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(new Request("http://127.0.0.1/"));
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(notice);
+    expect(html).toBe(renderHomepage(homepage, notice));
+  });
+
+  test("POST /api/campaigns creates sqlite", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(
+      new Request("http://127.0.0.1/api/campaigns", { method: "POST" }),
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { id: string; path: string };
+    expect(body.id.length).toBeGreaterThan(0);
+    expect(existsSync(body.path)).toBe(true);
+    expect(body.path.endsWith("campaign.sqlite")).toBe(true);
+  });
+});

@@ -1,0 +1,14 @@
+{
+  "name": "@gm-engine/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "dependencies": {
+    "@gm-engine/core": "workspace:*",
+    "@gm-engine/store": "workspace:*",
+    "zod": "^3.24.2"
+  }
+}

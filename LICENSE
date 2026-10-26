@@ -1,0 +1,9 @@
+gm-engine
+Copyright (c) 2026 the gm-engine contributors.
+
+The license for engine source code is to be determined (see PLAN.md §14).
+Until a license is chosen, all rights are reserved.
+
+This file does not cover game-rules data. Generated rules content under
+packages/content/data is Adapted Licensed Material under the ORC License;
+see LICENSE-CONTENT and NOTICE.

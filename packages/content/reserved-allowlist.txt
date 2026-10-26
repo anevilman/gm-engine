@@ -1,0 +1,6 @@
+# Allowlisted strings found in generated data, with a reason.
+# Format: term<TAB>reason   or   term | reason
+# A denylist hit for an allow-listed term is ignored.
+#
+# Example (none yet):
+# goblin	generic creature name; not Reserved Material

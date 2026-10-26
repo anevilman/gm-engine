@@ -1,0 +1,48 @@
+gm-engine NOTICE
+================
+
+1. ORC Notice
+
+This product is licensed under the ORC License located at the Library of Congress at TX 9-307-067 and available online at various locations. All warranties are disclaimed as set forth therein.
+
+2. Attribution (Paizo Inc. sources)
+
+This product is original engine software. It will include Adapted Licensed
+Material from the following Paizo Inc. works when those sources are imported
+(milestone M3). Designers and authors will be completed per source when imported,
+as Paizo requests.
+
+Pathfinder Player Core © Paizo Inc. Designers/authors: to be completed per source when imported.
+Pathfinder GM Core © Paizo Inc. Designers/authors: to be completed per source when imported.
+Pathfinder Monster Core © Paizo Inc. Designers/authors: to be completed per source when imported.
+
+3. Our attribution
+
+gm-engine © 2026 the gm-engine contributors. All rights reserved pending a code
+license (see LICENSE).
+
+4. Reserved Material notice (our setting and brand)
+
+The following are Reserved Material of the gm-engine project and are not
+licensed under the ORC License: the gm-engine name and logo, any original
+setting names, original characters, original locations, original factions,
+original art, and original trade dress.
+
+Paizo Reserved Material (setting lore, deities, named characters, places,
+factions, art, and other non-rules elements) is stripped at import and is
+not included in this product.
+
+5. Apache-2.0 attribution — Foundry PF2e system (foundryvtt/pf2e)
+
+This product uses document structure and mechanical JSON from the Foundry
+Virtual Tabletop community system (https://github.com/foundryvtt/pf2e),
+licensed under the Apache License, Version 2.0.
+
+Copyright the Foundry PF2e system contributors.
+License: https://www.apache.org/licenses/LICENSE-2.0
+That repository does not currently ship a NOTICE file; this section is the
+Apache-2.0 attribution for that software.
+
+The Apache-2.0 grant covers the Foundry system's code, not Paizo's game
+content. Game-rules content is used only under the ORC License as described
+above.

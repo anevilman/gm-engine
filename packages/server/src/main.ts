@@ -6,7 +6,7 @@ import homepageHtml from "../../web/index.html" with { type: "text" };
 import noticeText from "../../../NOTICE" with { type: "text" };
 import { parseArgs, USAGE } from "./args.ts";
 import { resolveDataDir } from "./data-dir.ts";
-import { createHandler } from "./handler.ts";
+import { createApp } from "./handler.ts";
 import { importedText, publicUrl } from "./html.ts";
 import { openBrowser } from "./open-browser.ts";
 
@@ -17,8 +17,13 @@ export type StartedServer = {
   stop: () => void;
 };
 
-function listen(hostname: string, port: number, fetch: (req: Request) => Response | Promise<Response>) {
-  return Bun.serve({ hostname, port, fetch });
+function listen(hostname: string, port: number, app: ReturnType<typeof createApp>) {
+  return Bun.serve({
+    hostname,
+    port,
+    fetch: (req, server) => app.fetch(req, server),
+    websocket: app.websocket,
+  });
 }
 
 export function startServer(argv: readonly string[] = process.argv): StartedServer {
@@ -37,7 +42,7 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
   mkdirSync(join(dataDir, "campaigns"), { recursive: true });
 
   const hostname = opts.lan ? "0.0.0.0" : "127.0.0.1";
-  const fetch = createHandler({
+  const app = createApp({
     dataDir,
     version: VERSION,
     homepageHtml: importedText(homepageHtml),
@@ -46,18 +51,19 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
 
   let server: ReturnType<typeof listen>;
   try {
-    server = listen(hostname, opts.port, fetch);
+    server = listen(hostname, opts.port, app);
   } catch (err) {
     if (opts.portExplicit && opts.port !== 0) {
       throw err;
     }
     console.warn(`port ${opts.port} is busy; falling back to a free port`);
-    server = listen(hostname, 0, fetch);
+    server = listen(hostname, 0, app);
   }
 
   const port = server.port;
   if (typeof port !== "number") {
     server.stop(true);
+    app.close();
     throw new Error("failed to bind a port");
   }
   const url = publicUrl(hostname, port);
@@ -74,6 +80,7 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
     dataDir,
     stop: () => {
       server.stop(true);
+      app.close();
     },
   };
 }

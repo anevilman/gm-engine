@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GM Engine</title>
+    <title>GM Engine debug</title>
     <style>
       :root {
         color-scheme: dark;
@@ -12,62 +12,596 @@
         --muted: #9aa3b2;
         --accent: #8ec8ff;
         --panel: #1b1f2a;
+        --line: #2c3344;
+        --bad: #ff8d8d;
       }
-      * {
-        box-sizing: border-box;
-      }
+      * { box-sizing: border-box; }
       body {
         margin: 0;
         font-family: ui-sans-serif, system-ui, sans-serif;
         background: var(--bg);
         color: var(--fg);
-        line-height: 1.5;
+        line-height: 1.4;
       }
-      header,
-      main {
-        max-width: 52rem;
-        margin: 0 auto;
-        padding: 1.5rem;
-      }
-      header {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: 1rem;
-      }
-      h1,
-      h2 {
-        font-weight: 600;
-        letter-spacing: -0.02em;
-      }
-      a {
-        color: var(--accent);
+      header, main { max-width: 72rem; margin: 0 auto; padding: 1rem; }
+      header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+      h1, h2 { font-weight: 600; letter-spacing: -0.02em; margin: 0 0 0.5rem; }
+      a { color: var(--accent); }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.75rem;
+        margin: 0.75rem 0;
       }
       pre {
-        background: var(--panel);
+        background: #10131a;
         padding: 1rem;
         overflow: auto;
         white-space: pre-wrap;
         border-radius: 8px;
         font-size: 0.85rem;
       }
-      .muted {
-        color: var(--muted);
-      }
+      .muted { color: var(--muted); }
+      #status { min-height: 1.4em; color: var(--accent); }
+      #status.bad { color: var(--bad); }
+      label { display: inline-flex; gap: 0.35rem; align-items: center; margin: 0.2rem 0.4rem 0.2rem 0; }
+      input, select, textarea, button { font: inherit; color: var(--fg); background: #10131a; border: 1px solid var(--line); border-radius: 4px; padding: 0.2rem 0.4rem; }
+      button { cursor: pointer; background: #243044; }
+      textarea { width: 100%; min-height: 6rem; }
+      table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+      th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 0.2rem 0.35rem; vertical-align: top; }
+      ul { list-style: none; padding: 0; margin: 0.4rem 0; }
+      li { padding: 0.15rem 0; }
+      li button.link { background: none; border: 0; color: var(--accent); padding: 0; }
+      li.selected { outline: 1px solid var(--accent); }
+      .row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+      #log { max-height: 24rem; overflow: auto; }
     </style>
   </head>
   <body>
     <header>
-      <h1>GM Engine</h1>
-      <nav><a href="#legal">Legal</a></nav>
+      <h1>GM Engine debug</h1>
+      <nav>
+        <a href="/debug">Debug</a>
+        <a href="#legal">Legal</a>
+      </nav>
     </header>
     <main>
-      <p>Hello world. The local server is running.</p>
-      <p class="muted">Campaign files live in the user data folder, not next to this program.</p>
+      <p class="muted">M1 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
+      <p id="status" class="muted">No campaign open.</p>
+
+      <section>
+        <h2>Campaign</h2>
+        <div class="row">
+          <label>Name <input id="camp-name" value="Untitled" /></label>
+          <button id="camp-create" type="button">Create</button>
+          <label>Id <input id="camp-id" placeholder="campaign id" /></label>
+          <button id="camp-open" type="button">Open</button>
+          <button id="camp-refresh" type="button">Refresh list</button>
+          <button id="camp-branch" type="button">Branch</button>
+          <label>Player <input id="player-id" value="local" /></label>
+        </div>
+        <ul id="camp-list"></ul>
+      </section>
+
+      <section id="world" hidden>
+        <h2>Maps</h2>
+        <ul id="map-tree"></ul>
+        <div class="row">
+          <label>Parent <select id="map-parent"></select></label>
+          <label>Name <input id="map-name" value="Town" /></label>
+          <label>Kind
+            <select id="map-kind">
+              <option>settlement</option>
+              <option>site</option>
+              <option>room</option>
+              <option>battlemap</option>
+            </select>
+          </label>
+          <label><input id="map-grid-on" type="checkbox" /> grid</label>
+          <label>Cols <input id="map-cols" type="number" value="10" min="1" /></label>
+          <label>Rows <input id="map-rows" type="number" value="10" min="1" /></label>
+          <button id="map-create" type="button">Create map</button>
+        </div>
+        <div class="row">
+          <label>Selected <select id="map-selected"></select></label>
+          <label>Rename <input id="map-rename" /></label>
+          <button id="map-rename-btn" type="button">Rename</button>
+          <label>New parent <select id="map-reparent"></select></label>
+          <button id="map-reparent-btn" type="button">Reparent</button>
+          <button id="map-set-grid" type="button">Set grid</button>
+          <button id="map-clear-grid" type="button">Clear grid</button>
+        </div>
+
+        <h2>Entities</h2>
+        <ul id="ent-list"></ul>
+        <div class="row">
+          <label>Name <input id="ent-name" value="Ada" /></label>
+          <label>Kind
+            <select id="ent-kind">
+              <option>pc</option>
+              <option>npc</option>
+              <option>creature</option>
+              <option>item</option>
+              <option>feature</option>
+            </select>
+          </label>
+          <label>Map <select id="ent-map"></select></label>
+          <label>X <input id="ent-x" type="number" placeholder="optional" /></label>
+          <label>Y <input id="ent-y" type="number" placeholder="optional" /></label>
+          <button id="ent-spawn" type="button">Spawn</button>
+        </div>
+        <div class="row">
+          <label>Selected <select id="ent-selected"></select></label>
+          <label>To map <select id="ent-dest"></select></label>
+          <label>X <input id="move-x" type="number" placeholder="optional" /></label>
+          <label>Y <input id="move-y" type="number" placeholder="optional" /></label>
+          <button id="ent-move" type="button">Place</button>
+          <label>Carry by <select id="ent-carrier"></select></label>
+          <button id="ent-carry" type="button">Carry</button>
+          <button id="ent-remove" type="button">Remove</button>
+        </div>
+        <p class="muted" id="ent-pins">Pins: (none)</p>
+        <label>Fields JSON</label>
+        <textarea id="ent-fields" spellcheck="false">{}</textarea>
+        <div class="row">
+          <label><input id="fields-pin" type="checkbox" /> pin fields</label>
+          <button id="fields-save" type="button">Save fields as override</button>
+        </div>
+        <div class="row">
+          <label>Public <input id="note-public" /></label>
+          <label>GM <input id="note-gm" /></label>
+          <label>Persona <input id="note-persona" /></label>
+          <label><input id="notes-pin" type="checkbox" /> pin this note</label>
+          <button id="note-save-public" type="button">Save public</button>
+          <button id="note-save-gm" type="button">Save GM</button>
+          <button id="note-save-persona" type="button">Save persona</button>
+        </div>
+
+        <h2>Chat</h2>
+        <div class="row">
+          <label>Speaker <select id="say-speaker"></select></label>
+          <label>Say <input id="say-text" /></label>
+          <button id="say-btn" type="button">Say</button>
+        </div>
+        <div class="row">
+          <label>Narrate <input id="narrate-text" /></label>
+          <button id="narrate-btn" type="button">Narrate</button>
+        </div>
+
+        <h2>Event log</h2>
+        <button id="undo-btn" type="button">Undo</button>
+        <div id="log"></div>
+      </section>
+
       <section id="legal">
         <h2>Legal</h2>
         <pre id="notice">{{NOTICE}}</pre>
       </section>
     </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let campaignId = "";
+      let state = null;
+      let events = [];
+      let socket = null;
+      let busy = false;
+      let cmdN = 0;
+      let selectedEntity = "";
+
+      function setStatus(text, bad) {
+        const el = $("status");
+        el.textContent = text;
+        el.className = bad ? "bad" : "";
+      }
+
+      function nextCmdId() {
+        cmdN += 1;
+        return ("c" + Date.now().toString(36) + "n" + cmdN.toString(36)).slice(0, 80);
+      }
+
+      async function readBody(res) {
+        const text = await res.text();
+        if (!text) return null;
+        try { return JSON.parse(text); } catch { return { ok: false, detail: text }; }
+      }
+
+      async function api(path, options) {
+        const res = await fetch(path, options);
+        const body = await readBody(res);
+        if (!res.ok) {
+          const detail = body && (body.detail || body.error || body.reason) || ("HTTP " + res.status);
+          throw new Error(String(detail));
+        }
+        return body;
+      }
+
+      function playerId() {
+        return $("player-id").value.trim() || "local";
+      }
+
+      function ingest(list) {
+        let added = false;
+        const seen = new Set(events.map((event) => event.seq));
+        for (const event of list || []) {
+          if (!seen.has(event.seq)) {
+            events.push(event);
+            seen.add(event.seq);
+            added = true;
+          }
+        }
+        events.sort((a, b) => a.seq - b.seq);
+        return added;
+      }
+
+      function mapOptions() {
+        if (!state) return [];
+        return Object.values(state.maps)
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((map) => ({ value: map.id, label: map.name + " (" + map.id + ")" }));
+      }
+
+      function entityOptions() {
+        if (!state) return [];
+        return Object.values(state.entities)
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((entity) => ({ value: entity.id, label: entity.name + " [" + entity.kind + "] " + entity.id }));
+      }
+
+      function fillSelect(select, options, placeholder) {
+        const current = select.value;
+        select.replaceChildren();
+        if (placeholder !== undefined) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = placeholder;
+          select.appendChild(opt);
+        }
+        for (const option of options) {
+          const opt = document.createElement("option");
+          opt.value = option.value;
+          opt.textContent = option.label;
+          select.appendChild(opt);
+        }
+        if ([...select.options].some((opt) => opt.value === current)) select.value = current;
+      }
+
+      function renderCampaigns(campaigns) {
+        const list = $("camp-list");
+        list.replaceChildren();
+        for (const campaign of campaigns) {
+          const li = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "link";
+          button.textContent = campaign.name + " — " + campaign.id;
+          button.addEventListener("click", () => openCampaign(campaign.id));
+          li.appendChild(button);
+          list.appendChild(li);
+        }
+      }
+
+      function renderMaps() {
+        const list = $("map-tree");
+        list.replaceChildren();
+        const maps = state.maps;
+        const rows = [];
+        const seen = new Set();
+        function walk(id, depth) {
+          if (seen.has(id) || !maps[id]) return;
+          seen.add(id);
+          rows.push({ map: maps[id], depth });
+          const children = Object.values(maps).filter((node) => node.parentId === id).sort((a, b) => a.name.localeCompare(b.name));
+          for (const child of children) walk(child.id, depth + 1);
+        }
+        walk("world", 0);
+        for (const map of Object.values(maps)) {
+          if (!seen.has(map.id)) rows.push({ map, depth: 0 });
+        }
+        for (const row of rows) {
+          const li = document.createElement("li");
+          const grid = row.map.grid ? " grid " + row.map.grid.cols + "x" + row.map.grid.rows : "";
+          li.textContent = "  ".repeat(row.depth) + row.map.name + " [" + row.map.kind + "] " + row.map.id + grid;
+          list.appendChild(li);
+        }
+        const options = mapOptions();
+        fillSelect($("map-parent"), options);
+        fillSelect($("map-selected"), options);
+        fillSelect($("map-reparent"), options);
+        fillSelect($("ent-map"), options);
+        fillSelect($("ent-dest"), options);
+      }
+
+      function locationLabel(entity) {
+        if (entity.location.kind === "carried") return "carried by " + entity.location.by;
+        const at = entity.location.at ? " @" + entity.location.at.x + "," + entity.location.at.y : "";
+        return entity.location.mapId + at;
+      }
+
+      function renderEntities() {
+        const list = $("ent-list");
+        list.replaceChildren();
+        const entities = Object.values(state.entities).sort((a, b) => a.name.localeCompare(b.name));
+        for (const entity of entities) {
+          const li = document.createElement("li");
+          if (entity.id === selectedEntity) li.className = "selected";
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "link";
+          button.textContent = entity.name + " [" + entity.kind + "] " + locationLabel(entity);
+          button.addEventListener("click", () => selectEntity(entity.id));
+          li.appendChild(button);
+          list.appendChild(li);
+        }
+        fillSelect($("ent-selected"), entityOptions(), "(none)");
+        if (selectedEntity && state.entities[selectedEntity]) $("ent-selected").value = selectedEntity;
+        fillSelect($("ent-carrier"), entityOptions(), "(none)");
+        const speakers = [{ value: "gm", label: "gm" }, ...entityOptions()];
+        fillSelect($("say-speaker"), speakers);
+      }
+
+      function renderLog() {
+        const wrap = $("log");
+        const table = document.createElement("table");
+        const head = document.createElement("tr");
+        for (const label of ["seq", "source", "actor", "command", "caused_by", ""]) {
+          const th = document.createElement("th");
+          th.textContent = label;
+          head.appendChild(th);
+        }
+        table.appendChild(head);
+        for (const event of events) {
+          const tr = document.createElement("tr");
+          const actor = event.actor.kind === "player" ? "player:" + event.actor.playerId : event.actor.kind === "ai" ? "ai:" + event.actor.agent : "engine";
+          const cells = [String(event.seq), event.source, actor, event.command.type, event.causedBy === undefined ? "" : String(event.causedBy)];
+          for (const text of cells) {
+            const td = document.createElement("td");
+            td.textContent = text;
+            tr.appendChild(td);
+          }
+          const td = document.createElement("td");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "Rewind to here";
+          button.addEventListener("click", () => rewindTo(event.seq));
+          td.appendChild(button);
+          tr.appendChild(td);
+          table.appendChild(tr);
+        }
+        wrap.replaceChildren(table);
+      }
+
+      function render() {
+        if (!state) return;
+        $("world").hidden = false;
+        renderMaps();
+        renderEntities();
+        renderLog();
+      }
+
+      function selectEntity(id) {
+        selectedEntity = id;
+        const entity = state && state.entities[id];
+        if (!entity) return;
+        $("ent-fields").value = JSON.stringify(entity.fields, null, 2);
+        $("note-public").value = entity.notes.public || "";
+        $("note-gm").value = entity.notes.gm || "";
+        $("note-persona").value = entity.persona || "";
+        $("ent-pins").textContent = "Pins: " + ((entity.pins && entity.pins.length) ? entity.pins.join(", ") : "(none)");
+        renderEntities();
+      }
+
+      async function refreshList() {
+        const body = await api("/api/campaigns");
+        renderCampaigns(body.campaigns || []);
+      }
+
+      function connect() {
+        if (socket) socket.close();
+        const proto = location.protocol === "https:" ? "wss" : "ws";
+        socket = new WebSocket(proto + "://" + location.host + "/api/campaigns/" + encodeURIComponent(campaignId) + "/ws");
+        socket.addEventListener("message", (ev) => {
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch { return; }
+          if (msg.type === "resync") {
+            reload().catch((err) => setStatus(err.message, true));
+            return;
+          }
+          if (msg.type === "events" && ingest(msg.events)) {
+            api("/api/campaigns/" + encodeURIComponent(campaignId) + "/state")
+              .then((next) => { state = next; render(); })
+              .catch((err) => setStatus(err.message, true));
+          }
+        });
+      }
+
+      async function reload() {
+        state = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/state");
+        const log = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/events?after=0");
+        events = [];
+        ingest(log.events || []);
+        render();
+        if (selectedEntity && state.entities[selectedEntity]) selectEntity(selectedEntity);
+      }
+
+      async function openCampaign(id) {
+        campaignId = id;
+        $("camp-id").value = id;
+        events = [];
+        selectedEntity = "";
+        await reload();
+        connect();
+        setStatus("Opened " + id);
+      }
+
+      async function send(command) {
+        if (!campaignId) throw new Error("open a campaign first");
+        if (busy) return;
+        busy = true;
+        try {
+          const body = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/commands", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              cmdId: nextCmdId(),
+              source: "player",
+              actor: { kind: "player", playerId: playerId() },
+              visibility: "all",
+              command,
+            }),
+          });
+          if (body.resync) await reload();
+          else {
+            state = body.state;
+            ingest(body.events || []);
+            render();
+          }
+          const warnings = (body.warnings || []).join("; ");
+          setStatus(warnings || ("ok " + command.kind));
+        } finally {
+          busy = false;
+        }
+      }
+
+      function selectedMap() {
+        const id = $("map-selected").value;
+        if (!id) throw new Error("select a map");
+        return id;
+      }
+
+      function selectedEnt() {
+        const id = $("ent-selected").value || selectedEntity;
+        if (!id) throw new Error("select an entity");
+        return id;
+      }
+
+      function optionalAt(xId, yId) {
+        const x = $(xId).value;
+        const y = $(yId).value;
+        if (x === "" && y === "") return undefined;
+        if (x === "" || y === "") throw new Error("set both x and y, or neither");
+        return { x: Number(x), y: Number(y) };
+      }
+
+      function gridValue() {
+        return { cols: Number($("map-cols").value), rows: Number($("map-rows").value), squareFt: 5, blocked: [] };
+      }
+
+      async function rewindTo(seq) {
+        const deleted = events.filter((event) => event.seq > seq).length;
+        if (!confirm("Rewind to seq " + seq + "? This deletes " + deleted + " event(s) after it. A backup file is written first.")) return;
+        await send({ kind: "rewind", toSeq: seq });
+      }
+
+      function guard(fn) {
+        return () => {
+          fn().catch((err) => setStatus(err instanceof Error ? err.message : String(err), true));
+        };
+      }
+
+      $("camp-create").addEventListener("click", guard(async () => {
+        const body = await api("/api/campaigns", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: $("camp-name").value.trim() || "Untitled" }),
+        });
+        await refreshList();
+        await openCampaign(body.id);
+      }));
+      $("camp-open").addEventListener("click", guard(() => openCampaign($("camp-id").value.trim())));
+      $("camp-refresh").addEventListener("click", guard(refreshList));
+      $("camp-branch").addEventListener("click", guard(async () => {
+        if (!campaignId) throw new Error("open a campaign first");
+        const body = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/branch", { method: "POST" });
+        await refreshList();
+        await openCampaign(body.id);
+      }));
+      $("map-create").addEventListener("click", guard(async () => {
+        const command = {
+          kind: "createMap",
+          parentId: $("map-parent").value,
+          name: $("map-name").value.trim(),
+          mapKind: $("map-kind").value,
+        };
+        if ($("map-grid-on").checked) command.grid = gridValue();
+        await send(command);
+      }));
+      $("map-rename-btn").addEventListener("click", guard(() => send({
+        kind: "editMap",
+        mapId: selectedMap(),
+        patch: [{ op: "set", path: ["name"], value: $("map-rename").value.trim() }],
+      })));
+      $("map-reparent-btn").addEventListener("click", guard(() => send({
+        kind: "moveMap",
+        mapId: selectedMap(),
+        newParent: $("map-reparent").value,
+      })));
+      $("map-set-grid").addEventListener("click", guard(() => send({
+        kind: "editMap",
+        mapId: selectedMap(),
+        patch: [{ op: "set", path: ["grid"], value: gridValue() }],
+      })));
+      $("map-clear-grid").addEventListener("click", guard(() => send({
+        kind: "editMap",
+        mapId: selectedMap(),
+        patch: [{ op: "delete", path: ["grid"] }],
+      })));
+      $("ent-spawn").addEventListener("click", guard(async () => {
+        const at = { kind: "map", mapId: $("ent-map").value };
+        const coords = optionalAt("ent-x", "ent-y");
+        if (coords) at.at = coords;
+        await send({ kind: "spawnEntity", from: { freeform: { name: $("ent-name").value.trim(), kind: $("ent-kind").value } }, at });
+      }));
+      $("ent-selected").addEventListener("change", () => {
+        if ($("ent-selected").value) selectEntity($("ent-selected").value);
+      });
+      $("ent-move").addEventListener("click", guard(async () => {
+        const to = { kind: "map", mapId: $("ent-dest").value };
+        const coords = optionalAt("move-x", "move-y");
+        if (coords) to.at = coords;
+        await send({ kind: "moveEntity", id: selectedEnt(), to });
+      }));
+      $("ent-carry").addEventListener("click", guard(() => send({
+        kind: "moveEntity",
+        id: selectedEnt(),
+        to: { kind: "carried", by: $("ent-carrier").value },
+      })));
+      $("ent-remove").addEventListener("click", guard(async () => {
+        const id = selectedEnt();
+        await send({ kind: "removeEntity", id });
+        if (selectedEntity === id) selectedEntity = "";
+      }));
+      $("fields-save").addEventListener("click", guard(async () => {
+        let value;
+        try { value = JSON.parse($("ent-fields").value); }
+        catch (err) { throw new Error("fields JSON: " + (err instanceof Error ? err.message : String(err))); }
+        await send({
+          kind: "override",
+          pin: $("fields-pin").checked,
+          inner: { kind: "setField", id: selectedEnt(), path: "fields", value },
+        });
+        selectEntity(selectedEnt());
+      }));
+      function saveNote(which, inputId) {
+        return guard(() => send({
+          kind: "override",
+          pin: $("notes-pin").checked,
+          inner: { kind: "editNotes", id: selectedEnt(), which, text: $(inputId).value },
+        }).then(() => selectEntity(selectedEnt())));
+      }
+      $("note-save-public").addEventListener("click", saveNote("public", "note-public"));
+      $("note-save-gm").addEventListener("click", saveNote("gm", "note-gm"));
+      $("note-save-persona").addEventListener("click", saveNote("persona", "note-persona"));
+      $("say-btn").addEventListener("click", guard(() => send({
+        kind: "say",
+        speaker: $("say-speaker").value || "gm",
+        text: $("say-text").value,
+      })));
+      $("narrate-btn").addEventListener("click", guard(() => send({ kind: "narrate", text: $("narrate-text").value })));
+      $("undo-btn").addEventListener("click", guard(() => send({ kind: "undo" })));
+
+      refreshList().catch((err) => setStatus(err.message, true));
+    </script>
   </body>
 </html>

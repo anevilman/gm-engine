@@ -74,8 +74,8 @@ packages/core      pure: state, commands, policy, handlers, invariants, fold, in
 packages/content   Foundry importer (ORC gate, lore strip, denylist) + generated data
 packages/store     one SQLite file per campaign: templates, events, perceivers, projections, snapshots; rewind/undo, pre-rewind backups, branch-by-copy
 packages/server    Bun.serve + ws (CommandEnvelope in, events out, resync by seq); src/main.ts is the exe entry
-packages/web       React, bundled by Bun via HTML import and embedded in the exe: chat + roll cards + sidebar
-packages/cli       terminal harness, same commands
+packages/web       M1 debug page: plain HTML + vanilla JS, imported as text and embedded in the exe. React UI is M5.
+packages/cli       terminal harness, same commands (REPL still a placeholder; use the debug page)
 packages/ai        Phase 2 only: jev/, director/, voice/, memory/, fakes/ (depends on core; never the reverse)
 evals/             Phase 2: intent, gate, director, memory cases
 .github/workflows  ci.yml: Linux typecheck/test, Windows exe build + smoke test + artifact
@@ -102,7 +102,7 @@ bun test                  # unit/property tests, no network
 bun run check:licensing   # NOTICE / LICENSE / LICENSE-CONTENT gates
 bun run check:denylist    # scan packages/content/data against reserved-denylist.txt
 bun run --filter content import -- --foundry ../pf2e-gm/research/foundry-pf2e   # M3
-bun run play              # CLI (placeholder until M1)
+bun run play              # CLI placeholder; send commands from the debug page instead
 bun run dev               # server + web with --watch (does not open a browser)
 bun run build:win         # bun build --compile --target=bun-windows-x64 → dist/gm-engine.exe
 bun run build:linux       # same, bun-linux-x64 → dist/gm-engine
@@ -117,7 +117,16 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - `bun:sqlite` includes FTS5 (M0 smoke test). No extra compile flag.
 - The Windows CI job also runs the FTS5 test natively, so FTS5 is confirmed on both Linux and Windows Bun.
 - `build:win` cross-compiles from Linux (`--sourcemap` also writes a `.map` next to the exe). Windows exe icon/metadata still need the native `windows-latest` CI job.
-- M0 imports `packages/web/index.html` as text (a static hello page). M5 switches to Bun's HTML-bundle import (`import index from "../web/index.html"` in `routes`) when React arrives.
+- `packages/web/index.html` is the M1 debug page (Bradley), served at `/` and `/debug`. It only posts `CommandEnvelope`s; it does not fold state. `{{NOTICE}}` is still injected at serve time. M5 replaces this with the React UI (Bun HTML-bundle import).
+- Undo and rewind delete event rows. They are not appended. The HTTP result sets `resync: true`, and the WebSocket sends `{type:"resync"}` so clients reload. Other commands push `{type:"events", events}`. A client can also send `{type:"sync", after:seq}`.
+- Snapshots are written every 200 events inside the command transaction (`snapshotEvery` is configurable in tests). `CampaignStore.rebuild()` folds from the latest snapshot at or before the target seq.
+- Each campaign is `<data-dir>/campaigns/<id>/campaign.sqlite` (WAL, `foreign_keys=ON`). Pre-rewind and pre-undo backups are `<data-dir>/campaigns/<id>/backups/<ts>-pre-rewind-<seq>.sqlite` via `VACUUM INTO`. A failed backup aborts and leaves the log untouched.
+- `packages/core` stamps `ts` as `""`. The store writes the ISO timestamp. Core must not call `Date.now` or `Math.random`. Entity ids are `ent_<cmdId>` and map ids are `map_<cmdId>`.
+- Command API shape: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`. `setField`/`pin` paths are relative to the entity, e.g. `fields.hp.current` (not `hp.current`). A player `setField` must be wrapped in `override {inner}`. Stored events expose the command as `command.type` + `command.payload`.
+- CI actions must run on Node 24 (Node 20 was removed from runners in Sept 2026): `actions/checkout@v6`, `actions/upload-artifact@v7`, `oven-sh/setup-bun@v2` (already node24), `softprops/action-gh-release@v3`.
+- The box has two gh accounts; `anevilman` must be the active one (it has `workflow` scope). Check with `gh auth status` before pushing.
+- Test releases: `gh release create <tag> --prerelease --target <FULL 40-char SHA>` (short SHAs are rejected). There is no `zip` binary on the box; use Python `zipfile`.
+- Headless check of the debug page on the box: `google-chrome --headless=new --no-sandbox --virtual-time-budget=4000 --dump-dom http://127.0.0.1:<port>/`.
 - `grok` (Grok Build CLI) headless: `grok --always-approve --cwd <repo> --prompt-file <file>`; plain output only shows final text, so check `git status` for progress.
 - Pushing `.github/workflows/*` from the box needs the `workflow` OAuth scope on the gh token (`gh auth refresh -h github.com -s workflow`, browser/device flow by Bradley). Without it GitHub rejects the push.
 - Do not put "Pathfinder" in package names or in `packages/web` / `packages/server` UI strings. Attribution belongs in NOTICE / LICENSE*.

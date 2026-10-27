@@ -13,7 +13,7 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
       - name: Install
         run: bun install --frozen-lockfile
@@ -32,7 +32,7 @@ jobs:
     needs: linux
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
       - name: Install
         run: bun install --frozen-lockfile
@@ -69,14 +69,19 @@ jobs:
             $body = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns" -Method POST
             $sqlite = Join-Path (Join-Path (Join-Path $data "campaigns") $body.id) "campaign.sqlite"
             if (-not (Test-Path $sqlite)) { throw "sqlite missing: $sqlite" }
+            $sayBody = '{"cmdId":"smoke1","source":"player","actor":{"kind":"player","playerId":"ci"},"visibility":"all","command":{"kind":"say","speaker":"gm","text":"smoke"}}'
+            $cmd = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns/$($body.id)/commands" -Method POST -Body $sayBody -ContentType "application/json"
+            if (-not $cmd.ok) { throw "say command failed" }
+            $events = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns/$($body.id)/events?after=0"
+            if (-not $events.events -or $events.events.Count -lt 1) { throw "events missing after say" }
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gm-engine.exe
           path: dist/gm-engine.exe
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: dist/gm-engine.exe

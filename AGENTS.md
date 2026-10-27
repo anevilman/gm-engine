@@ -91,7 +91,7 @@ packages/web       M1 debug page: plain HTML + vanilla JS, imported as text and 
 packages/cli       terminal harness, same commands (REPL still a placeholder; use the debug page)
 packages/ai        Phase 2 only: jev/, director/, voice/, memory/, fakes/ (depends on core; never the reverse)
 evals/             Phase 2: intent, gate, director, memory cases
-.github/workflows  ci.yml: Linux typecheck/test, Windows exe build + smoke test + artifact
+.github/workflows  ci.yml: Linux typecheck/test, Windows exe build + smoke test + artifact (uploaded unzipped as gm-engine.xex so Chrome allows the download; rename to .exe to run)
 ```
 
 ## Stack

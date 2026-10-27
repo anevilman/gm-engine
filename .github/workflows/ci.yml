@@ -77,10 +77,13 @@ jobs:
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
+      - name: Copy exe as .xex (Chrome blocks direct unsigned .exe downloads)
+        shell: pwsh
+        run: Copy-Item dist/gm-engine.exe dist/gm-engine.xex
       - uses: actions/upload-artifact@v7
         with:
-          name: gm-engine.exe
-          path: dist/gm-engine.exe
+          path: dist/gm-engine.xex
+          archive: false
       - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/v')
         with:

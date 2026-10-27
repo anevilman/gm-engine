@@ -1,0 +1,297 @@
+import { z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
+import { GridSchema, LocationSchema, zodDetail } from "../state.ts";
+import { MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
+
+const IdSchema = z.string().min(1);
+
+export const PatchSchema = z
+  .object({
+    op: z.enum(["set", "delete"]),
+    path: z.array(z.union([z.string().min(1), z.number().int().nonnegative()])).min(1),
+    value: z.unknown().optional(),
+  })
+  .strict()
+  .superRefine((patch, ctx) => {
+    if (patch.op === "set" && !Object.prototype.hasOwnProperty.call(patch, "value")) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "set patch requires value" });
+    }
+  });
+
+const NotesWhich = z.enum(["public", "gm", "persona"]);
+
+const FreeformSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    kind: z.enum(["pc", "npc", "creature", "item", "feature"]),
+    location: LocationSchema.optional(),
+    notes: z
+      .object({
+        public: z.string(),
+        gm: z.string(),
+      })
+      .strict()
+      .optional(),
+    persona: z.string().optional(),
+    controller: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
+        z.object({ kind: z.literal("gm") }).strict(),
+      ])
+      .optional(),
+    fields: z.record(z.string(), z.unknown()).optional(),
+    templateId: z.string().min(1).optional(),
+    templateVersion: z.number().int().positive().optional(),
+  })
+  .strict();
+
+export const SayCommandSchema = z
+  .object({
+    kind: z.literal("say"),
+    speaker: z.union([z.literal("gm"), IdSchema]),
+    text: z.string().min(1).max(4000),
+  })
+  .strict();
+
+export const NarrateCommandSchema = z
+  .object({
+    kind: z.literal("narrate"),
+    text: z.string().min(1).max(8000),
+  })
+  .strict();
+
+export const CreateMapCommandSchema = z
+  .object({
+    kind: z.literal("createMap"),
+    parentId: IdSchema,
+    name: z.string().min(1).max(200),
+    mapKind: z.enum(MAP_KINDS),
+    grid: GridSchema.optional(),
+  })
+  .strict();
+
+export const EditMapCommandSchema = z
+  .object({
+    kind: z.literal("editMap"),
+    mapId: IdSchema,
+    patch: z.array(PatchSchema).min(1),
+  })
+  .strict();
+
+export const MoveMapCommandSchema = z
+  .object({
+    kind: z.literal("moveMap"),
+    mapId: IdSchema,
+    newParent: IdSchema,
+  })
+  .strict();
+
+export const SpawnEntityCommandSchema = z
+  .object({
+    kind: z.literal("spawnEntity"),
+    from: z.union([
+      z.object({ templateId: z.string().min(1) }).strict(),
+      z.object({ freeform: FreeformSchema }).strict(),
+    ]),
+    at: LocationSchema,
+    name: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+export const RemoveEntityCommandSchema = z
+  .object({
+    kind: z.literal("removeEntity"),
+    id: IdSchema,
+  })
+  .strict();
+
+export const MoveEntityCommandSchema = z
+  .object({
+    kind: z.literal("moveEntity"),
+    id: IdSchema,
+    to: LocationSchema,
+  })
+  .strict();
+
+export const EditNotesCommandSchema = z
+  .object({
+    kind: z.literal("editNotes"),
+    id: IdSchema,
+    which: NotesWhich,
+    text: z.string().max(20000),
+  })
+  .strict();
+
+export const SetFieldCommandSchema = z
+  .object({
+    kind: z.literal("setField"),
+    id: IdSchema,
+    path: z.string().min(1),
+    value: z.unknown(),
+    reason: z.string().max(500).optional(),
+  })
+  .strict();
+
+export const KillEntityCommandSchema = z
+  .object({
+    kind: z.literal("killEntity"),
+    id: IdSchema,
+  })
+  .strict();
+
+export const PinCommandSchema = z
+  .object({
+    kind: z.literal("pin"),
+    id: IdSchema,
+    path: z.string().min(1),
+  })
+  .strict();
+
+export const UnpinCommandSchema = z
+  .object({
+    kind: z.literal("unpin"),
+    id: IdSchema,
+    path: z.string().min(1),
+  })
+  .strict();
+
+export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
+
+export const RewindCommandSchema = z
+  .object({
+    kind: z.literal("rewind"),
+    toSeq: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy(() =>
+  z.discriminatedUnion("kind", [
+    SayCommandSchema,
+    NarrateCommandSchema,
+    CreateMapCommandSchema,
+    EditMapCommandSchema,
+    MoveMapCommandSchema,
+    SpawnEntityCommandSchema,
+    RemoveEntityCommandSchema,
+    MoveEntityCommandSchema,
+    EditNotesCommandSchema,
+    SetFieldCommandSchema,
+    KillEntityCommandSchema,
+    z
+      .object({
+        kind: z.literal("override"),
+        inner: CommandSchema,
+        pin: z.boolean().optional(),
+      })
+      .strict(),
+    PinCommandSchema,
+    UnpinCommandSchema,
+    UndoCommandSchema,
+    RewindCommandSchema,
+  ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
+);
+
+const AiAgentSchema = z.string().refine((agent) => agent === "director" || agent === "jev" || agent.startsWith("npc:"), {
+  message: "agent must be director, jev, or npc:<id>",
+});
+
+export const ActorSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("ai"), agent: AiAgentSchema }).strict(),
+  z.object({ kind: z.literal("engine") }).strict(),
+]);
+
+export const VisibilitySchema = z.union([
+  z.literal("all"),
+  z.literal("gm"),
+  z.object({ players: z.array(z.string().min(1)).min(1) }).strict(),
+]);
+
+export const CommandEnvelopeSchema = z
+  .object({
+    cmdId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+    source: z.enum(["engine", "ai", "player"]),
+    actor: ActorSchema,
+    command: CommandSchema,
+    visibility: VisibilitySchema.default("all"),
+    expectedVersion: z.number().int().nonnegative().optional(),
+  })
+  .strict()
+  .superRefine((envelope, ctx) => {
+    const source = envelope.source;
+    const actorKind = envelope.actor.kind;
+    const ok =
+      (source === "player" && actorKind === "player") ||
+      (source === "ai" && actorKind === "ai") ||
+      (source === "engine" && actorKind === "engine");
+    if (!ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `source ${source} does not match actor ${actorKind}`,
+        path: ["actor"],
+      });
+    }
+  });
+
+export function parseCommand(input: unknown): { ok: true; command: Command } | { ok: false; detail: string } {
+  const parsed = CommandSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, detail: zodDetail(parsed.error) };
+  }
+  return { ok: true, command: parsed.data };
+}
+
+export function parseEnvelope(
+  input: unknown,
+): { ok: true; envelope: CommandEnvelope } | { ok: false; detail: string } {
+  const parsed = CommandEnvelopeSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, detail: zodDetail(parsed.error) };
+  }
+  return { ok: true, envelope: parsed.data as CommandEnvelope };
+}
+
+const COMMAND_SCHEMAS = {
+  say: SayCommandSchema,
+  narrate: NarrateCommandSchema,
+  createMap: CreateMapCommandSchema,
+  editMap: EditMapCommandSchema,
+  moveMap: MoveMapCommandSchema,
+  spawnEntity: SpawnEntityCommandSchema,
+  removeEntity: RemoveEntityCommandSchema,
+  moveEntity: MoveEntityCommandSchema,
+  editNotes: EditNotesCommandSchema,
+  setField: SetFieldCommandSchema,
+  killEntity: KillEntityCommandSchema,
+  pin: PinCommandSchema,
+  unpin: UnpinCommandSchema,
+  undo: UndoCommandSchema,
+  rewind: RewindCommandSchema,
+} as const;
+
+function exportedSchema(schema: z.ZodTypeAny, name: string): object {
+  const raw = zodToJsonSchema(schema, { name, $refStrategy: "none" }) as {
+    definitions?: Record<string, object>;
+  };
+  return raw.definitions?.[name] ?? raw;
+}
+
+/** JSON Schema for each command. Phase 2 tool definitions are generated from these, never hand-written. */
+export function commandJsonSchemas(): Record<string, object> {
+  const out: Record<string, object> = {};
+  for (const [name, schema] of Object.entries(COMMAND_SCHEMAS)) {
+    out[name] = exportedSchema(schema, name);
+  }
+  out["override"] = exportedSchema(
+    z
+      .object({
+        kind: z.literal("override"),
+        inner: z.object({ kind: z.string() }).passthrough(),
+        pin: z.boolean().optional(),
+      })
+      .strict(),
+    "override",
+  );
+  out["command"] = exportedSchema(z.object({ kind: z.string() }).passthrough(), "Command");
+  return out;
+}

@@ -1,0 +1,140 @@
+import { describe, expect, test } from "bun:test";
+import { execute } from "../execute.ts";
+import { initialWorldState } from "../state.ts";
+import type { CommandEnvelope } from "../types.ts";
+import { commandJsonSchemas, parseCommand, parseEnvelope } from "./schemas.ts";
+
+describe("command schemas", () => {
+  test("accepts the M1 commands and rejects malformed ones", () => {
+    expect(parseCommand({ kind: "say", speaker: "gm", text: "hello" }).ok).toBe(true);
+    expect(parseCommand({ kind: "narrate", text: "A door." }).ok).toBe(true);
+    expect(
+      parseCommand({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }).ok,
+    ).toBe(true);
+    expect(
+      parseCommand({
+        kind: "editMap",
+        mapId: "map_town",
+        patch: [{ op: "set", path: ["name"], value: "City" }],
+      }).ok,
+    ).toBe(true);
+    expect(parseCommand({ kind: "moveMap", mapId: "map_town", newParent: "world" }).ok).toBe(true);
+    expect(
+      parseCommand({
+        kind: "spawnEntity",
+        from: { freeform: { name: "Ada", kind: "pc" } },
+        at: { kind: "map", mapId: "world" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseCommand({
+        kind: "spawnEntity",
+        from: { templateId: "goblin" },
+        at: { kind: "map", mapId: "world" },
+      }).ok,
+    ).toBe(true);
+    expect(parseCommand({ kind: "removeEntity", id: "ent_a" }).ok).toBe(true);
+    expect(
+      parseCommand({ kind: "moveEntity", id: "ent_a", to: { kind: "carried", by: "ent_b" } }).ok,
+    ).toBe(true);
+    expect(parseCommand({ kind: "editNotes", id: "ent_a", which: "public", text: "limps" }).ok).toBe(true);
+    expect(parseCommand({ kind: "setField", id: "ent_a", path: "fields.hp.current", value: 0 }).ok).toBe(true);
+    expect(parseCommand({ kind: "killEntity", id: "ent_a" }).ok).toBe(true);
+    expect(parseCommand({ kind: "pin", id: "ent_a", path: "fields.hp" }).ok).toBe(true);
+    expect(parseCommand({ kind: "unpin", id: "ent_a", path: "fields.hp" }).ok).toBe(true);
+    expect(parseCommand({ kind: "undo" }).ok).toBe(true);
+    expect(parseCommand({ kind: "rewind", toSeq: 3 }).ok).toBe(true);
+    expect(
+      parseCommand({
+        kind: "override",
+        pin: true,
+        inner: { kind: "setField", id: "ent_a", path: "fields.hp.current", value: 1 },
+      }).ok,
+    ).toBe(true);
+
+    expect(parseCommand({ kind: "say", speaker: "gm", text: "" }).ok).toBe(false);
+    expect(parseCommand({ kind: "createMap", name: "Town" }).ok).toBe(false);
+    expect(parseCommand({ kind: "rewind", toSeq: -1 }).ok).toBe(false);
+    expect(parseCommand({ kind: "roll", formula: "1d20" }).ok).toBe(false);
+    expect(parseCommand({ kind: "setField", id: "ent_a", path: "hp", value: 1, extra: true }).ok).toBe(false);
+    const missingValue = parseCommand({ kind: "editMap", mapId: "m", patch: [{ op: "set", path: ["name"] }] });
+    expect(missingValue.ok).toBe(false);
+  });
+
+  test("envelope requires a matching source and actor", () => {
+    const good = parseEnvelope({
+      cmdId: "cmd_1",
+      source: "player",
+      actor: { kind: "player", playerId: "local" },
+      command: { kind: "undo" },
+    });
+    expect(good.ok).toBe(true);
+    if (good.ok) {
+      expect(good.envelope.visibility).toBe("all");
+    }
+
+    expect(
+      parseEnvelope({
+        cmdId: "bad id",
+        source: "player",
+        actor: { kind: "player", playerId: "local" },
+        command: { kind: "undo" },
+      }).ok,
+    ).toBe(false);
+    const mismatch = parseEnvelope({
+      cmdId: "cmd_2",
+      source: "player",
+      actor: { kind: "engine" },
+      command: { kind: "undo" },
+    });
+    expect(mismatch.ok).toBe(false);
+    if (!mismatch.ok) {
+      expect(mismatch.detail).toContain("does not match");
+    }
+    expect(
+      parseEnvelope({
+        cmdId: "cmd_3",
+        source: "ai",
+        actor: { kind: "ai", agent: "npc:ent_a" },
+        command: { kind: "say", speaker: "gm", text: "hi" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseEnvelope({
+        cmdId: "cmd_4",
+        source: "ai",
+        actor: { kind: "ai", agent: "narrator" },
+        command: { kind: "say", speaker: "gm", text: "hi" },
+      }).ok,
+    ).toBe(false);
+  });
+
+  test("exports JSON Schema for each command", () => {
+    const schemas = commandJsonSchemas();
+    for (const name of ["say", "createMap", "spawnEntity", "setField", "override", "rewind", "undo"]) {
+      const schema = schemas[name] as { type?: string } | undefined;
+      expect(schema?.type === "object" || schema !== undefined).toBe(true);
+    }
+    const say = schemas["say"] as { properties?: { kind?: { const?: string } } };
+    expect(say.properties?.kind?.const).toBe("say");
+  });
+
+  test("template spawn parses but execute leaves it for M3", () => {
+    const envelope: CommandEnvelope = {
+      cmdId: "tpl",
+      source: "player",
+      actor: { kind: "player", playerId: "local" },
+      visibility: "all",
+      command: {
+        kind: "spawnEntity",
+        from: { templateId: "goblin" },
+        at: { kind: "map", mapId: "world" },
+      },
+    };
+    const result = execute(initialWorldState("camp", "Test"), envelope);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.detail).toContain("M3");
+    }
+  });
+});

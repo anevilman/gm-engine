@@ -1,0 +1,514 @@
+import { Database } from "bun:sqlite";
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  applyInverseHistory,
+  applyPatches,
+  canonicalJson,
+  execute,
+  fold,
+  initialWorldState,
+  normalizeState,
+  type CommandResult,
+  type Entity,
+  type GameEvent,
+  type MapNode,
+  type WorldState,
+} from "@gm-engine/core";
+import { SNAPSHOT_EVERY, configureDatabase, vacuumInto } from "./schema.ts";
+
+const CAMPAIGN_ID = /^[A-Za-z0-9_-]+$/;
+
+export interface StoreOptions {
+  snapshotEvery?: number;
+  now?: () => Date;
+  /** Replace VACUUM INTO. Tests use this to simulate a failed backup. */
+  backupImpl?: (db: Database, dest: string) => void;
+  /** Runs inside the write transaction. Throw to prove the insert rolls back. */
+  beforeCommit?: () => void;
+}
+
+export type ApplyResult = CommandResult & { resync?: boolean; backupPath?: string };
+
+interface EventRow {
+  seq: number;
+  campaign_id: string;
+  ts: string;
+  source: string;
+  actor: string;
+  authority: string;
+  command: string;
+  patches: string;
+  inverse_patches: string;
+  caused_by: number | null;
+  dice: string | null;
+}
+
+export class CampaignStore {
+  private state: WorldState;
+
+  private constructor(
+    readonly campaignsRoot: string,
+    readonly id: string,
+    readonly filePath: string,
+    private readonly db: Database,
+    private readonly opts: Required<Pick<StoreOptions, "snapshotEvery" | "now">> & StoreOptions,
+  ) {
+    this.state = initialWorldState(id, "Untitled");
+  }
+
+  static create(campaignsRoot: string, id: string, name = "Untitled", opts: StoreOptions = {}): CampaignStore {
+    assertId(id);
+    const dir = join(campaignsRoot, id);
+    mkdirSync(dir, { recursive: true });
+    const filePath = join(dir, "campaign.sqlite");
+    if (existsSync(filePath)) {
+      throw new Error(`campaign ${id} already exists`);
+    }
+    const db = new Database(filePath);
+    configureDatabase(db);
+    const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
+    const state = initialWorldState(id, name);
+    store.writeProjection(state);
+    store.state = state;
+    return store;
+  }
+
+  static open(campaignsRoot: string, id: string, opts: StoreOptions = {}): CampaignStore {
+    assertId(id);
+    const filePath = join(campaignsRoot, id, "campaign.sqlite");
+    if (!existsSync(filePath)) {
+      throw new Error(`campaign ${id} not found`);
+    }
+    const db = new Database(filePath);
+    configureDatabase(db);
+    const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
+    store.state = store.rebuild();
+    return store;
+  }
+
+  getState(): WorldState {
+    return this.state;
+  }
+
+  eventsAfter(after = 0): GameEvent[] {
+    return this.loadEvents(after);
+  }
+
+  apply(input: unknown): ApplyResult {
+    const result = execute(this.state, input);
+    if (!result.ok) {
+      return result;
+    }
+    if (result.directive) {
+      if (result.directive.type === "undo") {
+        const target = this.undoTarget();
+        if (!target.ok) {
+          return target;
+        }
+        return this.rewindTo(target.toSeq);
+      }
+      return this.rewindTo(result.directive.toSeq);
+    }
+    if (result.events.length === 0) {
+      return result;
+    }
+    const stamped = result.events.map((event) => ({ ...event, ts: this.opts.now().toISOString() }));
+    const folded = fold(this.state, stamped);
+    if (canonicalJson(folded) !== canonicalJson(result.state)) {
+      throw new Error("fold(events) diverged from execute state");
+    }
+    const frames = framesAfter(this.state, stamped);
+    const tx = this.db.transaction(() => {
+      this.insertEvents(stamped);
+      this.writeProjection(folded);
+      this.writeSnapshots(frames);
+      this.opts.beforeCommit?.();
+    });
+    tx();
+    this.state = folded;
+    return { ...result, events: stamped, state: folded };
+  }
+
+  /** Latest snapshot at or before `toSeq`, then fold. Defaults to the live log. */
+  rebuild(toSeq?: number): WorldState {
+    const target = toSeq ?? this.maxSeq();
+    const snap = this.db
+      .query("SELECT seq, state FROM snapshots WHERE seq <= ? ORDER BY seq DESC LIMIT 1")
+      .get(target) as { seq: number; state: string } | null;
+    const campaign = this.campaignRow();
+    const base = snap
+      ? (JSON.parse(snap.state) as WorldState)
+      : initialWorldState(campaign.id, campaign.name);
+    const fromSeq = snap?.seq ?? 0;
+    const events = this.loadEvents(fromSeq, target);
+    return fold(base, events);
+  }
+
+  /** Projection tables, not the log. */
+  readLive(): WorldState {
+    const campaign = this.campaignRow();
+    const maps: Record<string, MapNode> = {};
+    const mapRows = this.db.query("SELECT id, parent_id, name, kind, grid, notes FROM maps").all() as {
+      id: string;
+      parent_id: string | null;
+      name: string;
+      kind: MapNode["kind"];
+      grid: string | null;
+      notes: string;
+    }[];
+    for (const row of mapRows) {
+      const node: MapNode = {
+        id: row.id,
+        parentId: row.parent_id,
+        name: row.name,
+        kind: row.kind,
+        notes: JSON.parse(row.notes) as MapNode["notes"],
+      };
+      if (row.grid !== null) {
+        node.grid = JSON.parse(row.grid) as MapNode["grid"];
+      }
+      maps[row.id] = node;
+    }
+    const entities: Record<string, Entity> = {};
+    const entityRows = this.db.query("SELECT id, state FROM entities").all() as { id: string; state: string }[];
+    for (const row of entityRows) {
+      entities[row.id] = JSON.parse(row.state) as Entity;
+    }
+    const encounterRow = this.db
+      .query('SELECT map_id, round, "order" AS ord, turn_index, turn FROM encounters WHERE active = 1 LIMIT 1')
+      .get() as
+      | { map_id: string; round: number; ord: string; turn_index: number; turn: string }
+      | null;
+    const state: WorldState = {
+      version: this.maxSeq(),
+      campaignId: campaign.id,
+      name: campaign.name,
+      schemaVersion: campaign.schema_version,
+      rng: JSON.parse(campaign.rng_state) as WorldState["rng"],
+      maps,
+      entities,
+      encounter: encounterRow
+        ? {
+            mapId: encounterRow.map_id,
+            round: encounterRow.round,
+            order: JSON.parse(encounterRow.ord) as string[],
+            turnIndex: encounterRow.turn_index,
+            turn: JSON.parse(encounterRow.turn) as NonNullable<WorldState["encounter"]>["turn"],
+          }
+        : null,
+    };
+    return normalizeState(state);
+  }
+
+  branch(newId: string): { id: string; path: string } {
+    assertId(newId);
+    const dir = join(this.campaignsRoot, newId);
+    mkdirSync(dir, { recursive: true });
+    const dest = join(dir, "campaign.sqlite");
+    if (existsSync(dest)) {
+      throw new Error(`campaign ${newId} already exists`);
+    }
+    this.db.exec("PRAGMA wal_checkpoint(FULL)");
+    copyFileSync(this.filePath, dest);
+    const copy = new Database(dest);
+    try {
+      copy.exec("PRAGMA foreign_keys = ON");
+      const tx = copy.transaction(() => {
+        copy.run("UPDATE campaign SET id = ?", [newId]);
+        copy.run("UPDATE events SET campaign_id = ?", [newId]);
+        const snaps = copy.query("SELECT seq, state FROM snapshots").all() as { seq: number; state: string }[];
+        for (const snap of snaps) {
+          const parsed = JSON.parse(snap.state) as WorldState;
+          parsed.campaignId = newId;
+          copy.run("UPDATE snapshots SET state = ? WHERE seq = ?", [canonicalJson(parsed), snap.seq]);
+        }
+      });
+      tx();
+    } finally {
+      copy.close();
+    }
+    return { id: newId, path: dest };
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  /** Exposed for schema tests that inspect pragmas and tables. */
+  database(): Database {
+    return this.db;
+  }
+
+  private undoTarget(): { ok: true; toSeq: number } | { ok: false; reason: "invariant"; detail: string } {
+    const events = this.loadEvents(0);
+    let top = -1;
+    for (const event of events) {
+      if (event.causedBy === undefined && event.seq > top) {
+        top = event.seq;
+      }
+    }
+    if (top < 0) {
+      return { ok: false, reason: "invariant", detail: "nothing to undo" };
+    }
+    return { ok: true, toSeq: top - 1 };
+  }
+
+  private rewindTo(toSeq: number): ApplyResult {
+    if (!Number.isInteger(toSeq) || toSeq < 0) {
+      return { ok: false, reason: "schema", detail: "toSeq must be a non-negative integer" };
+    }
+    if (toSeq > this.state.version) {
+      return { ok: false, reason: "invariant", detail: `toSeq ${toSeq} is past version ${this.state.version}` };
+    }
+    if (toSeq === this.state.version) {
+      return { ok: false, reason: "invariant", detail: "already at that seq" };
+    }
+    const backup = this.writeBackup(toSeq);
+    if (!backup.ok) {
+      return { ok: false, reason: "backupFailed", detail: backup.detail };
+    }
+    const removed = this.loadEvents(toSeq);
+    const fast = normalizeState(applyInverseHistory(this.state, removed, toSeq));
+    const tx = this.db.transaction(() => {
+      this.db.run("DELETE FROM events WHERE seq > ?", [toSeq]);
+      this.db.run("DELETE FROM snapshots WHERE seq > ?", [toSeq]);
+      this.writeProjection(fast);
+      this.opts.beforeCommit?.();
+    });
+    tx();
+    this.state = fast;
+    return { ok: true, events: [], state: fast, warnings: [], resync: true, backupPath: backup.path };
+  }
+
+  private writeBackup(toSeq: number): { ok: true; path: string } | { ok: false; detail: string } {
+    const dir = join(this.campaignsRoot, this.id, "backups");
+    mkdirSync(dir, { recursive: true });
+    const ts = this.opts.now().toISOString().replaceAll(":", "-").replaceAll(".", "-");
+    let dest = join(dir, `${ts}-pre-rewind-${toSeq}.sqlite`);
+    if (existsSync(dest)) {
+      dest = join(dir, `${ts}-pre-rewind-${toSeq}-${crypto.randomUUID()}.sqlite`);
+    }
+    try {
+      const impl = this.opts.backupImpl ?? vacuumInto;
+      impl(this.db, dest);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      return { ok: false, detail };
+    }
+    return { ok: true, path: dest };
+  }
+
+  private insertEvents(events: readonly GameEvent[]): void {
+    const insertEvent = this.db.query(
+      `INSERT INTO events
+        (seq, campaign_id, ts, source, actor, authority, command, patches, inverse_patches, caused_by, dice)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insertPerceiver = this.db.query(
+      "INSERT INTO event_perceivers (event_seq, entity_id) VALUES (?, ?)",
+    );
+    for (const event of events) {
+      insertEvent.run(
+        event.seq,
+        event.campaignId,
+        event.ts,
+        event.source,
+        JSON.stringify(event.actor),
+        event.authority,
+        JSON.stringify(event.command),
+        JSON.stringify(event.patches),
+        JSON.stringify(event.inversePatches),
+        event.causedBy ?? null,
+        event.dice,
+      );
+      for (const perceiver of event.perceivers) {
+        insertPerceiver.run(event.seq, perceiver);
+      }
+    }
+  }
+
+  private writeSnapshots(frames: readonly WorldState[]): void {
+    const insert = this.db.query("INSERT OR REPLACE INTO snapshots (seq, state) VALUES (?, ?)");
+    for (const frame of frames) {
+      if (frame.version > 0 && frame.version % this.opts.snapshotEvery === 0) {
+        insert.run(frame.version, canonicalJson(frame));
+      }
+    }
+  }
+
+  private writeProjection(state: WorldState): void {
+    this.db.run("DELETE FROM entities");
+    this.db.run("DELETE FROM maps");
+    this.db.run("DELETE FROM encounters");
+    this.db.run(
+      `INSERT INTO campaign (id, name, schema_version, rng_state) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         schema_version = excluded.schema_version,
+         rng_state = excluded.rng_state`,
+      [state.campaignId, state.name, state.schemaVersion, JSON.stringify(state.rng)],
+    );
+    const insertMap = this.db.query(
+      "INSERT INTO maps (id, parent_id, name, kind, grid, notes) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    for (const map of Object.values(state.maps)) {
+      insertMap.run(map.id, map.parentId, map.name, map.kind, map.grid ? JSON.stringify(map.grid) : null, JSON.stringify(map.notes));
+    }
+    const insertEntity = this.db.query(
+      `INSERT INTO entities (id, kind, template_id, template_version, map_id, x, y, state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const entity of Object.values(state.entities)) {
+      let mapId: string | null = null;
+      let x: number | null = null;
+      let y: number | null = null;
+      if (entity.location.kind === "map") {
+        mapId = entity.location.mapId;
+        x = entity.location.at?.x ?? null;
+        y = entity.location.at?.y ?? null;
+      }
+      insertEntity.run(
+        entity.id,
+        entity.kind,
+        entity.templateId ?? null,
+        entity.templateVersion ?? null,
+        mapId,
+        x,
+        y,
+        JSON.stringify(entity),
+      );
+    }
+    if (state.encounter) {
+      this.db.run(
+        `INSERT INTO encounters (id, map_id, round, "order", turn_index, turn, active)
+         VALUES ('current', ?, ?, ?, ?, ?, 1)`,
+        [
+          state.encounter.mapId,
+          state.encounter.round,
+          JSON.stringify(state.encounter.order),
+          state.encounter.turnIndex,
+          JSON.stringify(state.encounter.turn),
+        ],
+      );
+    }
+  }
+
+  private loadEvents(after: number, through?: number): GameEvent[] {
+    const rows =
+      through === undefined
+        ? (this.db.query("SELECT * FROM events WHERE seq > ? ORDER BY seq ASC").all(after) as EventRow[])
+        : (this.db
+            .query("SELECT * FROM events WHERE seq > ? AND seq <= ? ORDER BY seq ASC")
+            .all(after, through) as EventRow[]);
+    if (rows.length === 0) {
+      return [];
+    }
+    const perceiverRows = this.db
+      .query("SELECT event_seq, entity_id FROM event_perceivers ORDER BY event_seq, entity_id")
+      .all() as { event_seq: number; entity_id: string }[];
+    const bySeq = new Map<number, string[]>();
+    for (const row of perceiverRows) {
+      const list = bySeq.get(row.event_seq);
+      if (list) {
+        list.push(row.entity_id);
+      } else {
+        bySeq.set(row.event_seq, [row.entity_id]);
+      }
+    }
+    return rows.map((row) => {
+      const event: GameEvent = {
+        seq: row.seq,
+        campaignId: row.campaign_id,
+        ts: row.ts,
+        source: row.source as GameEvent["source"],
+        actor: JSON.parse(row.actor) as GameEvent["actor"],
+        authority: row.authority as GameEvent["authority"],
+        command: JSON.parse(row.command) as GameEvent["command"],
+        patches: JSON.parse(row.patches) as GameEvent["patches"],
+        inversePatches: JSON.parse(row.inverse_patches) as GameEvent["inversePatches"],
+        dice: null,
+        perceivers: bySeq.get(row.seq) ?? [],
+      };
+      if (row.caused_by !== null) {
+        event.causedBy = row.caused_by;
+      }
+      return event;
+    });
+  }
+
+  private maxSeq(): number {
+    const row = this.db.query("SELECT COALESCE(MAX(seq), 0) AS n FROM events").get() as { n: number };
+    return row.n;
+  }
+
+  private campaignRow(): { id: string; name: string; schema_version: number; rng_state: string } {
+    const row = this.db.query("SELECT id, name, schema_version, rng_state FROM campaign").get() as
+      | { id: string; name: string; schema_version: number; rng_state: string }
+      | null;
+    if (!row) {
+      throw new Error("campaign row missing");
+    }
+    return row;
+  }
+}
+
+function withDefaults(opts: StoreOptions): Required<Pick<StoreOptions, "snapshotEvery" | "now">> & StoreOptions {
+  return {
+    ...opts,
+    snapshotEvery: opts.snapshotEvery ?? SNAPSHOT_EVERY,
+    now: opts.now ?? (() => new Date()),
+  };
+}
+
+function framesAfter(start: WorldState, events: readonly GameEvent[]): WorldState[] {
+  const frames: WorldState[] = [];
+  let cursor = start;
+  for (const event of events) {
+    cursor = normalizeState({ ...applyPatches(cursor, event.patches), version: event.seq });
+    frames.push(cursor);
+  }
+  return frames;
+}
+
+function assertId(id: string): void {
+  if (!CAMPAIGN_ID.test(id)) {
+    throw new Error(`invalid campaign id ${id}`);
+  }
+}
+
+export function createCampaignFile(
+  campaignsRoot: string,
+  id: string,
+  name = "Untitled",
+): { id: string; path: string } {
+  const store = CampaignStore.create(campaignsRoot, id, name);
+  const path = store.filePath;
+  store.close();
+  return { id, path };
+}
+
+export function listCampaignFiles(campaignsRoot: string): { id: string; name: string; path: string }[] {
+  if (!existsSync(campaignsRoot)) {
+    return [];
+  }
+  const out: { id: string; name: string; path: string }[] = [];
+  for (const entry of readdirSync(campaignsRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !CAMPAIGN_ID.test(entry.name)) {
+      continue;
+    }
+    const path = join(campaignsRoot, entry.name, "campaign.sqlite");
+    if (!existsSync(path)) {
+      continue;
+    }
+    const db = new Database(path, { readonly: true });
+    try {
+      const row = db.query("SELECT name FROM campaign").get() as { name: string } | null;
+      out.push({ id: entry.name, name: row?.name ?? entry.name, path });
+    } finally {
+      db.close();
+    }
+  }
+  out.sort((a, b) => a.id.localeCompare(b.id));
+  return out;
+}

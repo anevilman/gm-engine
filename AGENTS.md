@@ -11,7 +11,7 @@ This is an AI game master in the spirit of Friends & Fables (fables.gg), using P
   - A premium director runs a tool loop over the command schemas.
   - Cheap/local NPC voices each get only their own persona, memories and perceived events.
 
-Read `PLAN.md` (v4) before starting. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
+Read `PLAN.md` (v5) before starting; §7 is the rules engine design. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
 
 ## Hard rules
 1. **Everything is a command.** Every state change is a `Command` with a Zod schema in `packages/core/src/commands/`.
@@ -22,59 +22,72 @@ Read `PLAN.md` (v4) before starting. Older `PLAN.v*.md` / `AGENTS.v*.md` files a
    - Tables: `templates` (immutable, versioned; re-import adds a version; instances record `template_version`), `events`, `event_perceivers` (join table), and projections `entities`, `maps`, `encounters`, plus `snapshots`.
    - Each event row records `source` (engine/ai/player), `actor`, `authority`, `command`, `patches`, `inverse_patches`, `caused_by` and `dice`. Perceivers go in `event_perceivers`.
    - The projection is updated **in the same transaction** as the event insert. `fold`/rebuild from the log must equal the live projection (CI test).
-   - Events with no patches are normal: `/roll`, chat `message` events, and an attack roll. Damage is a separate event `caused_by` the attack. The chat pane is a view of the log.
+   - Events with no patches are normal: `/roll`, chat `message` events, and an attack roll. Each step of an action (attack roll, damage, …) is its own event `caused_by` the action's root event. The chat pane is a view of the log.
    - Rolls are stored as faces and never re-rolled on replay.
 3. **Rewind and undo delete.**
    - `rewind {toSeq}` takes a **file-level backup of the campaign SQLite first** (abort if it fails). It then deletes events after `toSeq` and their perceiver rows, later snapshots and memories derived from deleted events, and rebuilds the projection.
-   - `undo` = rewind the latest action plus its `caused_by` chain. `inverse_patches` may be used as a fast path, but the result must equal a rebuild.
+   - `undo` = rewind the latest action plus its `caused_by` chain (a paused, half-finished action is removed whole). `inverse_patches` may be used as a fast path, but the result must equal a rebuild.
    - Branching a campaign = copying its SQLite file.
    - No reverse/inverse events are ever appended.
-4. **Players have final authority.**
-   - `override`, `pin`, `killEntity`, `undo`, `rewind` and `upgradeTemplate` are player-only.
-   - After any command, `checkInvariants` runs. It rejects hard violations and emits derived `engine` events for consequences (HP 0 → dying/dead, dead → out of initiative).
-5. **Policy, not trust.** `policy(state, source, actor, cmd)` is the single gate.
+4. **Players have final authority** (PLAN §5.3, §7.2).
+   - `override`, `pin`, `unpin`, `killEntity`, `undo`, `rewind`, `cancelAction` and `upgradeTemplate` are player-only.
+   - **An override applies its patches and fires nothing**: no steps, no hooks, no consequences. Override HP 0 = HP 0, nobody dies.
+   - **Only an override writes a pinned path.** Direct writes to a pinned path are rejected (`pinnedByPlayer`). An engine step or hook skips that one write, adds a note to its event ("hp pinned, 8 damage not applied"), and the rest of the action resolves.
+   - After every command (override included), hard invariants run. They only reject (schema, refs, map/carry cycles, `hp.current < 0`); they never write.
+   - **Consequences are event-driven.** They fire on the step that caused the change (damage to 0 HP → die/knockOut/startDying), never on "state looks like X". Don't add state-scanning fix-ups. (M1's `nextSoftFix` loop does exactly that and is replaced in M2.)
+5. **Rules engine shape** (PLAN §7).
+   - A game action expands into a queue of steps. Each step: before-hooks → resolve (seeded RNG) → one event `caused_by` the action's root → outcome follow-ups + consequences → after-hooks.
+   - The pending queue is state (`WorldState.pending`). Undo removes the whole action, half-finished included. While an action is paused, other engine actions are rejected with `actionPending`.
+   - Conditions, spell effects, feats, stances and runes are effect instances on entities. Hooks live on effects; there is no global hook registry.
+   - Hooks are data of five fixed kinds (modifier, before, after, timing, reaction) that refer to built-in step types. **No code or evaluated expressions in content.**
+   - Hooks are tolerant: check preconditions, do nothing if they don't hold, never "fix" overridden state.
+   - Effective stats come from one pure function (`effective()`) with PF2e stacking and a "why" breakdown. Never store them.
+   - Hook order: fixed by kind, then PF2e rules (fortune/misfortune cancel, IWR order, stacking), else a decision pause.
+   - What code can't resolve becomes a `needsDecision` pause answered with step atoms from the allowed vocabulary. They go through the same validation, hooks and pins. The AI never sets numbers directly.
+   - **A new step type needs at least two real uses in content.** Otherwise use a decision pause.
+6. **Policy, not trust.** `policy(state, source, actor, cmd)` is the single gate.
    - AI narrative writes are allowed.
    - During an encounter, AI mechanical writes are denied with `useEngineAction`.
-   - AI writes to player-pinned paths are denied.
+   - AI direct writes to player-pinned paths are denied (engine steps skip-and-note instead; see rule 4).
    - Write the AI rows and their tests even in Phase 1.
-6. **Fields vs notes.**
+7. **Fields vs notes.**
    - The engine reads only structured `fields`. Notes (`public`, `gm`, `persona`) are text for humans and AI, and the engine never reads them.
    - Fields win on conflict. Notes describe; they don't restate numbers. Keep the notes lint.
-7. **`packages/core` is pure.** No I/O, `Math.random`, `Date.now` (except the informational `ts`, stamped by the store, not by core), network or LLM imports. All randomness comes from `WorldState.rng`.
-8. **Licensing from day one.**
+8. **`packages/core` is pure.** No I/O, `Math.random`, `Date.now` (except the informational `ts`, stamped by the store, not by core), network or LLM imports. All randomness comes from `WorldState.rng`.
+9. **Licensing from day one.**
    - Import only Foundry docs with `publication.license === "ORC"`.
    - Strip Reserved Material (lore HTML, `img`, Paizo proper nouns). The denylist check must pass.
    - Record the Foundry commit in generated files and keep `NOTICE` current.
    - Never put "Pathfinder" in the product name, package names, UI branding or domains.
    - Don't hand-edit generated content; fix the importer.
-9. **Nothing from P2EVTT.** Don't copy code from `research/P2EVTT` or any other VTT. Write it fresh.
-10. **Memory is derived.**
+10. **Nothing from P2EVTT.** Don't copy code from `research/P2EVTT` or any other VTT. Write it fresh.
+11. **Memory is derived.**
    - Memories are a rebuildable projection of the log, stored in the campaign file with their source event seqs. When a rewind or undo deletes a source event, the memory is deleted in the same transaction.
    - The engine never reads memories.
    - NPC memory is built only from events with an `event_perceivers` row for that NPC.
-11. **No secrets.** Keys come from env. Unit tests never touch the network. Live evals need `EVAL_LIVE=1`.
-12. **Ship as one Bun binary** (PLAN §12.1).
+12. **No secrets.** Keys come from env. Unit tests never touch the network. Live evals need `EVAL_LIVE=1`.
+13. **Ship as one Bun binary** (PLAN §12.1).
    - Use Bun APIs (`bun:sqlite`, `Bun.serve`), not Node-only native modules; anything that breaks `bun build --compile` is out.
    - Never resolve data paths relative to the exe or cwd. Use the user data folder (`%APPDATA%\gm-engine\` on Windows) or `--data-dir`.
    - Bind `127.0.0.1` unless `--lan` is given. Don't bundle models or keys.
-13. **Remaster only.** For ambiguous rules, log them in `docs/rules-questions.md`, pick the Player Core / GM Core reading and cite the section.
+14. **Remaster only.** For ambiguous rules, log them in `docs/rules-questions.md`, pick the Player Core / GM Core reading and cite the section.
 
 ## Scope guard (Phase 1)
 The project is at risk of over-building the VTT before the AI exists. Phase 1 = state + map tree + chat/dice + sidebar + one combat. Don't add these without Bradley's say-so:
 - Map images, fog, walls/LOS, drawing tools
 - Token art, animation, 3D dice
-- Character builder, spells
+- Character builder, spells (the M3 test spell and Raise a Shield are step-queue fixtures, not a spell system)
 - Auth, multiple campaigns
 
 If a feature needs more than an existing command plus a minimal view, stop and ask.
 
 ## Layout
 ```
-packages/core      pure: state, commands, policy, handlers, invariants, fold, inverse patches, rules/
+packages/core      pure: state, commands, policy, handlers, invariants, fold, inverse patches, rules/ (rng, dice, effective, steps, effects/hooks, decisions)
 packages/content   Foundry importer (ORC gate, lore strip, denylist) + generated data
 packages/store     one SQLite file per campaign: templates, events, perceivers, projections, snapshots; rewind/undo, pre-rewind backups, branch-by-copy
 packages/server    Bun.serve + ws (CommandEnvelope in, events out, resync by seq); src/main.ts is the exe entry
-packages/web       M1 debug page: plain HTML + vanilla JS, imported as text and embedded in the exe. React UI is M5.
+packages/web       M1 debug page: plain HTML + vanilla JS, imported as text and embedded in the exe. React UI is M6.
 packages/cli       terminal harness, same commands (REPL still a placeholder; use the debug page)
 packages/ai        Phase 2 only: jev/, director/, voice/, memory/, fakes/ (depends on core; never the reverse)
 evals/             Phase 2: intent, gate, director, memory cases
@@ -101,7 +114,7 @@ bun run lint              # ESLint (flat config, typescript-eslint)
 bun test                  # unit/property tests, no network
 bun run check:licensing   # NOTICE / LICENSE / LICENSE-CONTENT gates
 bun run check:denylist    # scan packages/content/data against reserved-denylist.txt
-bun run --filter content import -- --foundry ../pf2e-gm/research/foundry-pf2e   # M3
+bun run --filter content import -- --foundry ../pf2e-gm/research/foundry-pf2e   # M4
 bun run play              # CLI placeholder; send commands from the debug page instead
 bun run dev               # server + web with --watch (does not open a browser)
 bun run build:win         # bun build --compile --target=bun-windows-x64 → dist/gm-engine.exe
@@ -117,7 +130,7 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - `bun:sqlite` includes FTS5 (M0 smoke test). No extra compile flag.
 - The Windows CI job also runs the FTS5 test natively, so FTS5 is confirmed on both Linux and Windows Bun.
 - `build:win` cross-compiles from Linux (`--sourcemap` also writes a `.map` next to the exe). Windows exe icon/metadata still need the native `windows-latest` CI job.
-- `packages/web/index.html` is the M1 debug page (Bradley), served at `/` and `/debug`. It only posts `CommandEnvelope`s; it does not fold state. `{{NOTICE}}` is still injected at serve time. M5 replaces this with the React UI (Bun HTML-bundle import).
+- `packages/web/index.html` is the M1 debug page (Bradley), served at `/` and `/debug`. It only posts `CommandEnvelope`s; it does not fold state. `{{NOTICE}}` is still injected at serve time. M6 replaces this with the React UI (Bun HTML-bundle import).
 - Undo and rewind delete event rows. They are not appended. The HTTP result sets `resync: true`, and the WebSocket sends `{type:"resync"}` so clients reload. Other commands push `{type:"events", events}`. A client can also send `{type:"sync", after:seq}`.
 - Snapshots are written every 200 events inside the command transaction (`snapshotEvery` is configurable in tests). `CampaignStore.rebuild()` folds from the latest snapshot at or before the target seq.
 - Each campaign is `<data-dir>/campaigns/<id>/campaign.sqlite` (WAL, `foreign_keys=ON`). Pre-rewind and pre-undo backups are `<data-dir>/campaigns/<id>/backups/<ts>-pre-rewind-<seq>.sqlite` via `VACUUM INTO`. A failed backup aborts and leaves the log untouched.
@@ -129,6 +142,10 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - Headless check of the debug page on the box: `google-chrome --headless=new --no-sandbox --virtual-time-budget=4000 --dump-dom http://127.0.0.1:<port>/`.
 - `grok` (Grok Build CLI) headless: `grok --always-approve --cwd <repo> --prompt-file <file>`; plain output only shows final text, so check `git status` for progress.
 - Pushing `.github/workflows/*` from the box needs the `workflow` OAuth scope on the gh token (`gh auth refresh -h github.com -s workflow`, browser/device flow by Bradley). Without it GitHub rejects the push.
+- **Milestones were resequenced in PLAN v5:** M2 Rules core I, M3 Rules core II, M4 ORC content import, M5 One combat, M6 Server + F&F UI, M7 Jev, M8 director, M9 NPC voices + memory, M10 optional vectors. Older notes, prompts and commit messages use v4 numbers (v4 M3 content = v5 M4, v4 M4 combat = v5 M5, v4 M5 UI = v5 M6).
+- **M1 authority gaps (fixed in M2):** pins are only checked in `policy` against AI sources, and `finalize()` in `execute.ts` runs `nextSoftFix` after every command, override included. That is why removing `dead` from a 0-HP creature re-kills it and why there's no nonlethal. Don't build on that loop; M2 replaces it with event-driven consequences.
+- Pin paths use prefix matching (`pathsConflict` in `policy.ts`): pinning `fields.hp` also covers `fields.hp.current`.
+- Effective stats are not stored anywhere. If a test needs AC, call `effective()`; don't read a cached field.
 - Do not put "Pathfinder" in package names or in `packages/web` / `packages/server` UI strings. Attribution belongs in NOTICE / LICENSE*.
 
 ## Testing expectations
@@ -146,11 +163,26 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
   - re-import adds a template version without changing existing instances
 - Rules changes need scripted-dice scenario tests named after the rule (`map-agile-second-attack.test.ts`) and fast-check properties for these invariants:
   - degree bands
-  - stacking
+  - stacking (highest bonus / worst penalty per type; untyped penalties stack)
   - `legalCommands` ⊆ accepted
   - fold determinism
   - map tree acyclic
-- Overrides need invariant re-check tests, e.g. set PC HP 0 → dying 1 + unconscious, and creature HP 0 → dead and removed from initiative.
+- Authority tests (M2 onward):
+  - an override fires no events beyond its own: override creature HP 0 → alive at 0 HP; override PC HP 0 → no dying;
+  - removing `dead` from a 0-HP creature by override sticks across later commands;
+  - an override that breaks a hard invariant (e.g. `hp.current < 0`) is rejected;
+  - a pinned field: an engine step that would write it still resolves, skips that write, and notes it in the event;
+  - a direct (non-override) write to a pinned path is rejected with `pinnedByPlayer`.
+- Event-driven consequence tests: damage to 0 → creature dead, nonlethal → unconscious, PC → dying 1 (2 on crit) + wounded; `killEntity` → dead + out of initiative.
+- Step queue tests (M3 onward):
+  - one scenario test per outcome branch, with scripted dice;
+  - every step event is `caused_by` the action's root;
+  - a paused action persists across reload, and rebuild == live with a pending queue;
+  - undo of a half-finished action restores the exact pre-action projection;
+  - other engine actions are rejected with `actionPending` during a pause;
+  - an override during a pause, then resume: the pending step is re-validated or the action cancelled;
+  - exceeding the depth/step limit rejects the command and writes nothing.
+- Hook tests: a scenario test for every hook interaction found (named after it, e.g. `fortune-misfortune-cancel.test.ts`), tolerant hooks do nothing when an override removed their precondition, and properties: adding then removing an effect restores `effective()` exactly; stacking keeps the highest bonus and worst penalty per type.
 - AI code (Phase 2) is tested with fakes for routing and policy. Model quality is measured in `evals/`.
 
 ## Jev notes (Phase 2)
@@ -161,13 +193,15 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - Docs: https://docs.typesafe.ai (`/llms.txt`). Weak spots: math, counting, indirection, large irrelevant state, adversarial input, option order.
 
 ## References
-- Foundry PF2e system (`foundryvtt/pf2e`, Apache-2.0 code). Source of creature stats and condition rule elements. Action text is prose; implement each action by hand.
+- Foundry PF2e system (`foundryvtt/pf2e`, Apache-2.0 code). Source of creature stats and condition rule elements (small tagged data objects like `FlatModifier`; the M4 importer maps the kinds our ORC content uses to our modifier/hook kinds and flags the rest). Action text is prose; write each action by hand as a step list.
 - Archives of Nethys: human cross-check only, not an ingest source.
 - F&F memory model (help.fables.gg "Memories", "Working Context Blocks"; patch notes "Memories V2", "Franz 2.0", "25.41 NPC Memory"). It inspires our memory projection; no code involved.
 - MemPalace (MIT, Python): evaluated and not a dependency. Its ideas (verbatim text, metadata scoping) are reflected in `packages/ai/memory`.
 
 ## Don'ts
-- Don't let any model output a number the engine then trusts.
+- Don't let any model output a number the engine then trusts. AI answers decision pauses with options or step atoms within code-set bounds.
+- Don't add a state-scanning "fix-up" rule. Consequences belong to the step that caused them.
+- Don't put functions or evaluated expressions in effect/hook content.
 - Don't put rules logic in `ai/`, `server/` or `web/`.
 - Don't import OGL/legacy content or Paizo setting lore.
 - Don't commit the research clones.

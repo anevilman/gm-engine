@@ -1,12 +1,23 @@
-# AI GM for PF2e Remaster rules: Plan v4
+# AI GM for PF2e Remaster rules: Plan v5
 
-Date: 2026-10-26. Earlier versions are kept at `PLAN.v1.md`, `PLAN.v2.md` and `PLAN.v3.md`. Research clones in `/workspace/pf2e-gm/research/` are read-only and not part of the product repo:
+Date: 2026-10-26. Earlier versions (`PLAN.v1.md` to `PLAN.v4.md`) are kept in `/workspace/pf2e-gm/`, outside the repo. Research clones in `/workspace/pf2e-gm/research/` are read-only and not part of the product repo:
 
 - `research/foundry-pf2e`: blobless sparse clone of `foundryvtt/pf2e` @ `be4ab21` (2026-10-24 18:26 CT).
 - `research/mempalace`: depth-50 clone of `MemPalace/mempalace` @ `84582fb` (2026-10-24 23:41 CT).
 - `research/P2EVTT`: reference only. **Nothing is ported from it** (see §1.3).
 
 Working codename: **`gm-engine`**. The repo/package names must not contain "Pathfinder"/"PF2e" once public; the product name is an open question (§14).
+
+## What changed from v4
+M0 and M1 are done. v5 adds the rules engine design (§7), decided with Bradley on 2026-10-26, and resequences the remaining milestones around it.
+
+1. **Authority is fixed** (§5.3, §7.2). A player override applies its patches and fires no rules, hooks or consequences. Pins block every writer except an override: direct writes are rejected, and an engine step or hook that would write a pinned field skips that one write and notes it in the event, while the rest of the action resolves.
+2. **Consequences are event-driven** (§7.2). Rules fire on the step that caused a change (damage dropping HP to 0), not on "state currently looks like X". The M1 `nextSoftFix` state-scanning loop goes away in M2. Hard invariants stay reject-only.
+3. **Actions are step queues** (§7.3, §7.4). An action expands into small steps that branch on outcomes. The pending queue is persisted state; undo removes a whole action, even a half-finished one.
+4. **Effects carry hooks** (§7.5–§7.7). Conditions, spell effects, feats, stances and runes are effect instances on entities. Hooks are data of five fixed kinds, never code. Effective stats are computed with PF2e stacking and a "why" breakdown.
+5. **Decision pauses** (§7.8) handle what code can't resolve. A human (Phase 1) or AI (Phase 2) answers with step atoms from the same vocabulary. This is the Phase 2 AI interface.
+6. **Risks and guards** are listed in §7.10, including "a new step type needs two real uses".
+7. **Milestones resequenced** (§13): M2 Rules core I, M3 Rules core II, M4 ORC content import, M5 One combat, M6 Server + F&F UI; Phase 2 is M7–M10.
 
 ## What changed from v3
 1. **Distribution is a single Bun binary** (§12.1). Bun is the runtime, package manager and test runner (`bun test`). It uses `bun:sqlite` and `Bun.serve` with WebSockets, and the Bun bundler builds the React UI.
@@ -22,7 +33,7 @@ Working codename: **`gm-engine`**. The repo/package names must not contain "Path
 
 1. **Build order.** Phase 1 is a fully player-driven slice with no AI at all. Players can do everything themselves: move things, start combat, kill a character, edit any value. Phase 2 adds Jev, the director, NPC voices and memory, and they all use **the same typed commands players use**.
 2. **Game state is the foundation.** The model is a world of entities placed in a tree of maps. The encounter is no longer the whole model. Each entity has engine-read structured fields plus free-text notes that the engine never reads.
-3. **One command layer, three sources.** Every change is a typed command (Zod schema). A command produces events tagged `engine | ai | player`. Players have final authority through override commands. After any override the engine re-checks invariants. The log supports audit, undo, rewind and replay. It lives in one SQLite file per campaign (§5.1).
+3. **One command layer, three sources.** Every change is a typed command (Zod schema). A command produces events tagged `engine | ai | player`. Players have final authority through override commands. After any override the engine re-checks invariants (v5: hard invariants only; an override fires no rules, §7.2). The log supports audit, undo, rewind and replay. It lives in one SQLite file per campaign (§5.1).
 4. **The AI can write narrative state directly.** During an encounter, mechanical changes must go through engine actions. Outside an encounter the rules are looser but still logged and validated.
 5. **UI follows the F&F layout.** The main pane is chat, with dice results shown inline as roll cards. No 3D dice. The sidebar shows the map and character cards.
 6. **Licensing is done properly from M0.** Import ORC content only, include a NOTICE, strip Reserved Material, and keep the trademark out of the name.
@@ -38,6 +49,8 @@ The main risk is building a VTT before the AI exists. Phase 1 exists to prove th
 - A character builder (one hand-authored L1 fighter only), spells, an inventory UI beyond a list.
 - Accounts/auth (one shared table and a "who am I" picker), multiple campaigns, mobile layout.
 
+The M3 test spell and Raise a Shield effect (§7.4, §13) are hand-written fixtures for the step queue, not a spell system.
+
 Rule of thumb: if a feature can't be expressed as an existing command plus a minimal view, it waits. Every UI button calls a command that also exists as a chat slash-command and in the CLI. **No UI-only logic.**
 
 ---
@@ -49,8 +62,8 @@ Rule of thumb: if a feature can't be expressed as an existing command plus a min
 - **Format.** One JSON file per document under `packs/pf2e/<pack>/`: `{_id, name, type, img, system, items[]}`.
 - **NPCs.** NPC stats are in `system.attributes` (AC, HP, speed, IWR; `weaknesses` may be `null`), `system.saves`, `system.perception`, `system.skills`, `system.traits.size.value` (`sm|med|…`) and `system.details.level`.
 - **NPC attacks** are embedded `melee` items, ranged attacks included. Each has `bonus.value`, `damageRolls{damage:"1d6+2", damageType}` (the modifier is already included), `traits.value` (`agile`, `deadly-d10`, `reach-10`) and `range.increment` for ranged.
-- **Conditions** (43): `isValued`, plus rule elements. Examples: frightened = status −N to all; off-guard = −2 circumstance to AC; prone = −2 attack and grants off-guard. Decrement and expiry logic is in Foundry's TS code, not in the data.
-- **Actions and monster abilities** are prose HTML with enrichers (`@UUID`, `@Damage`, `@Check`, `@Localize` → `static/lang/en.json`). They can't be executed. Every action we support is hand-coded.
+- **Conditions** (43): `isValued`, plus rule elements. Examples: frightened = status −N to all; off-guard = −2 circumstance to AC; prone = −2 attack and grants off-guard. Decrement and expiry logic is in Foundry's TS code, not in the data; we express it as timing hooks (§7.5).
+- **Actions and monster abilities** are prose HTML with enrichers (`@UUID`, `@Damage`, `@Check`, `@Localize` → `static/lang/en.json`). They can't be executed. Every action we support is written by hand as a step list over built-in step types (§7.3).
 - **License tag:** `system.details.publication.license` (actors) / `system.publication.license` (items).
   - Monster Core 492/492 ORC; conditions 43/43 ORC.
   - actions 491 ORC / 92 OGL; classes 28/1; ancestries 34/17; ability glossary 47/8.
@@ -113,7 +126,9 @@ The product may go public or commercial, so these are build-time gates, not docs
                                           do what)      │  narrative writes    ▼
                                                         │  overrides       fold → WorldState
                                                         ▼                      │
-                                              Invariant check ──► derived engine events
+                                   step queue + effect hooks (§7) ──► step events (caused_by)
+                                                        ▼
+                                              hard invariant check (reject only)
                                                                                │
                                      projections: chat feed, sidebar view, journal, memories
 ```
@@ -122,10 +137,10 @@ The product may go public or commercial, so these are build-time gates, not docs
 - **Commands** are the only entry point. Player, CLI, UI and AI all send the same `Command` union. The source is attached by the transport, never by the caller's payload.
 - **Policy** decides, per `(source, command, state)`, whether a command is allowed, needs override, or must be routed through an engine action.
 - **Handlers:**
-  - *Engine actions* (Strike, Stride, StartEncounter…) are pure rules code using the seeded RNG.
+  - *Engine actions* (Strike, Stride, StartEncounter…) expand into a step queue (§7.3). Steps are pure rules code using the seeded RNG; hooks on active effects modify and extend them.
   - *Narrative writes* (move, spawn, notes, maps) are schema-validated patches.
-  - *Overrides* are player-only and higher authority.
-- **Invariants** run after every command. Hard violations reject the command. Soft consequences (HP 0 → dying) are emitted as follow-up `engine` events with `causedBy`.
+  - *Overrides* are player-only and higher authority. They apply their patches directly and fire no rules (§7.2).
+- **Invariants** run after every command and only reject (hard, structural). Consequences (HP 0 from damage → dying/dead) are steps of the action that caused them, emitted as `engine` events with `causedBy` (§7.2). v4's state-scanning soft fixes are gone.
 - **Projections** are derived and rebuildable from the log: chat feed, sidebar, journal, memories (Phase 2).
 
 ## 4. World state model
@@ -138,7 +153,7 @@ The product may go public or commercial, so these are build-time gates, not docs
 
 ### 4.2 Entities
 Every thing is an `Entity`: PC, NPC, creature, item, container, door/feature. There are two layers:
-- **`fields`** are structured data the engine reads and writes: HP, AC, saves, conditions, strikes, inventory, position. They are validated by Zod per entity kind.
+- **`fields`** are structured data the engine reads and writes: HP, AC, saves, effects (conditions included, §7.5), strikes, inventory, position. They are validated by Zod per entity kind.
 - **`notes`** are plain text for players and the AI. **The engine never reads notes.** There are two of them: `public` (players see it) and `gm` (hidden from players' view, visible to the director). NPC `persona` is also text.
 - **Conflict rule:** structured fields win over notes. Notes describe ("limps from an old wound", "hates the mayor") and don't restate numbers ("has 12 HP"). A lint in the notes command warns when notes contain stat-like numbers (`\d+\s*(hp|ac|dc)`) and returns the warning to the caller (player UI or AI tool result).
 
@@ -158,11 +173,11 @@ Each campaign is `campaigns/<id>/campaign.sqlite` under the user data folder (`%
 
 | Table | Columns | Notes |
 |---|---|---|
-| `campaign` | `id, name, schema_version, rng_state` | One row. `rng_state` is part of the projection and is rewound with it. |
+| `campaign` | `id, name, schema_version, rng_state, pending` | One row. `rng_state` and `pending` (the paused action's step queue, §7.3; added in M3) are part of the projection and are rewound with it. |
 | `templates` | `id, kind, version, source, license, data JSON`; PK `(id, version)` | Immutable. Re-import adds a new version and never edits a row. `license` must be `ORC`. `source` = `{pack, foundryId, foundryCommit}`. |
 | `events` | `seq PK, campaign_id, ts, source, actor, authority, command JSON, patches JSON, inverse_patches JSON, caused_by, dice JSON` | `command` holds `{cmdId, type, payload, visibility}`. `patches` may be `[]`. `dice` holds `RollRecord[]` or null. |
 | `event_perceivers` | `event_seq, entity_id`; PK both; FK `event_seq → events.seq ON DELETE CASCADE` | Join table instead of a `perceived_by` column. Indexed on `entity_id` for per-NPC memory queries. |
-| `entities` | `id PK, kind, template_id, template_version, map_id, x, y, state JSON` | Projection. `state` = HP, conditions, overrides/pins, notes, carried-by, other fields. Instances record the template version they were spawned from. |
+| `entities` | `id PK, kind, template_id, template_version, map_id, x, y, state JSON` | Projection. `state` = HP, effects, overrides/pins, notes, carried-by, other fields. Instances record the template version they were spawned from. |
 | `maps` | `id PK, parent_id, name, kind, grid JSON, notes JSON` | Projection of the map tree. |
 | `encounters` | `id PK, map_id, round, order JSON, turn_index, turn JSON, active` | Projection. At most one active encounter. |
 | `snapshots` | `seq PK, state JSON` | Full projection every N events (start at 200) for fast rebuild/rewind. |
@@ -180,19 +195,23 @@ Rules:
   - a chat line is a `message` event (speaker, text, perceivers, no patches);
   - a Strike's attack roll is its own event (dice, no HP patches);
   - damage is a separate event with `caused_by` = the attack event, carrying the dice and the HP patches;
-  - derived consequences (dying, death, encounter end) chain from there.
+  - consequences (dying, death, encounter end) are further steps of the same action, chained from there (§7.3).
+- **Every step of an action is one event**, `caused_by` the action's root event. Inline rolls fill the event's `dice` slot. A write skipped because of a pin is recorded as a note on that event (§7.2).
 - **The chat pane is a view of the log.** It renders `message` events, dice events and engine results filtered by visibility. There is no separate chat store.
 
 ### 5.3 Authority and invariants
+Changed in v5; the full rules are in §7.2.
 - **Authority order:** `ai < engine < player < override`.
   - A normal player action, such as declaring a Strike, has `authority: player`. The resulting rolls and damage are `source: engine` with `caused_by` pointing at the player's event.
-  - `override` is only available to players.
-- **Pins.** An override may set `pin: true` on a field path. While pinned, `ai`-source writes to that path are rejected with `pinnedByPlayer`. Engine rules still apply: damage still reduces pinned HP. Unpinning is a player command.
-- **Invariant re-check.** After every command, `checkInvariants(state)` runs:
-  - **Hard (reject):** schema violations; references to missing entities; cycles in the map tree; an entity carried by itself; `hp.current < 0`.
-  - **Soft (derive events):** HP ≤ 0 on a PC → dying 1 (or +wounded) and unconscious; HP ≤ 0 on a creature → dead; dying ≥ 4 − doomed → dead; temp HP < 0 → 0; actions left > 3 → clamp; a dead entity in initiative → removed from turn order.
-  - Derived events carry `source: engine, caused_by: <override seq>`, so the UI shows "Bradley set Goblin HP 0 → engine: Goblin dies".
-  - "Kill" is a player command (`killEntity`). It sets the `dead` condition and the engine derives the rest (removed from initiative, encounter ends if one side has no one left).
+  - `override` is only available to players. **An override applies its patches directly and fires no rules, hooks or consequences.**
+- **Pins.** A player can pin any field path (an `override` with `pin: true`, or `pin`). Nothing except a player override writes a pinned path:
+  - direct writes (narrative commands, AI `setField`) to a pinned path are rejected with `pinnedByPlayer`;
+  - an engine step or hook skips that one write, notes it in the event ("hp pinned, 8 damage not applied"), and the rest of the action resolves.
+  - Unpinning is a player command. (M1 only enforces pins against AI writes, in `policy`; M2 adds the engine side.)
+- **Hard invariants** run after every command, override included, and only reject: schema violations; references to missing entities; cycles in the map tree; an entity carried by itself; `hp.current < 0`; encounter references.
+- **Consequences are event-driven**, not derived from state: damage that leaves a creature at 0 HP pushes a death step; an override that sets HP 0 does nothing more. The M1 soft-fix loop (`nextSoftFix`) that scans state is replaced in M2 (§7.1).
+  - Consequence events carry `source: engine, caused_by: <root seq>`, so the UI shows "Bradley: Strike → 9 slashing → Goblin dies".
+  - "Kill" is a player action (`killEntity`). It runs as an action: it adds the `dead` effect and its consequences follow (removed from initiative, encounter ends if one side has no one left). Setting `dead` by override just sets it.
 
 ### 5.4 Rewind and undo (real deletes)
 The log is the truth, but it isn't append-only forever. Players can cut it back.
@@ -206,6 +225,7 @@ The log is the truth, but it isn't append-only forever. Players can cut it back.
   - The CI rebuild-equality test covers the fast path.
   - Undoing something older than the latest action means a rewind to before it, and the UI says how many later events that will delete.
   - The pre-rewind file backup is taken for undo too.
+  - An action paused mid-queue is undone as a whole: undo rewinds to just before the root of the latest event's tree (§7.3).
 - **Getting back what was deleted** means restoring a backup file. No log entries remain for rewound events, and nothing is kept in the live campaign for them.
 - **Branching** a campaign = copying the SQLite file, e.g. to try a different choice, then rewinding the copy.
 - **Replay.** `fold(initial, events)` gives the same projection, because rolls are stored as faces in `dice` and are never re-rolled. Re-simulation (re-running commands from a seed) is a test tool for engine determinism.
@@ -227,30 +247,264 @@ Every command has a Zod schema, a JSON-schema export (the future AI tool definit
 | Maps | `createMap`, `editMap` (grid, blocked squares), `moveMap` (reparent) | narrative | ✓ | ✓ | ✓ |
 | Entities | `spawnEntity {templateId or freeform}`, `removeEntity`, `moveEntity {to: Location}` | narrative | ✓ | ✗ for participants (use `stride`/`step`); ✓ others | ✓ |
 | Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✓ (cannot edit player-pinned notes) | ✓ |
-| Fields | `setField {entity, path, value}` | mechanical | ✓ (as override) | ✗ (`useEngineAction`) | ✓ limited allow-list (e.g. `gold`, `inventory`, healing via `rest`), validated |
+| Fields | `setField {entity, path, value}` | mechanical | ✓ (as override; no rules fire) | ✗ (`useEngineAction`) | ✓ limited allow-list (e.g. `gold`, `inventory`, healing via `rest`), validated |
+| Effects | `addEffect {target, effect}`, `removeEffect {target, effectId}` | engine (action: hooks and consequences run) | ✓ (as override: just written) | ✗ (`useEngineAction`) | ✓, validated |
+| Decisions | `resolveDecision {rootSeq, decisionId, answer}`, `cancelAction {rootSeq}` | engine | ✓ (decider; cancel is player-only) | ✓ `resolveDecision` for decisions it owns (Phase 2) | ✓ |
 | Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✓ | ✓ |
 | Actions | `strike`, `stride`, `step`, `stand`, `dropProne`, `endTurn` (+ stretch `raiseShield`, `demoralize`, `trip`) | engine | ✓ for own PC / any as override | ✓ for creatures it controls | n/a |
 | Authority | `override {inner: Command}`, `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` | override | ✓ | ✗ | ✗ |
 
-Policy is a pure function `policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride`. In Phase 1 every source is a player, but the AI rows are written and tested now. A player calling `setField` gets a confirm-and-override prompt in the UI, which is the "you're changing the rules" moment.
+Policy is a pure function `policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride`. It also rejects engine actions with `actionPending` while another action is paused (§7.3). In Phase 1 every source is a player, but the AI rows are written and tested now. A player calling `setField` gets a confirm-and-override prompt in the UI, which is the "you're changing the rules" moment.
 
-## 7. Rules engine scope for the slice
+## 7. Rules engine design
 
-Nothing changes from v1 except that code is fresh and the engine operates on entities inside a gridded map node.
+Decided with Bradley on 2026-10-26. This replaces the v4 model where, after every command, the engine scanned the whole state and "fixed" whatever looked wrong (the M1 `nextSoftFix` loop in `packages/core/src/invariants.ts`).
 
-| Module | Slice 1 | Out |
+### 7.1 Goals, and why the M1 model changes
+
+- **Most of the game resolves without intelligence**, human or AI. Coded coverage will plateau around the common ~80% of content (basic actions, conditions, monster Strikes, common spells and feats). The rest goes through decision pauses (§7.8) by design. That is expected, not a failure.
+- **Every number can be explained:** which roll, which modifiers, which effect.
+- **Everything the rules do is data in the log**, so undo, rewind, replay and audit keep working unchanged.
+
+Problems with the M1 state-scanning loop:
+1. Removing `dead` from a 0-HP creature by override re-killed it on the next command, because the loop only sees "HP 0 and not dead".
+2. Nonlethal was impossible: any creature at 0 HP becomes dead.
+3. Pins only stop AI writes (in `policy`). The engine's own derived writes ignore them.
+
+The fix is the authority rules in §7.2 plus event-driven consequences: a rule fires on the step that caused a change, not on what the state happens to look like.
+
+### 7.2 Authority (Bradley's decisions)
+
+- **An override bypasses all rules.** A player `override` applies its patches directly. It fires no steps, no hooks and no consequences. Only policy (player-only) and the hard invariants apply. Override HP to 0 and the HP is 0; nobody dies. A player who wants the consequences uses an action instead (`killEntity`, or damage through an action).
+- **Pins block everything except an override.** Players can pin any field path. A pin covers the path and everything under it (`fields.hp` covers `fields.hp.current`), as `pathsConflict` already does.
+  - A player override writes pinned paths.
+  - A direct-write command (narrative write, AI `setField`, a player's non-override `moveEntity`/`editNotes`) that touches a pinned path is rejected with `pinnedByPlayer`. A player can resend it as an override.
+  - An engine step or hook that would write a pinned path still resolves (rolls, chat, its other writes), but that single write is skipped and the event records a note, e.g. `"hp pinned, 8 damage not applied"`. The action is not rejected.
+- **Consequences are event-driven.** Damage that leaves a creature at 0 HP pushes a `die` step (or `knockOut` if the damage was nonlethal, or `startDying` for a PC) as part of that damage step. An override that sets HP 0 is not a damage step, so nothing fires. A creature whose `dead` was removed by override stays alive at 0 HP until something damages it.
+- **Hard invariants stay, reject-only.** Schema, unknown refs, map-tree cycles, carry cycles, `hp.current < 0`, encounter refs. They run after every command, override included. They reject; they never write. The old soft clamps move into the steps that could cause them (damage takes temp HP first and floors at 0; `spendActions` can't go below 0 and nothing sets more than 3).
+- **Hooks are tolerant.** Every hook and consequence checks its preconditions against the current state and does nothing if they don't hold. Examples: the frightened end-of-turn decrement when an override already removed frightened; a recovery check on a PC an override made not dying. Hooks never "fix" overridden state.
+
+| Writer | Steps, hooks, consequences | Pinned path |
 |---|---|---|
-| rng | Seeded PCG32, serializable, unbiased `int(1..n)` | |
-| dice | New parser: `NdX`, `+/-k`, multiple terms, doubling for crits; returns faces | Keep-high/low, exploding |
-| modifiers | status/circumstance/item/untyped; highest bonus + worst penalty per type, untyped stacks; selectors | Foundry predicates |
-| check/degree | d20 + mods vs DC, ±10 bands, nat 20/1 shift one step | Fortune/misfortune (hook only) |
-| grid | 5-ft squares, alternating 5/10 diagonals, size span, reach, range increments (−2/increment, max 6) | Walls/LOS/cover, difficult terrain |
-| encounter | Participants, initiative (Perception; ties: verify Remaster wording), rounds, turn order, 3 actions + reaction, MAP (−5/−10, agile −4/−8) | Delay/Ready |
-| strike/damage | Melee/ranged, crit ×2, deadly, IWR, temp HP, min 1 damage after penalties (resistance can still reduce to 0) | Fatal, persistent damage |
-| HP/death | Creatures die at 0. PCs: dying 1 (2 on crit) + wounded, recovery flat check DC 10 + dying, dying 4 = dead | Massive damage, doomed (field exists) |
-| conditions | off-guard, prone, frightened N (−1 at end of turn), dying, wounded, unconscious, dead | Rest |
-| legal | `legalIntents(state, actor)` → concrete commands; Phase 2 Jev reuses it | |
-| content | Goblin warrior, kobold warrior, skeleton guard (ORC Monster Core) + 1 hand-authored L1 fighter | PC builder |
+| Player `override` | none | written |
+| Action (player or AI): `strike`, `killEntity`, `addEffect`, … | yes | write skipped + note |
+| Direct write (narrative commands, AI `setField`) | none (validated only) | rejected `pinnedByPlayer` |
+| Engine step or hook | yes | write skipped + note |
+
+### 7.3 Actions are step queues
+
+A game action (Strike, Cast a Spell, Raise a Shield…) expands into a queue of small resolution steps, e.g. `spendActions(2)`, `check(attack)`, `rollDamage(2d6 poison)`, `applyDamage`, `check(fortitude save)`, `addEffect(nauseated)`.
+
+```
+pop step
+ → re-check its preconditions (skip with a note if they fail)
+ → before-step hooks (may modify the step, or turn it into a decision pause)
+ → resolve (dice from the seeded campaign RNG)
+ → write one event: caused_by the action's root event, dice in the event's dice slot,
+   patches minus pinned writes, notes for skipped writes
+ → push the follow-ups this step's outcome selects (§7.4) and its built-in consequences
+ → after-step hooks (may push steps to the front, modify later steps, or cancel the rest)
+ → next step, until the queue is empty or paused
+```
+
+```ts
+export type StepKind =                     // closed set; see §7.10 rule 2 for adding one
+  | "spendActions" | "check" | "rollDamage" | "applyDamage" | "heal"
+  | "addEffect" | "removeEffect" | "adjustEffect"
+  | "startDying" | "knockOut" | "die"
+  | "reaction" | "needsDecision";          // pauses (§7.8); "move" etc. arrive with M5
+
+export interface Step {
+  id: string;                              // stable inside the action, so hooks can target later steps
+  kind: StepKind;
+  params: Record<string, unknown>;         // validated per kind by a zod schema
+  on?: Partial<Record<Outcome, Step[]>>;   // follow-ups chosen by this step's result (§7.4)
+  depth: number;                           // branch/hook nesting, for the depth limit
+}
+export type Outcome = Degree | "hit" | "miss" | "always";
+
+export interface PendingAction {
+  rootSeq: number;                         // event that declared the action; all step events are caused_by it
+  actor: EntityId;
+  queue: Step[];                           // front = next
+  paused?: { stepId: string; decision: DecisionRequest };   // §7.8
+  stepsRun: number;
+}
+// WorldState gains `pending: PendingAction | null` (stored as `campaign.pending JSON`).
+```
+
+Rules:
+- **One command, one transaction.** The command that declares an action runs the queue until it is empty or paused. A `resolveDecision` command resumes it.
+- **The pending queue is state.** Changes to `pending` are ordinary patches in the step events, so fold, rebuild, snapshots and undo cover it. A paused action survives a restart.
+- **Undo removes the whole action:** the root and every `caused_by` descendant, including a half-finished one. Commands that answer a pause are recorded `caused_by` the root. Undo rewinds to just before the root of the latest event's tree, so anything else that happened during a pause (a chat line, an override) is deleted with it. The UI says how many events that is, as for any rewind (§5.4).
+- **One action at a time.** While an action is paused, other engine actions are rejected with `actionPending`. Allowed during a pause: chat, notes, `override`, `pin`/`unpin`, `undo`, `rewind`, `resolveDecision`, `cancelAction`.
+- **Override during a pause** is allowed. When the action resumes, the pending step's preconditions are re-run; if they no longer hold (the target is gone, the shield is no longer raised), the rest of the action is cancelled with a note.
+- **Loop limit.** At most 200 steps per action and depth 16 (tunable constants). Exceeding either rejects the command, so nothing from it is written (`depthLimit`). This is a guard against hook bugs, not a game rule.
+
+### 7.4 Steps branch on outcomes
+
+A step's result selects its follow-ups, so the action is a small tree, not a fixed list: damage only on a hit, double damage on a crit, condition severity by save degree. Degrees come from the check rules: success at DC or above, crit success at DC+10, failure below DC, crit failure at DC−10 or lower; a natural 20 moves the degree one step up and a natural 1 one step down.
+
+The M3 test spell (hand-written freeform content, two actions, attack roll, 2d6 poison, Fortitude save, nauseated by degree):
+
+```ts
+const fort = (target: string): Step => ({
+  id: "save", kind: "check", depth: 1,
+  params: { who: target, stat: "fortitude", dc: "$casterSpellDC" },
+  on: {                                       // degree from the target's point of view
+    failure:     [{ id: "naus1", kind: "addEffect", depth: 2, params: { target, effect: "test-nauseated", value: 1 } }],
+    critFailure: [{ id: "naus2", kind: "addEffect", depth: 2, params: { target, effect: "test-nauseated", value: 2 } }],
+  },
+});
+const testVenomBolt = (target: string): Step[] => [
+  { id: "cost", kind: "spendActions", depth: 0, params: { n: 2 } },
+  { id: "atk", kind: "check", depth: 0, params: { stat: "spell-attack", vs: { target, dc: "ac" } },
+    on: {
+      critSuccess: [{ id: "dmg", kind: "rollDamage", depth: 1, params: { target, formula: "2d6", type: "poison", double: true } }, fort(target)],
+      success:     [{ id: "dmg", kind: "rollDamage", depth: 1, params: { target, formula: "2d6", type: "poison" } }, fort(target)],
+    } },
+];
+```
+
+`rollDamage` rolls and pushes `applyDamage`. Splitting them lets resistance, weakness and Shield Block act on `applyDamage` before HP changes.
+
+### 7.5 Effects are state and carry hooks
+
+- Conditions, spell effects, feats, runes, stances and the like are **effect instances attached to entities**. They are state: added and removed by events, so they are in the log and undoable. `fields.conditions` becomes `fields.effects` in M2; a condition is an effect with `kind: "condition"`.
+- **Hooks live on effects.** Adding an effect adds its hooks; removing it removes them. There is no global hook registry. For each step the engine collects active hooks by scanning the effects on the entities involved in that step (actor, targets).
+- **Hooks are data, never code.** A hook names one of the fixed hook kinds and refers to built-in step types. Content never contains functions or expressions to evaluate. That keeps effects serializable, explainable in the log, and importable from Foundry data (§7.9).
+
+```ts
+export interface EffectInstance {
+  id: string;                              // `eff_<cmdId>` style, unique per entity
+  slug: string;                            // "frightened", "raise-a-shield", "test-nauseated"
+  kind: "condition" | "spell" | "feat" | "stance" | "rune" | "item" | "other";
+  value?: number;                          // valued conditions (frightened 2)
+  source?: { entity?: EntityId; rootSeq?: number };
+  duration: Duration;
+  hooks: Hook[];
+  templateRef?: { templateId: string; templateVersion: number };
+}
+export type Duration =
+  | { kind: "unlimited" }
+  | { kind: "rounds"; n: number; endsAt: "turnStart" | "turnEnd"; of: EntityId }
+  | { kind: "untilTurnStart" | "untilTurnEnd"; of: EntityId };
+
+export type Hook =
+  | { kind: "modifier"; mod: ModifierDef }                                                  // (1) read-time data
+  | { kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp }                         // (2)
+  | { kind: "after"; on: StepKind; when?: HookWhen; push: StepTemplate[] }                   // (3)
+  | { kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepTemplate[] }         // (4)
+  | { kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepTemplate[]; label: string }; // (5)
+
+export type BeforeOp =
+  | { op: "rollTwice"; keep: "higher" | "lower"; tag: "fortune" | "misfortune" }
+  | { op: "iwr"; immunity?: string[]; weakness?: { type: string; value: number }[]; resistance?: { type: string; value: number }[] }
+  | { op: "reduceDamage"; by: number | "$value"; type?: string };     // Shield Block uses the shield's hardness
+export interface HookWhen { self?: "actor" | "target"; damageType?: string; trait?: string; degree?: Degree[] }   // closed set
+```
+
+The five hook kinds:
+1. **Modifiers**: plain data read when stats are computed (§7.6). Typed bonus/penalty with a selector.
+2. **Before-step hooks**: change a step before it resolves. Resistance/weakness changes damage; fortune/misfortune rolls twice.
+3. **After-step hooks**: push steps. Persistent damage after a hit; drained lowering max HP.
+4. **Timing hooks**: start/end of turn and duration expiry. Frightened decreases by 1 at the end of its holder's turn.
+5. **Reaction prompts**: pause the queue for a choice. Attack of Opportunity, Shield Block. A reaction prompt is a decision pause with two or more offered options (§7.8).
+
+### 7.6 Modifiers and effective stats
+
+Effective stats (AC, saves, skills, Perception, attack, speed, DCs) are **computed by one pure function** from base fields plus active effects. They are never stored.
+
+```ts
+export interface ModifierDef { slug: string; type: ModifierType; selector: Selector; value: number | "$value" | "-$value" }
+export type Selector = "all-checks" | "all-dcs" | "ac" | "attack-roll" | "perception" | "fortitude" | "reflex" | "will"
+  | "saving-throw" | `skill:${string}` | "damage" | "speed";
+
+export interface EffectiveStat {
+  stat: string; base: number; value: number;
+  applied: { slug: string; type: ModifierType; value: number; from: string }[];   // the "why"
+  ignored: { slug: string; type: ModifierType; value: number; from: string; why: "stacking" }[];
+}
+export function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat;
+```
+
+- **Stacking (PF2e):** per type (status, circumstance, item) only the highest bonus and the worst penalty apply. Untyped penalties all stack. Untyped bonuses are rare; we stack them as Foundry does and log the reading in `docs/rules-questions.md`.
+- **Condition implications** are read-time too, so removing the parent removes them: unconscious ⇒ blinded and off-guard, −4 status to AC, Perception and Reflex; frightened N ⇒ −N status to all checks and DCs; off-guard ⇒ −2 circumstance to AC; prone ⇒ off-guard and −2 circumstance to attack rolls.
+- One-time results are not implications. "Falls prone and drops held items on becoming unconscious" is a consequence of the step that applied unconscious, written as events.
+- **The "why" breakdown exists from M2.** Roll cards show it on hover and the log stores the applied modifiers in each `RollRecord`.
+
+### 7.7 Hook ordering
+
+When several hooks apply to one step:
+1. **Fixed order by hook kind:** before-step hooks, resolve, built-in consequences, after-step hooks, then reaction prompts. Timing hooks run at their timing point, in effect-add order.
+2. **PF2e rules where they exist:** fortune and misfortune cancel each other; several fortune effects still roll only twice; immunity, then weakness, then resistance; modifiers follow the stacking rules above.
+3. **Commutative hooks** (declared per `BeforeOp`/step kind, e.g. extra damage dice) apply in effect-add order; the order doesn't change the result.
+4. **Otherwise, a decision pause** asks the affected player (Phase 1: any player, acting as GM) which order to use.
+
+### 7.8 Decision pauses
+
+When a step can't be resolved by code (vague rules text, a creative skill use, a GM ruling, targeting on a theater-of-mind map, an ambiguous hook order), the engine pauses with a `needsDecision` step:
+
+```ts
+export interface DecisionRequest {
+  id: string;
+  prompt: string;                          // what needs deciding, in plain words
+  rulesText?: string;                      // the relevant (ORC) rules text
+  context: unknown;                        // the relevant state, built by code
+  allowed: StepKind[];                     // the vocabulary the answer may use
+  options?: { id: string; label: string; steps: Step[] }[];   // pre-built choices (reactions, hook order, DC table)
+  bounds?: Record<string, unknown>;        // code-set limits on free params, e.g. DC from the level table
+  decider: { kind: "controller"; entity: EntityId } | { kind: "gm" };
+}
+// answer: { kind: "resolveDecision"; rootSeq: number; decisionId: string; answer: { optionId: string } | { steps: StepAtom[] } }
+// StepAtom = a Step without id/depth; the engine assigns them.
+```
+
+- The answer is a list of **step atoms** from the same vocabulary, or one of the offered options. They go through the same validation, hooks and pins as code-built steps.
+- **This is the Phase 2 AI interface.** In Phase 1 a human answers; in Phase 2 the director (or Jev for offered options) answers with the same command. The AI never sets numbers directly: it picks options or step atoms whose free parameters are limited by `bounds`.
+- **Reaction prompts** are a special case: `options` = use / decline, `decider` = the reacting creature's controller.
+- A paused action can be ended with `cancelAction` (player-only): the steps already resolved stay; the rest are dropped.
+
+### 7.9 Importing Foundry rule elements
+
+Foundry PF2e content items carry small tagged data objects, which Foundry calls "rule elements", for example `{ key: "FlatModifier", selector: "ac", type: "status", value: 1 }` for "+1 status bonus to AC", or a `Resistance` entry with a damage type and value. They are data, not code, so the M4 importer can map them to our modifier and hook kinds:
+- `FlatModifier` → `modifier` (selector and type mapped; a value that refers to the condition's own value, as with frightened, becomes `"$value"`/`"-$value"`).
+- `Immunity`/`Weakness`/`Resistance` → `before` hook with `op: "iwr"`.
+- Everything else, and anything with Foundry predicates or formulas we don't support, is **flagged in the import report** and the effect falls back to a decision pause or hand-written hooks.
+
+Implement only the kinds our ORC content actually uses.
+
+### 7.10 Risks and guards
+
+1. **Content volume is the real cost, not the engine.** Coverage will plateau (§7.1). Accept it; decision pauses handle the rest.
+2. **Step vocabulary creep.** Hard rule: a new step type needs at least two real uses in content. Otherwise use a decision pause.
+3. **Hook ordering and interaction bugs.** Every interaction we find gets a scripted-dice scenario test, plus fast-check properties (stacking, effect add then remove restores effective stats, fold determinism with effects and a pending queue).
+4. **Targeting and geometry.** Areas, cover, reach and flanking need the map. On gridless maps they become decision pauses (ties to the theater-of-mind question, §14).
+5. **Mid-action pause with undo and multiplayer.** Handled by the rules in §7.3: the queue is state, undo removes the whole action, other engine actions are blocked, overrides re-validate.
+6. **Overrides producing "illegal" state.** Hooks are tolerant (§7.2); hard invariants only reject structural breakage.
+7. **Explainability.** The modifier "why" breakdown (M2) and one event per step (M3) are built early, not bolted on.
+8. **Performance.** Not a concern at tabletop scale.
+
+### 7.11 Scope for Phase 1
+
+| Module | Phase 1 | Milestone | Out |
+|---|---|---|---|
+| rng | Seeded PCG32, serializable, unbiased `int(1..n)` | M2 | |
+| dice | New parser: `NdX`, `+/-k`, multiple terms, doubling for crits; returns faces; inline roll events fill `dice` | M2 | Keep-high/low, exploding |
+| modifiers / effective stats | status/circumstance/item/untyped; highest bonus + worst penalty per type, untyped penalties stack; selectors; condition implications; "why" breakdown | M2 | Foundry predicates |
+| check/degree | d20 + mods vs DC, ±10 bands, nat 20/1 shift one step; `roll`, `rollCheck` | M2 | |
+| effects | Effect instances as state, `addEffect`/`removeEffect`, durations stored | M2 | |
+| authority | Override bypasses rules; pins block engine/hooks with skip-and-note; event-driven consequences replace `nextSoftFix` | M2 | |
+| step queue | Persisted pending queue, outcome branches, depth limit, whole-action undo | M3 | |
+| hooks | modifier, before, after, timing, reaction; fortune/misfortune; fixed ordering | M3 | |
+| decisions | `needsDecision`, reaction prompts, `resolveDecision`, `cancelAction` | M3 | |
+| content | Goblin warrior, kobold warrior, skeleton guard (ORC Monster Core), conditions as effects with hooks, 1 hand-authored L1 fighter; rule-element mapping | M4 | PC builder, spells beyond test effects |
+| grid | 5-ft squares, alternating 5/10 diagonals, size span, reach, range increments (−2/increment, max 6) | M5 | Walls/LOS/cover, difficult terrain |
+| encounter | Participants, initiative (Perception; ties: verify Remaster wording), rounds, turn order, 3 actions + reaction, turn-start/end timing points, MAP (−5/−10, agile −4/−8) | M5 | Delay/Ready |
+| strike/damage | Melee/ranged, crit ×2, deadly, IWR as hooks, temp HP, min 1 damage after penalties (resistance can still reduce to 0), nonlethal | M5 | Fatal; persistent damage beyond one test effect |
+| HP/death | Creatures die at 0 from damage (unconscious if nonlethal). PCs: dying 1 (2 on crit) + wounded, recovery flat check DC 10 + dying, dying 4 = dead | M5 | Massive damage, doomed (field exists) |
+| conditions | off-guard, prone, frightened N (−1 at end of turn), dying, wounded, unconscious, dead | M4–M5 | Rest |
+| legal | `legalIntents(state, actor)` → concrete commands; Phase 2 Jev reuses it | M5 | |
 
 ## 8. Interfaces (draft)
 
@@ -284,10 +538,10 @@ export type Location =
   | { kind: "map"; mapId: MapId; at?: Square }      // at only allowed when map has a grid
   | { kind: "carried"; by: EntityId };
 export type ModifierType = "status" | "circumstance" | "item" | "untyped";
-export type Selector = "all" | "ac" | "attack-roll" | "perception" | "fortitude" | "reflex" | "will" | "damage";
-export interface Modifier { slug: string; type: ModifierType; selector: Selector; value: number; source: string }
+// Selector, ModifierDef, EffectInstance, Hook, Step, PendingAction, DecisionRequest: see §7.3–§7.8.
+export interface Modifier { slug: string; type: ModifierType; selector: Selector; value: number; source: string }   // resolved, in RollRecord
 export type ConditionSlug = "off-guard" | "prone" | "frightened" | "dying" | "wounded" | "doomed" | "unconscious" | "dead";
-export interface ConditionInstance { slug: ConditionSlug; value?: number; source?: string }
+// v5: conditions are EffectInstance with kind "condition" and slug ConditionSlug (M2).
 
 export interface StrikeTemplate {
   id: string; name: string; kind: "melee" | "ranged";
@@ -301,7 +555,7 @@ export interface CreatureFields {           // engine-owned
   speed: number; skills: Record<string, number>;
   immunities: string[]; resistances: { type: string; value: number }[]; weaknesses: { type: string; value: number }[];
   strikes: StrikeTemplate[];
-  conditions: ConditionInstance[];
+  effects: EffectInstance[];             // v5 (M2); was conditions: ConditionInstance[]
 }
 export interface ItemFields { bulk?: number; quantity: number; value?: { gp: number }; strikeId?: string }
 
@@ -311,7 +565,7 @@ interface EntityBase {
   notes: Notes;                           // engine never reads
   controller: { kind: "player"; playerId: PlayerId } | { kind: "gm" };   // gm = AI in Phase 2, any player in Phase 1
   templateRef?: { templateId: string; templateVersion: number; license: "ORC" };   // row in `templates`
-  pins: string[];                         // JSON paths pinned by player override
+  pins: string[];                         // field paths pinned by player; only an override writes them (§7.2)
 }
 export type Entity =
   | (EntityBase & { kind: "pc" | "npc" | "creature"; fields: CreatureFields; persona?: string })
@@ -328,6 +582,7 @@ export interface WorldState {
   maps: Record<MapId, MapNode>;           // contains "world"
   entities: Record<EntityId, Entity>;
   encounter: Encounter | null;
+  pending: PendingAction | null;          // paused action's step queue (§7.3, M3)
 }
 
 // ---------- events ----------
@@ -345,9 +600,10 @@ export interface GameEvent<P extends EventPayload = EventPayload> {
   command: { cmdId: CmdId; type: P["kind"]; payload: P; visibility: "all" | "gm" | { players: PlayerId[] } };
   patches: Patch[];                       // may be [] (rolls, messages, attack rolls)
   inversePatches: Patch[];                // computed at append; fast-path undo only
-  causedBy?: number;                      // seq of triggering event (damage ← attack, derived engine events)
+  causedBy?: number;                      // seq of the action's root event (every step event of an action)
   dice: RollRecord[] | null;              // every roll in this event, as faces
   perceivers: EntityId[];                 // rows in event_perceivers
+  // step events also carry `skipped?: { path: string; reason: "pinned"; note: string }[]` in their payload (§7.2)
 }
 export type EventPayload =
   // narrative / world
@@ -365,7 +621,12 @@ export type EventPayload =
   | { kind: "actionSpent"; actor: EntityId; cost: number; command: Command }
   | { kind: "attackRolled"; actor: EntityId; target: EntityId; strikeId: string; roll: RollRecord; mapPenalty: number }   // no HP patches
   | { kind: "damageDealt"; target: EntityId; roll: RollRecord; type: DamageType; raw: number; afterIwr: number; crit: boolean }   // causedBy = attackRolled
-  | { kind: "conditionChanged"; target: EntityId; slug: ConditionSlug; from?: number; to?: number }
+  | { kind: "effectAdded"; target: EntityId; effect: EffectInstance } | { kind: "effectRemoved"; target: EntityId; effectId: string; reason: "command" | "expired" | "hook" }
+  | { kind: "effectChanged"; target: EntityId; effectId: string; from?: number; to?: number }   // valued effects, e.g. frightened 2 → 1
+  | { kind: "stepResolved"; step: Step; outcome?: Outcome; roll?: RollRecord }                 // any step without a more specific payload
+  | { kind: "stepSkipped"; step: Step; why: string }                                              // preconditions failed (tolerant hooks)
+  | { kind: "decisionRequested"; decision: DecisionRequest } | { kind: "decisionResolved"; decisionId: string; answer: unknown }
+  | { kind: "actionCancelled"; rootSeq: number; why: string }
   | { kind: "recoveryCheck"; actor: EntityId; roll: RollRecord }
   | { kind: "died"; target: EntityId }
   | { kind: "turnEnded"; actor: EntityId }
@@ -393,8 +654,12 @@ export type Command =
   | { kind: "stride"; actor: EntityId; to: Square }
   | { kind: "step"; actor: EntityId; to: Square }
   | { kind: "stand"; actor: EntityId } | { kind: "dropProne"; actor: EntityId } | { kind: "endTurn"; actor: EntityId }
-  | { kind: "killEntity"; id: EntityId }
-  | { kind: "override"; inner: Command; pin?: boolean }
+  | { kind: "killEntity"; id: EntityId }                     // an action: dead effect + consequences
+  | { kind: "addEffect"; target: EntityId; effect: Omit<EffectInstance, "id"> | { templateId: string; value?: number } }
+  | { kind: "removeEffect"; target: EntityId; effectId: string }
+  | { kind: "resolveDecision"; rootSeq: number; decisionId: string; answer: { optionId: string } | { steps: StepAtom[] } }
+  | { kind: "cancelAction"; rootSeq: number }
+  | { kind: "override"; inner: Command; pin?: boolean }   // patches only; no rules fire
   | { kind: "pin" | "unpin"; id: EntityId; path: string }
   | { kind: "undo" }                                  // latest action + its caused_by chain
   | { kind: "rewind"; toSeq: number }                // deletes events > toSeq (file backup first)
@@ -406,13 +671,15 @@ export type CommandResult =
   | { ok: true; events: GameEvent[]; state: WorldState; warnings: string[] }
   | { ok: false; reason: RejectReason; detail: string };
 export type RejectReason = "schema" | "notYourTurn" | "noActions" | "outOfReach" | "illegalMove" | "unknownRef"
-  | "mapCycle" | "staleVersion" | "pinnedByPlayer" | "useEngineAction" | "requiresOverride" | "invariant" | "backupFailed";
+  | "mapCycle" | "staleVersion" | "pinnedByPlayer" | "useEngineAction" | "requiresOverride" | "invariant" | "backupFailed"
+  | "actionPending" | "noPendingAction" | "badDecision" | "depthLimit";   // v5 (M3)
 
 // ---------- core API ----------
 export interface Core {
-  execute(state: WorldState, env: CommandEnvelope): CommandResult;      // policy → handler → invariants
+  execute(state: WorldState, env: CommandEnvelope): CommandResult;      // policy → handler/step queue → hard invariants
   fold(initial: WorldState, events: GameEvent[]): WorldState;
   legalCommands(state: WorldState, actor: EntityId): Command[];           // engine actions only
+  effective(state: WorldState, id: EntityId, stat: string): EffectiveStat; // §7.6, pure, never stored
   policy(state: WorldState, source: Source, actor: Actor, cmd: Command): "allow" | "requireOverride" | { deny: RejectReason };
 }
 
@@ -421,7 +688,7 @@ export interface Core {
 export interface ToolDef { name: Command["kind"]; description: string; inputSchema: object /* JSON Schema */; kind: "narrative" | "engine" | "mechanical" }
 export const directorTools: Command["kind"][] = [
   "narrate", "say", "roll", "rollCheck", "createMap", "editMap", "moveMap", "spawnEntity", "removeEntity",
-  "moveEntity", "editNotes", "setField", "startEncounter", "endEncounter",
+  "moveEntity", "editNotes", "setField", "addEffect", "removeEffect", "startEncounter", "endEncounter", "resolveDecision",
 ];  // policy still applies per call; no override/pin/undo/rewind/kill
 export const npcVoiceTools: Command["kind"][] = ["say"];   // + Jev-gated "wantsToAct" → engine actions for its own entity
 export interface DecisionPort {   // Jev
@@ -449,7 +716,7 @@ export interface DirectorContext { scene: string; plot: string; memories: Memory
 └────────────────────────────────────────────────────────────────────────┴ ◆◆◇ actions ─────┘
 ```
 
-- **Chat is the timeline.** It is a view of the event log: `message`, `rolled`, `attackRolled` and `damageDealt` render as messages and **inline roll cards** (formula, faces, modifier breakdown on hover, degree, result). No dice physics.
+- **Chat is the timeline.** It is a view of the event log: `message`, `rolled`, `attackRolled` and `damageDealt` render as messages and **inline roll cards** (formula, faces, the modifier "why" breakdown from §7.6 on hover, degree, result, and any pin notes). A paused action shows a **decision card** (prompt, rules text, options) that posts `resolveDecision`; reaction prompts are the same card with Use / Decline. No dice physics.
 - **Input:** free text posts `say`. A `/command` goes through the same Zod parser. Quick-action buttons come from `legalCommands` for the current actor, so the UI cannot offer something illegal.
 - **Sidebar:**
   - The current map. A grid is rendered as plain SVG/CSS squares with tokens. Click a token to select it; click a square to `stride`/`step`/`moveEntity`. Theater-of-mind maps show a list of what's here plus child maps.
@@ -473,6 +740,7 @@ All AI goes through `execute()` with `source: "ai"`. It never touches state any 
   - Player text goes in `state` as quoted data, never in `instructions`.
   - Automate at p ≥ 0.85 with a margin ≥ 0.25. Below that, fall back to the premium model picking from the same list, or ask the player.
 - **Monster turns:** `legalCommands(monster)` → a tactical summary in words → Jev `choice`. Low confidence → premium model. With no keys or in tests → heuristic policy.
+- **Decision pauses (§7.8) are the AI's way into rules it can't code around.** Jev answers option-list decisions (reactions, hook order); the director answers open ones with step atoms within the code-set `bounds`. The AI never sets numbers directly.
 - **Director (premium):** a tool loop over `directorTools` (the generated JSON schemas).
   - Narrative tools write freely.
   - During an encounter, mechanical requests return `useEngineAction`. The director must issue `strike` etc. for creatures it controls, or `startEncounter`/`endEncounter`.
@@ -556,7 +824,7 @@ export interface MemoryRecord {
    3. tag match (same map subtree, same entities present)
    4. FTS5 BM25 on the current message
    
-   Pack into a fixed token budget. Add embeddings (sqlite-vec, or an OpenAI-compatible local embedder) only when `evals/memory` shows tag + FTS misses.
+   Pack into a fixed token budget. Add embeddings (sqlite-vec, or an OpenAI-compatible local embedder) only when `evals/memory` shows tag + FTS misses (M10).
 4. **Consistency:**
    - A rewind or undo **deletes** every memory derived from a deleted event, in the same transaction. A memory that spans the cut is deleted too, and the next formation pass rewrites it from the surviving events.
    - The engine never reads memories.
@@ -589,7 +857,7 @@ gm-engine/                      (codename; rename before public)
   packages/
     core/          # pure TS: WorldState, commands (zod), policy, handlers, invariants, fold, inverse patches. No I/O.
       src/state/ src/commands/ src/policy.ts src/invariants.ts src/fold.ts src/inverse.ts
-      src/rules/   # rng, dice, modifiers, check, degree, grid, encounter, strike, damage, conditions, legal
+      src/rules/   # rng, dice, modifiers, effective, check, degree, steps/ (queue, step kinds), effects/ (hooks), decisions, grid, encounter, strike, damage, legal
     content/       # Foundry importer (ORC gate, Reserved-Material strip, denylist) + generated data/
     store/         # one SQLite file per campaign: templates, events, event_perceivers, projections, snapshots; rewind/undo, file backups, branch-by-copy
     server/        # Bun.serve + ws: CommandEnvelope in, events out, resync by seq; main.ts = binary entry (data dir, port, open browser)
@@ -659,33 +927,39 @@ bun build packages/server/src/main.ts --compile --minify --sourcemap --bytecode 
 
 ## 13. Milestones
 
-Every milestone ends green on `bun run typecheck && bun test`, and from M0 on, CI also builds the Windows exe. Unit tests make no network calls.
+Every milestone ends green on `bun run typecheck && bun run lint && bun test`, and from M0 on, CI also builds the Windows exe. Unit tests make no network calls.
+
+Resequenced in v5: the v4 "Rules core" (M2) is now two milestones (M2, M3) built on the rules engine design in §7, and the v4 M3–M5 became M4–M6. Phase 2 moves up by one (M7–M10).
 
 ### Phase 1: player-driven slice (no AI)
 
 | # | Milestone | Done when | Tests |
 |---|---|---|---|
-| M0 | Scaffold + licensing + build: Bun workspace, strict TS, `bun test`, ESLint; CI workflow (Linux tests + Windows `--compile` job); hello-world `gm-engine.exe` that serves a page on localhost, opens the browser and creates `%APPDATA%\gm-engine\campaigns`; `NOTICE`, `LICENSE-CONTENT`; codename; denylist file | `bun test` runs; CI artifact `gm-engine.exe` starts on Windows; NOTICE has ORC notice + attributions + Foundry Apache line | Lint test: no "Pathfinder" in package names/UI strings; `bun:sqlite` FTS5 smoke test; exe smoke test (`/health`) |
-| M1 | **World store:** MapNode tree, Entity (fields + notes), Location, command envelope, policy, narrative handlers (`createMap`, `spawnEntity` freeform, `moveEntity`, `editNotes`, `setField`, `say`/`narrate`), per-campaign SQLite schema (§5.1) with projection updated in the same transaction, `message` events, `fold`, snapshots, undo (caused_by chain) and rewind with pre-rewind file backup, pins, invariant framework. **Debug page (Bradley, not the M5 UI):** ugly HTML embedded in the exe at `/` and `/debug`. Every control posts a command. | CLI or the debug page can build World›Town›Inn›Cellar, place entities, chat, edit, undo, rewind; restart and rebuild gives the same projection | **CI: `rebuild() == live projection`** for random command sequences; undo restores the exact pre-action projection (fast path == rebuild); rewind deletes events > X, their perceiver rows and later snapshots, and a backup file exists; map tree never cycles; policy table tests for all 3 sources (AI rows too) |
-| M2 | **Rules core:** RNG, dice, modifiers, checks, degrees; `roll` and `rollCheck` commands | `/roll 2d6+3` and `/check fighter perception dc 15` produce RollRecords | Degree bands, nat 20/1, stacking properties, RNG determinism; golden examples from Player Core |
-| M3 | **Content:** importer for 3 Monster Core creatures + conditions (ORC gate, lore strip, denylist) + hand-authored L1 fighter, loaded into versioned `templates`; `spawnEntity {templateId}` records the template version | Generated JSON committed with Foundry commit hash; import report lists skipped OGL docs; re-import adds versions without touching instances | OGL doc skipped; denylist hit fails build; snapshot of 3 creatures |
-| M4 | **One combat:** `startEncounter`, initiative, turns, 3 actions + reaction, MAP, Strike/Stride/Step/Stand/Drop Prone/End Turn, damage + IWR, dying/wounded/recovery, off-guard/prone/frightened; `killEntity`; override → invariant re-check; `legalCommands` | CLI fight: fighter vs 2 goblins to a winner; player can set goblin HP 0 mid-fight and the engine kills it and ends combat | Scripted-dice scenario tests; skeleton resistance; `legalCommands` ⊆ accepted by `execute`; override-then-invariant tests (HP 0 → dying for PC, dead for creature) |
-| M5 | **Server + UI:** `Bun.serve` + ws, UI embedded in the exe, chat feed projection with inline roll cards, input with slash commands, quick actions from `legalCommands`, sidebar (grid map, breadcrumb, character cards, edit drawer as override), undo / rewind-to-here, log view with source badges | Two browser tabs on the compiled `gm-engine.exe` play the M4 fight with the same state; every UI action is visible as a command in the log | Protocol zod tests; resync-by-seq; projection snapshot tests; one Playwright smoke test of the fight |
+| M0 ✓ | Scaffold + licensing + build: Bun workspace, strict TS, `bun test`, ESLint; CI workflow (Linux tests + Windows `--compile` job); hello-world `gm-engine.exe` that serves a page on localhost, opens the browser and creates `%APPDATA%\gm-engine\campaigns`; `NOTICE`, `LICENSE-CONTENT`; codename; denylist file | `bun test` runs; CI artifact `gm-engine.exe` starts on Windows; NOTICE has ORC notice + attributions + Foundry Apache line | Lint test: no "Pathfinder" in package names/UI strings; `bun:sqlite` FTS5 smoke test; exe smoke test (`/health`) |
+| M1 ✓ | **World store:** MapNode tree, Entity (fields + notes), Location, command envelope, policy, narrative handlers (`createMap`, `spawnEntity` freeform, `moveEntity`, `editNotes`, `setField`, `say`/`narrate`), per-campaign SQLite schema (§5.1) with projection updated in the same transaction, `message` events, `fold`, snapshots, undo (caused_by chain) and rewind with pre-rewind file backup, pins, invariant framework. **Debug page (Bradley, not the M6 UI):** ugly HTML embedded in the exe at `/` and `/debug`. Every control posts a command. | CLI or the debug page can build World›Town›Inn›Cellar, place entities, chat, edit, undo, rewind; restart and rebuild gives the same projection | **CI: `rebuild() == live projection`** for random command sequences; undo restores the exact pre-action projection (fast path == rebuild); rewind deletes events > X, their perceiver rows and later snapshots, and a backup file exists; map tree never cycles; policy table tests for all 3 sources (AI rows too) |
+| M2 | **Rules core I** (§7.2, §7.4–7.6): **authority fix**: override bypasses all rules; pins block engine and hooks with skip-and-note (direct writes rejected); the M1 state-scanning `nextSoftFix` loop is replaced by event-driven consequences (hard invariants stay reject-only). Seeded RNG + dice + inline roll events (fill the event's `dice` slot). Modifiers + `effective()` with stacking and the "why" breakdown. Checks and degrees of success (±10, nat 20/1 shift). `roll` and `rollCheck` commands. Effects as state: `fields.conditions` → `fields.effects`, `addEffect`/`removeEffect`, durations stored (not yet ticking). | `/roll 2d6+3` and `/check fighter perception dc 15` produce RollRecords with faces and a modifier breakdown; override HP 0 on a creature leaves it alive; removing `dead` from a 0-HP creature sticks; frightened 2 shows −2 on every check with the reason | Degree bands, nat 20/1, stacking properties (highest bonus / worst penalty per type), effect add→remove restores `effective()` exactly, RNG determinism, golden examples from Player Core; override fires no events beyond its own; pinned field: engine write skipped with a note, rest of the result written |
+| M3 | **Rules core II** (§7.3, §7.7–7.8): action step queue with persisted `pending` queue; steps branch on outcomes; before/after/timing hooks on effects (timing driven by a minimal turn-start/turn-end step that M5's encounter will call); fixed hook ordering, fortune/misfortune; reaction prompts and `needsDecision` pauses with `resolveDecision` and `cancelAction`; whole-action undo including half-finished; `actionPending` blocking; re-validation after an override during a pause; depth/step limit. Tested with hand-written freeform effects: the test spell in §7.4 (2 actions, attack roll, 2d6 poison, Fortitude save, nauseated by degree) and a Raise a Shield effect (+2 circumstance AC, Shield Block reaction prompt on `applyDamage`). | The test spell resolves end to end from the debug page with one event per step, all `caused_by` the root; a Shield Block prompt pauses the action, survives a server restart, and resumes; undo during the pause removes the whole action | Scripted-dice scenario tests per branch (crit/hit/miss × save degrees); pinned HP during the spell: rolls happen, HP write skipped and noted; paused queue persists across reload and rebuild == live; undo of a half-finished action restores the pre-action projection; override during a pause then resume re-validates (and cancels when invalid); depth limit rejects and writes nothing; fortune + misfortune cancel |
+| M4 | **ORC content import** (was M3): importer for 3 Monster Core creatures + conditions as effect data with hooks (ORC gate, lore strip, denylist) + hand-authored L1 fighter, loaded into versioned `templates`; Foundry rule elements mapped to our modifier/hook kinds where possible, the rest flagged in the import report (§7.9); `spawnEntity {templateId}` records the template version | Generated JSON committed with Foundry commit hash; import report lists skipped OGL docs and unmapped rule elements; re-import adds versions without touching instances | OGL doc skipped; denylist hit fails build; snapshot of 3 creatures; rule-element mapping tests (frightened, off-guard, prone, a resistance) |
+| M5 | **One combat** (was M4), mostly content on top of M2–M3: `startEncounter`, initiative, turns (turn-start/end timing), 3 actions + reaction, MAP, Strike/Stride/Step/Stand/Drop Prone/End Turn as step lists, damage + IWR, nonlethal, dying/wounded/recovery, off-guard/prone/frightened; `killEntity` as an action; `legalCommands` | CLI or debug page fight: fighter vs 2 goblins to a winner; a player can `killEntity` a goblin mid-fight and the engine removes it from initiative and ends combat; an override that sets goblin HP 0 just sets HP 0 | Scripted-dice scenario tests; skeleton resistance; `legalCommands` ⊆ accepted by `execute`; event-driven death (damage to 0 → dead, nonlethal → unconscious, PC → dying 1 / 2 on crit); frightened decrements at end of turn and tolerates an override removing it |
+| M6 | **Server + F&F UI** (was M5): `Bun.serve` + ws, UI embedded in the exe, chat feed projection with inline roll cards (with the "why" breakdown), decision/reaction prompt cards, input with slash commands, quick actions from `legalCommands`, sidebar (grid map, breadcrumb, character cards, edit drawer as override), undo / rewind-to-here, log view with source badges | Two browser tabs on the compiled `gm-engine.exe` play the M5 fight with the same state; every UI action is visible as a command in the log | Protocol zod tests; resync-by-seq; projection snapshot tests; one Playwright smoke test of the fight |
 
-Phase 1 exit check: one player can explore three nested maps, start the fight, play it out or end it by fiat, undo, rewind, branch (copy the file), and reload. All of that through commands, with nothing UI-only.
+Phase 1 exit check: one player can explore three nested maps, start the fight, play it out or end it by fiat, answer a reaction prompt, undo, rewind, branch (copy the file), and reload. All of that through commands, with nothing UI-only.
 
 ### Phase 2: AI layers (same commands)
 
 | # | Milestone | Done when | Tests |
 |---|---|---|---|
-| M6 | **Jev:** player text → `legalCommands` choice; gate nouls; monster tactics; thresholds, shuffle-recheck; fallback stub | Free-text "I hit the nearer goblin" works on PC turns; monsters act via Jev | Fake DecisionPort routing tests; `evals/intent.jsonl` ≥ 50 incl. adversarial ("I hit for 50"); latency recorded |
-| M7 | **Director toolset:** tool defs generated from command schemas; tool loop with `source: ai`; narrative writes free; `useEngineAction` during encounter; plot summary | Director builds a scene, introduces an NPC, starts the encounter; rejected mechanical calls are visible in the log | "AI can't setField HP in encounter"; "AI can't write pinned path"; recorded-fixture tests |
-| M8 | **NPC voices + memory v1:** per-NPC episode memories from `event_perceivers`; latest-N + tags + FTS5; director plot; derived-memory deletion on rewind/undo; journal view; `editMemory`/`pinMemory` | Talk to an NPC, leave, come back two scenes later: it remembers only what it saw | Context-builder isolation test (NPC B's memory never in NPC A's prompt); rewind deletes derived memories test; `evals/memory` recall cases |
-| M9 (opt) | Vector retrieval / MemPalace trial behind `MemoryPort`, only if M8 evals show misses | Eval recall improves measurably | A/B on `evals/memory` |
+| M7 | **Jev:** player text → `legalCommands` choice; gate nouls; monster tactics; reaction prompts and other option-list decisions; thresholds, shuffle-recheck; fallback stub | Free-text "I hit the nearer goblin" works on PC turns; monsters act and react via Jev | Fake DecisionPort routing tests; `evals/intent.jsonl` ≥ 50 incl. adversarial ("I hit for 50"); latency recorded |
+| M8 | **Director toolset:** tool defs generated from command schemas; tool loop with `source: ai`; narrative writes free; `useEngineAction` during encounter; answers `needsDecision` pauses with step atoms within `bounds`; plot summary | Director builds a scene, introduces an NPC, starts the encounter, rules on a decision pause; rejected mechanical calls are visible in the log | "AI can't setField HP in encounter"; "AI can't write pinned path"; "AI decision answers go through hooks and pins"; recorded-fixture tests |
+| M9 | **NPC voices + memory v1:** per-NPC episode memories from `event_perceivers`; latest-N + tags + FTS5; director plot; derived-memory deletion on rewind/undo; journal view; `editMemory`/`pinMemory` | Talk to an NPC, leave, come back two scenes later: it remembers only what it saw | Context-builder isolation test (NPC B's memory never in NPC A's prompt); rewind deletes derived memories test; `evals/memory` recall cases |
+| M10 (opt) | Vector retrieval / MemPalace trial behind `MemoryPort`, only if M9 evals show misses | Eval recall improves measurably | A/B on `evals/memory` |
 
 ## 14. Open questions for Bradley
 
 1. **Product name / brand.** It needs its own name (no "Pathfinder"). Also: do you want a "compatible with" line at all, given it means checking Paizo's current compatibility terms? Code license for the engine (MIT/Apache vs closed) is part of this.
-2. **Player authority vs fairness in multiplayer.** Phase 1 gives *every* player full override. When there are several players, should overrides need the table owner or a vote, or is "anyone can, everything is logged" enough?
-3. **Theater-of-mind combat.** Phase 1 requires a gridded map for combat. Do you want range-band combat on non-grid maps eventually, or is "a fight always spawns a battlemap child node" fine?
+2. **Player authority vs fairness in multiplayer.** Phase 1 gives *every* player full override and lets any player answer GM decision pauses. When there are several players, should overrides and GM rulings need the table owner or a vote, or is "anyone can, everything is logged" enough?
+3. **Theater-of-mind combat.** Phase 1 requires a gridded map for combat. With decision pauses (§7.8), gridless combat could resolve targeting, reach and areas by asking. Do you want that eventually, or is "a fight always spawns a battlemap child node" fine?
 4. **Jev access, director model and voice runtime** (Phase 2, carried over from v1). Do you have a TypeSafe Direct key? Which premium model? Local GPU for NPC voices, or a cheap hosted model? Acceptable latency per PC action?
+5. **Undo during a pause.** Undo removes the whole paused action and, with it, anything that happened after the action started (a chat line, an override made during the pause). Is that acceptable, or should undo during a pause only drop the action's own events (which means a rebuild with gaps instead of a simple rewind)?
+6. **Who decides.** Reaction prompts go to the reacting creature's controller. For GM-side decisions in Phase 1 (rulings, hook order, monster reactions), is "any player" fine, or should there be a designated GM seat?
+7. **Damage at 0 HP.** Event-driven death fires when a damage step leaves a creature at 0 HP, including one an override left at 0. Should damage that deals 0 after resistance also count, or only damage that actually reduced HP? (Default: only damage that reduced HP, or hit an entity already at 0 for at least 1.)

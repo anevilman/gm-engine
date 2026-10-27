@@ -1,4 +1,5 @@
-import type { WorldState } from "./types.ts";
+import { instantiateCondition, isConditionSlug } from "./rules/conditions.ts";
+import type { ConditionInstance, CreatureFields, Entity, WorldState } from "./types.ts";
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -27,6 +28,39 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(canonicalize(value));
 }
 
+function migrateLegacyEntity(entity: Entity): Entity {
+  if (entity.kind === "item" || entity.kind === "feature") {
+    return entity;
+  }
+  const fields = entity.fields as CreatureFields & { conditions?: ConditionInstance[] };
+  const legacy = fields.conditions;
+  const { conditions: _dropped, ...rest } = fields;
+  let effects = rest.effects ?? [];
+  if (legacy && legacy.length > 0 && effects.length === 0) {
+    const used = new Set<string>();
+    effects = legacy.map((condition) => {
+      const slug = isConditionSlug(condition.slug) ? condition.slug : "dead";
+      let id = `eff_legacy_${slug}`;
+      let n = 2;
+      while (used.has(id)) {
+        id = `eff_legacy_${slug}_${n}`;
+        n += 1;
+      }
+      used.add(id);
+      return instantiateCondition(id, slug, condition.value);
+    });
+  }
+  return { ...entity, fields: { ...rest, effects } };
+}
+
+function migrateLegacyState(state: WorldState): WorldState {
+  const entities: WorldState["entities"] = {};
+  for (const [id, entity] of Object.entries(state.entities)) {
+    entities[id] = migrateLegacyEntity(entity);
+  }
+  return { ...state, entities };
+}
+
 export function normalizeState(state: WorldState): WorldState {
-  return JSON.parse(canonicalJson(state)) as WorldState;
+  return JSON.parse(canonicalJson(migrateLegacyState(state))) as WorldState;
 }

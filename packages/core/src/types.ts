@@ -64,6 +64,8 @@ export type Location =
 
 export type Size = "tiny" | "sm" | "med" | "lg" | "huge" | "grg";
 
+export type Degree = "critFailure" | "failure" | "success" | "critSuccess";
+
 export type ConditionSlug =
   | "off-guard"
   | "prone"
@@ -74,10 +76,90 @@ export type ConditionSlug =
   | "unconscious"
   | "dead";
 
+/** Legacy M1 shape. Folding old logs normalizes these into EffectInstance. */
 export interface ConditionInstance {
   slug: ConditionSlug;
   value?: number;
   source?: string;
+}
+
+export type ModifierType = "status" | "circumstance" | "item" | "proficiency" | "untyped";
+
+export type Selector =
+  | "all-checks"
+  | "all-dcs"
+  | "ac"
+  | "attack-roll"
+  | "perception"
+  | "fortitude"
+  | "reflex"
+  | "will"
+  | "saving-throw"
+  | `skill:${string}`
+  | "damage"
+  | "speed";
+
+export interface ModifierDef {
+  slug: string;
+  type: ModifierType;
+  selector: Selector;
+  value: number | "$value" | "-$value";
+}
+
+/** Resolved modifier stored on a RollRecord. */
+export interface Modifier {
+  slug: string;
+  type: ModifierType;
+  selector: Selector;
+  value: number;
+  source: string;
+}
+
+export type Duration =
+  | { kind: "unlimited" }
+  | { kind: "rounds"; n: number; endsAt: "turnStart" | "turnEnd"; of: EntityId }
+  | { kind: "untilTurnStart" | "untilTurnEnd"; of: EntityId };
+
+/**
+ * Only `modifier` exists in M2. before / after / timing / reaction arrive in M3.
+ */
+export type Hook = { kind: "modifier"; mod: ModifierDef };
+
+export type EffectKind = "condition" | "spell" | "feat" | "stance" | "rune" | "item" | "other";
+
+export interface EffectInstance {
+  id: string;
+  slug: string;
+  kind: EffectKind;
+  value?: number;
+  source?: { entity?: EntityId; rootSeq?: number };
+  duration: Duration;
+  hooks: Hook[];
+  templateRef?: { templateId: string; templateVersion: number };
+}
+
+export interface EffectiveStat {
+  stat: string;
+  base: number;
+  value: number;
+  applied: { slug: string; type: ModifierType; value: number; from: string }[];
+  ignored: { slug: string; type: ModifierType; value: number; from: string; why: "stacking" }[];
+}
+
+export interface RollRecord {
+  formula: string;
+  faces: number[];
+  modifiers: Modifier[];
+  total: number;
+  dc?: number;
+  degree?: Degree;
+  label?: string;
+}
+
+export interface SkippedWrite {
+  path: string;
+  reason: "pinned";
+  note: string;
 }
 
 export interface ControllerPlayer {
@@ -109,7 +191,7 @@ export interface CreatureFields {
   resistances: { type: string; value: number }[];
   weaknesses: { type: string; value: number }[];
   strikes: StrikeTemplate[];
-  conditions: ConditionInstance[];
+  effects: EffectInstance[];
   gold?: number;
   inventory?: unknown;
   rest?: unknown;
@@ -153,6 +235,8 @@ export type Entity =
   | (EntityBase & { kind: "feature"; fields: FeatureFields });
 
 export type EntityKind = Entity["kind"];
+
+export type CreatureEntity = Extract<Entity, { kind: "pc" | "npc" | "creature" }>;
 
 export interface Encounter {
   mapId: MapId;
@@ -225,7 +309,7 @@ export interface GameEvent {
   patches: Patch[];
   inversePatches: Patch[];
   causedBy?: number;
-  dice: null;
+  dice: RollRecord[] | null;
   perceivers: EntityId[];
 }
 
@@ -238,9 +322,16 @@ export interface CommandEnvelope {
   expectedVersion?: number;
 }
 
+export type AddEffectSpec =
+  | Omit<EffectInstance, "id">
+  | { slug: string; value?: number }
+  | { templateId: string; value?: number };
+
 export type Command =
   | { kind: "say"; speaker: EntityId | "gm"; text: string }
   | { kind: "narrate"; text: string }
+  | { kind: "roll"; formula: string; label?: string; visibility?: "all" | "gm" }
+  | { kind: "rollCheck"; entity: EntityId; stat: string; dc?: number; label?: string }
   | { kind: "createMap"; parentId: MapId; name: string; mapKind: MapKind; grid?: Grid }
   | { kind: "editMap"; mapId: MapId; patch: Patch[] }
   | { kind: "moveMap"; mapId: MapId; newParent: MapId }
@@ -255,6 +346,8 @@ export type Command =
   | { kind: "editNotes"; id: EntityId | MapId; which: "public" | "gm" | "persona"; text: string }
   | { kind: "setField"; id: EntityId; path: string; value: unknown; reason?: string }
   | { kind: "killEntity"; id: EntityId }
+  | { kind: "addEffect"; target: EntityId; effect: AddEffectSpec }
+  | { kind: "removeEffect"; target: EntityId; effectId: string }
   | { kind: "override"; inner: Command; pin?: boolean }
   | { kind: "pin"; id: EntityId; path: string }
   | { kind: "unpin"; id: EntityId; path: string }
@@ -279,7 +372,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const INITIAL_RNG: RngState = { algo: "pcg32", state: "0", inc: "1" };
 
 export const CONDITION_SLUGS = [
@@ -293,5 +386,11 @@ export const CONDITION_SLUGS = [
   "dead",
 ] as const;
 
+export const MODIFIER_TYPES = ["status", "circumstance", "item", "proficiency", "untyped"] as const;
+
+export const EFFECT_KINDS = ["condition", "spell", "feat", "stance", "rune", "item", "other"] as const;
+
 export const MAP_KINDS = ["region", "settlement", "site", "room", "battlemap"] as const;
 export const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"] as const;
+
+export const STANDARD_STATS = ["ac", "perception", "fortitude", "reflex", "will", "speed"] as const;

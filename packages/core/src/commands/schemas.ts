@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
-import { GridSchema, LocationSchema, zodDetail } from "../state.ts";
+import { parseFormula } from "../rules/dice.ts";
+import { EffectBodySchema, GridSchema, LocationSchema, zodDetail } from "../state.ts";
 import { MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
 
 const IdSchema = z.string().min(1);
@@ -57,6 +58,61 @@ export const NarrateCommandSchema = z
   .object({
     kind: z.literal("narrate"),
     text: z.string().min(1).max(8000),
+  })
+  .strict();
+
+export const RollCommandSchema = z
+  .object({
+    kind: z.literal("roll"),
+    formula: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((formula) => parseFormula(formula).ok, (formula) => ({
+        message: parseFormula(formula).ok ? "ok" : (parseFormula(formula) as { ok: false; detail: string }).detail,
+      })),
+    label: z.string().max(200).optional(),
+    visibility: z.enum(["all", "gm"]).optional(),
+  })
+  .strict();
+
+export const RollCheckCommandSchema = z
+  .object({
+    kind: z.literal("rollCheck"),
+    entity: IdSchema,
+    stat: z.string().min(1).max(80),
+    dc: z.number().finite().optional(),
+    label: z.string().max(200).optional(),
+  })
+  .strict();
+
+const AddEffectShorthand = z
+  .object({
+    slug: z.string().min(1),
+    value: z.number().finite().optional(),
+  })
+  .strict();
+
+const AddEffectTemplate = z
+  .object({
+    templateId: z.string().min(1),
+    value: z.number().finite().optional(),
+  })
+  .strict();
+
+export const AddEffectCommandSchema = z
+  .object({
+    kind: z.literal("addEffect"),
+    target: IdSchema,
+    effect: z.union([EffectBodySchema, AddEffectShorthand, AddEffectTemplate]),
+  })
+  .strict();
+
+export const RemoveEffectCommandSchema = z
+  .object({
+    kind: z.literal("removeEffect"),
+    target: IdSchema,
+    effectId: IdSchema,
   })
   .strict();
 
@@ -168,6 +224,8 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
   z.discriminatedUnion("kind", [
     SayCommandSchema,
     NarrateCommandSchema,
+    RollCommandSchema,
+    RollCheckCommandSchema,
     CreateMapCommandSchema,
     EditMapCommandSchema,
     MoveMapCommandSchema,
@@ -177,6 +235,8 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     EditNotesCommandSchema,
     SetFieldCommandSchema,
     KillEntityCommandSchema,
+    AddEffectCommandSchema,
+    RemoveEffectCommandSchema,
     z
       .object({
         kind: z.literal("override"),
@@ -254,6 +314,8 @@ export function parseEnvelope(
 const COMMAND_SCHEMAS = {
   say: SayCommandSchema,
   narrate: NarrateCommandSchema,
+  roll: RollCommandSchema,
+  rollCheck: RollCheckCommandSchema,
   createMap: CreateMapCommandSchema,
   editMap: EditMapCommandSchema,
   moveMap: MoveMapCommandSchema,
@@ -263,6 +325,8 @@ const COMMAND_SCHEMAS = {
   editNotes: EditNotesCommandSchema,
   setField: SetFieldCommandSchema,
   killEntity: KillEntityCommandSchema,
+  addEffect: AddEffectCommandSchema,
+  removeEffect: RemoveEffectCommandSchema,
   pin: PinCommandSchema,
   unpin: UnpinCommandSchema,
   undo: UndoCommandSchema,

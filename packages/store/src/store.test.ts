@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalJson, initialWorldState, type Command, type CommandEnvelope } from "@gm-engine/core";
+import { canonicalJson, type Command, type CommandEnvelope } from "@gm-engine/core";
 import { CampaignStore, type StoreOptions } from "./campaign-store.ts";
 
 const dirs: string[] = [];
@@ -95,7 +95,7 @@ describe("campaign store", () => {
     );
     expect(edited.ok).toBe(true);
     if (edited.ok) {
-      expect(edited.events.some((event) => event.causedBy !== undefined)).toBe(true);
+      expect(edited.events[0]?.authority).toBe("override");
     }
     const undone = store.apply(player({ kind: "undo" }, "undo1"));
     expect(undone.ok).toBe(true);
@@ -117,12 +117,12 @@ describe("campaign store", () => {
     }
     expect(store.eventsAfter(0)).toHaveLength(4);
     const snapsBefore = store.database().query("SELECT seq FROM snapshots ORDER BY seq").all() as { seq: number }[];
-    expect(snapsBefore.map((row) => row.seq)).toEqual([2, 4]);
+    expect(snapsBefore.map((row) => row.seq)).toEqual([0, 2, 4]);
     const rewound = store.apply(player({ kind: "rewind", toSeq: 2 }, "rw"));
     expect(rewound.ok).toBe(true);
     expect(store.eventsAfter(0).map((event) => event.seq)).toEqual([1, 2]);
     const snaps = store.database().query("SELECT seq FROM snapshots ORDER BY seq").all() as { seq: number }[];
-    expect(snaps.map((row) => row.seq)).toEqual([2]);
+    expect(snaps.map((row) => row.seq)).toEqual([0, 2]);
     const perceivers = store.database().query("SELECT event_seq FROM event_perceivers WHERE event_seq > 2").all();
     expect(perceivers).toHaveLength(0);
     expect(store.getState().maps["map_m3"]).toBeUndefined();
@@ -214,7 +214,10 @@ describe("campaign store", () => {
   test("initial rebuild matches the live world root", () => {
     const { store } = open();
     expect(canonicalJson(store.rebuild())).toBe(canonicalJson(store.readLive()));
-    expect(canonicalJson(store.getState())).toBe(canonicalJson(initialWorldState("camp", "Test")));
+    const live = store.getState();
+    expect(canonicalJson(live)).toBe(canonicalJson(store.readLive()));
+    expect(live.rng.algo).toBe("pcg32");
+    expect(live.maps["world"]?.kind).toBe("region");
     store.close();
   });
 });

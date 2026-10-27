@@ -1,4 +1,4 @@
-import type { Entity, EntityId, Location, MapId, RejectReason, WorldState } from "./types.ts";
+import type { CreatureEntity, Entity, EntityId, Location, MapId, RejectReason, WorldState } from "./types.ts";
 
 export interface LocReject {
   reason: RejectReason;
@@ -74,22 +74,35 @@ export function carryCycle(state: WorldState, startId: string): boolean {
   }
 }
 
-export function hasCondition(entity: Entity, slug: string): boolean {
-  if (entity.kind === "item" || entity.kind === "feature") {
+export function isCreature(entity: Entity): entity is CreatureEntity {
+  return entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature";
+}
+
+export function hasEffect(entity: Entity, slug: string): boolean {
+  if (!isCreature(entity)) {
     return false;
   }
-  return entity.fields.conditions.some((condition) => condition.slug === slug);
+  return entity.fields.effects.some((effect) => effect.slug === slug);
+}
+
+export function effectValue(entity: Entity, slug: string): number | undefined {
+  if (!isCreature(entity)) {
+    return undefined;
+  }
+  return entity.fields.effects.find((effect) => effect.slug === slug)?.value;
+}
+
+/** @deprecated alias of hasEffect */
+export function hasCondition(entity: Entity, slug: string): boolean {
+  return hasEffect(entity, slug);
 }
 
 export function conditionValue(entity: Entity, slug: string): number | undefined {
-  if (entity.kind === "item" || entity.kind === "feature") {
-    return undefined;
-  }
-  return entity.fields.conditions.find((condition) => condition.slug === slug)?.value;
+  return effectValue(entity, slug);
 }
 
 export function isUnconsciousOrDead(entity: Entity): boolean {
-  return hasCondition(entity, "unconscious") || hasCondition(entity, "dead");
+  return hasEffect(entity, "unconscious") || hasEffect(entity, "dead");
 }
 
 export function perceiversFor(

@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS entities (
   map_id TEXT,
   x INTEGER,
   y INTEGER,
+  carried_by TEXT,
   state TEXT NOT NULL
 );
 
@@ -80,10 +81,46 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 `;
 
+interface EntityCol {
+  name: string;
+}
+
+/** Additive migration from M1 (schema_version 1) to 2: `entities.carried_by`. */
+export function migrateSchema(db: Database): void {
+  const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
+  if (!row) {
+    return;
+  }
+  const cols = db.query("PRAGMA table_info(entities)").all() as EntityCol[];
+  const hasCarried = cols.some((col) => col.name === "carried_by");
+  if (!hasCarried) {
+    db.exec("ALTER TABLE entities ADD COLUMN carried_by TEXT");
+    const entities = db.query("SELECT id, state FROM entities").all() as { id: string; state: string }[];
+    const update = db.query("UPDATE entities SET carried_by = ? WHERE id = ?");
+    for (const entity of entities) {
+      let carried: string | null = null;
+      try {
+        const parsed = JSON.parse(entity.state) as { location?: { kind?: string; by?: string } };
+        if (parsed.location?.kind === "carried" && typeof parsed.location.by === "string") {
+          carried = parsed.location.by;
+        }
+      } catch {
+        carried = null;
+      }
+      update.run(carried, entity.id);
+    }
+  }
+  if (row.schema_version < 2) {
+    db.run("UPDATE campaign SET schema_version = 2");
+  }
+}
+
 export function configureDatabase(db: Database): void {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA journal_mode = WAL");
   db.exec(SCHEMA_SQL);
+  migrateSchema(db);
+  db.exec("CREATE INDEX IF NOT EXISTS entities_carried_by ON entities (carried_by)");
 }
 
 export function vacuumInto(db: Database, dest: string): void {

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { parseEnvelope } from "@gm-engine/core";
+import { effective, isCreature, parseEnvelope, parseSlash, STANDARD_STATS } from "@gm-engine/core";
 import type { ServerWebSocket } from "bun";
 import { createHub, type WsData } from "./hub.ts";
 import { renderHomepage } from "./html.ts";
@@ -10,6 +10,13 @@ import { CampaignRegistry } from "./registry.ts";
 const CreateCampaignBody = z
   .object({
     name: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+const SlashBody = z
+  .object({
+    text: z.string().min(1).max(4000),
+    playerId: z.string().min(1).max(80).optional(),
   })
   .strict();
 
@@ -131,6 +138,60 @@ export function createApp(opts: HandlerOpts) {
         return json({ ok: false, error: "not found" }, 404);
       }
       return json({ id: created.id, path: created.path }, 201);
+    }
+    if (req.method === "GET" && route.tail.startsWith("/effective/")) {
+      const entityId = decodeURIComponent(route.tail.slice("/effective/".length));
+      if (!entityId) {
+        return json({ ok: false, error: "missing entity id" }, 400);
+      }
+      const world = store.getState();
+      const entity = world.entities[entityId];
+      if (!entity) {
+        return json({ ok: false, error: "not found" }, 404);
+      }
+      const stats: string[] = [...STANDARD_STATS];
+      if (isCreature(entity)) {
+        for (const name of Object.keys(entity.fields.skills).sort()) {
+          stats.push(`skill:${name}`);
+        }
+        for (const strike of entity.fields.strikes) {
+          stats.push(`attack:${strike.id}`);
+        }
+        for (const stat of ["perception", "fortitude", "reflex", "will"]) {
+          stats.push(`dc:${stat}`);
+        }
+      }
+      const breakdowns = Object.fromEntries(stats.map((stat) => [stat, effective(world, entityId, stat)]));
+      return json({ entityId, stats: breakdowns });
+    }
+    if (req.method === "POST" && route.tail === "/slash") {
+      const body = await readOptionalObject(req);
+      if (!body.ok) {
+        return body.response;
+      }
+      const parsedBody = SlashBody.safeParse(body.value);
+      if (!parsedBody.success) {
+        return json({ ok: false, reason: "schema", detail: "invalid body" }, 400);
+      }
+      const parsed = parseSlash(store.getState(), parsedBody.data.text);
+      if (!parsed.ok) {
+        return json({ ok: false, reason: "schema", detail: parsed.detail }, 400);
+      }
+      const cmdId = `s${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+      const envelope = {
+        cmdId,
+        source: "player" as const,
+        actor: { kind: "player" as const, playerId: parsedBody.data.playerId ?? "local" },
+        visibility: "all" as const,
+        command: parsed.command,
+      };
+      const result = store.apply(envelope);
+      if (result.ok && result.resync) {
+        hub.publish(route.id, { type: "resync" });
+      } else if (result.ok) {
+        hub.publish(route.id, { type: "events", events: result.events });
+      }
+      return json(result, result.ok ? 200 : 400);
     }
     if (req.method === "POST" && route.tail === "/commands") {
       const body = await readOptionalObject(req);

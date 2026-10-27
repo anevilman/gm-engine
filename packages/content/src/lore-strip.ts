@@ -2,7 +2,7 @@ const DROP_KEYS = new Set(["publicNotes", "blurb", "description", "img"]);
 
 /**
  * Drop Reserved Material flavor fields from a Foundry-shaped document.
- * Mechanical numbers and names are left in place; M3 will refine keep/drop lists.
+ * Mechanical numbers and names are left in place; M4 will refine keep/drop lists.
  */
 export function loreStrip(value: unknown): unknown {
   if (Array.isArray(value)) {

@@ -73,7 +73,7 @@ function pc(id: string, hp = 10): PlayerCharacter {
       resistances: [],
       weaknesses: [],
       strikes: [],
-      conditions: [],
+      effects: [],
     },
   };
 }
@@ -208,7 +208,7 @@ describe("execute world commands", () => {
     expect(hidden.events[0]?.perceivers).toEqual([]);
   });
 
-  test("player setField needs override; hp 0 derives dying or dead; hp below 0 rejects", () => {
+  test("player setField needs override; override HP 0 does not kill; hp below 0 rejects", () => {
     let state = initialWorldState("camp", "Test");
     state = {
       ...state,
@@ -239,19 +239,13 @@ describe("execute world commands", () => {
       ),
     );
     const hero = dropped.state.entities["ent_pc"];
-    expect(hero?.kind === "pc" && hero.fields.conditions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ slug: "dying", value: 1 }),
-        expect.objectContaining({ slug: "unconscious" }),
-      ]),
-    );
-    const derived = dropped.events.filter((event) => event.source === "engine");
-    expect(derived.length).toBeGreaterThan(0);
-    expect(derived[0]?.causedBy).toBe(dropped.events[0]?.seq);
-    expect(derived.every((event) => event.dice === null)).toBe(true);
+    expect(hero?.kind === "pc" && hero.fields.hp.current).toBe(0);
+    expect(hero?.kind === "pc" && hero.fields.effects).toEqual([]);
+    expect(dropped.events).toHaveLength(1);
     expect(dropped.events[0]?.authority).toBe("override");
+    expect(dropped.events[0]?.source).toBe("player");
 
-    const killed = must(
+    const zeroed = must(
       execute(
         state,
         env(
@@ -263,8 +257,9 @@ describe("execute world commands", () => {
         ),
       ),
     );
-    const wolf = killed.state.entities["ent_creature"];
-    expect(wolf?.kind === "creature" && wolf.fields.conditions.some((condition) => condition.slug === "dead")).toBe(true);
+    const wolf = zeroed.state.entities["ent_creature"];
+    expect(wolf?.kind === "creature" && wolf.fields.hp.current).toBe(0);
+    expect(wolf?.kind === "creature" && wolf.fields.effects.some((effect) => effect.slug === "dead")).toBe(false);
 
     const negative = execute(
       state,
@@ -303,12 +298,12 @@ describe("execute world commands", () => {
     expect(canonicalJson(normalize(undone))).toBe(canonicalJson(initial));
   });
 
-  test("killEntity sets dead and a pinned path blocks AI only", () => {
+  test("killEntity sets dead; a pinned path blocks direct writes from every source", () => {
     let state = initialWorldState("camp", "Test");
     state = { ...state, entities: { ent_pc: pc("ent_pc", 12) } };
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_pc" }, "k")));
     const body = killed.state.entities["ent_pc"];
-    expect(body?.kind === "pc" && body.fields.conditions.some((condition) => condition.slug === "dead")).toBe(true);
+    expect(body?.kind === "pc" && body.fields.effects.some((effect) => effect.slug === "dead")).toBe(true);
 
     const pinned = must(execute(state, env({ kind: "pin", id: "ent_pc", path: "fields.hp.current" }, "pin")));
     const aiWrite = execute(
@@ -319,38 +314,34 @@ describe("execute world commands", () => {
     if (!aiWrite.ok) {
       expect(aiWrite.reason).toBe("pinnedByPlayer");
     }
-    const engineWrite = must(
-      execute(pinned.state, engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 3 }, "ehp")),
+    const engineWrite = execute(
+      pinned.state,
+      engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 3 }, "ehp"),
     );
-    expect(engineWrite.state.entities["ent_pc"]?.kind === "pc" && engineWrite.state.entities["ent_pc"].fields.hp.current).toBe(3);
+    expect(engineWrite.ok).toBe(false);
+    if (!engineWrite.ok) {
+      expect(engineWrite.reason).toBe("pinnedByPlayer");
+    }
   });
 
-  test("dead participants leave initiative and actions clamp", () => {
-    let state = initialWorldState("camp", "Test");
-    const hero = pc("ent_pc", 10);
-    const wolf = { ...pc("ent_wolf", 6), kind: "creature" as const, name: "Wolf" };
-    state = {
+  test("actionsLeft outside 0..3 is a hard invariant", () => {
+    const state = initialWorldState("camp", "Test");
+    const illegal: WorldState = {
       ...state,
-      entities: { ent_pc: hero, ent_wolf: wolf },
+      entities: { ent_pc: pc("ent_pc", 10) },
       encounter: {
         mapId: "world",
         round: 1,
-        order: ["ent_pc", "ent_wolf"],
-        turnIndex: 1,
+        order: ["ent_pc"],
+        turnIndex: 0,
         turn: { actionsLeft: 5, reactionAvailable: {}, attacksThisTurn: 0 },
       },
     };
-    const result = must(
-      execute(
-        state,
-        env(
-          { kind: "override", inner: { kind: "setField", id: "ent_wolf", path: "fields.hp.current", value: 0 } },
-          "down",
-        ),
-      ),
-    );
-    expect(result.state.encounter?.order).toEqual(["ent_pc"]);
-    expect(result.state.encounter?.turn.actionsLeft).toBeLessThanOrEqual(3);
+    const result = execute(illegal, env({ kind: "say", speaker: "gm", text: "hi" }, "hi"));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("invariant");
+    }
   });
 });
 

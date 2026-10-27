@@ -1,0 +1,190 @@
+import { isCreature } from "../location.ts";
+import type {
+  CreatureEntity,
+  EffectiveStat,
+  EntityId,
+  ModifierType,
+  Selector,
+  WorldState,
+} from "../types.ts";
+import { effectLabel } from "./conditions.ts";
+
+interface ResolvedMod {
+  slug: string;
+  type: ModifierType;
+  selector: Selector;
+  value: number;
+  from: string;
+}
+
+function selectorsFor(stat: string): { selectors: Set<string>; dc: boolean; inner: string } {
+  let inner = stat;
+  let dc = false;
+  if (stat.startsWith("dc:")) {
+    dc = true;
+    inner = stat.slice(3);
+  }
+  const selectors = new Set<string>();
+  if (inner === "ac") {
+    selectors.add("ac");
+    selectors.add("all-dcs");
+  } else if (inner === "perception") {
+    selectors.add("perception");
+    selectors.add(dc ? "all-dcs" : "all-checks");
+  } else if (inner === "fortitude" || inner === "reflex" || inner === "will") {
+    selectors.add(inner);
+    selectors.add("saving-throw");
+    selectors.add(dc ? "all-dcs" : "all-checks");
+  } else if (inner.startsWith("skill:")) {
+    selectors.add(inner);
+    selectors.add(dc ? "all-dcs" : "all-checks");
+  } else if (inner.startsWith("attack:")) {
+    selectors.add("attack-roll");
+    selectors.add(dc ? "all-dcs" : "all-checks");
+  } else if (inner === "speed") {
+    selectors.add("speed");
+  } else {
+    selectors.add(inner);
+    selectors.add(dc ? "all-dcs" : "all-checks");
+  }
+  return { selectors, dc, inner };
+}
+
+function baseFor(entity: CreatureEntity, inner: string): number {
+  if (inner === "ac") {
+    return entity.fields.ac;
+  }
+  if (inner === "perception") {
+    return entity.fields.perception;
+  }
+  if (inner === "fortitude" || inner === "reflex" || inner === "will") {
+    return entity.fields.saves[inner];
+  }
+  if (inner === "speed") {
+    return entity.fields.speed;
+  }
+  if (inner.startsWith("skill:")) {
+    const name = inner.slice("skill:".length);
+    return entity.fields.skills[name] ?? 0;
+  }
+  if (inner.startsWith("attack:")) {
+    const strikeId = inner.slice("attack:".length);
+    const strike = entity.fields.strikes.find((item) => item.id === strikeId);
+    return strike?.attackBonus ?? 0;
+  }
+  return 0;
+}
+
+function resolveValue(raw: number | "$value" | "-$value", effectValue: number | undefined): number {
+  if (raw === "$value") {
+    return effectValue ?? 0;
+  }
+  if (raw === "-$value") {
+    return -(effectValue ?? 0);
+  }
+  return raw;
+}
+
+function collect(entity: CreatureEntity, wanted: Set<string>): ResolvedMod[] {
+  const out: ResolvedMod[] = [];
+  for (const effect of entity.fields.effects) {
+    for (const hook of effect.hooks) {
+      if (hook.kind !== "modifier") {
+        continue;
+      }
+      if (!wanted.has(hook.mod.selector)) {
+        continue;
+      }
+      out.push({
+        slug: hook.mod.slug,
+        type: hook.mod.type,
+        selector: hook.mod.selector,
+        value: resolveValue(hook.mod.value, effect.value),
+        from: effectLabel(effect),
+      });
+    }
+  }
+  return out;
+}
+
+function stack(mods: ResolvedMod[]): {
+  applied: EffectiveStat["applied"];
+  ignored: EffectiveStat["ignored"];
+} {
+  const applied: EffectiveStat["applied"] = [];
+  const ignored: EffectiveStat["ignored"] = [];
+  const untyped: ResolvedMod[] = [];
+  const byType = new Map<ModifierType, ResolvedMod[]>();
+  for (const mod of mods) {
+    if (mod.type === "untyped") {
+      untyped.push(mod);
+    } else {
+      const list = byType.get(mod.type) ?? [];
+      list.push(mod);
+      byType.set(mod.type, list);
+    }
+  }
+  for (const mod of untyped) {
+    applied.push({ slug: mod.slug, type: mod.type, value: mod.value, from: mod.from });
+  }
+  for (const group of byType.values()) {
+    const bonuses = group.filter((mod) => mod.value > 0);
+    const penalties = group.filter((mod) => mod.value < 0);
+    const zeros = group.filter((mod) => mod.value === 0);
+    pickBest(bonuses, "max", applied, ignored);
+    pickBest(penalties, "min", applied, ignored);
+    for (const mod of zeros) {
+      ignored.push({ slug: mod.slug, type: mod.type, value: mod.value, from: mod.from, why: "stacking" });
+    }
+  }
+  return { applied, ignored };
+}
+
+function pickBest(
+  group: ResolvedMod[],
+  which: "max" | "min",
+  applied: EffectiveStat["applied"],
+  ignored: EffectiveStat["ignored"],
+): void {
+  if (group.length === 0) {
+    return;
+  }
+  let best = group[0];
+  if (!best) {
+    return;
+  }
+  for (let i = 1; i < group.length; i += 1) {
+    const candidate = group[i];
+    if (!candidate) {
+      continue;
+    }
+    if (which === "max" ? candidate.value > best.value : candidate.value < best.value) {
+      best = candidate;
+    }
+  }
+  applied.push({ slug: best.slug, type: best.type, value: best.value, from: best.from });
+  for (const mod of group) {
+    if (mod === best) {
+      continue;
+    }
+    ignored.push({ slug: mod.slug, type: mod.type, value: mod.value, from: mod.from, why: "stacking" });
+  }
+}
+
+/**
+ * Pure effective-stat computation. Never stored. `stat` is `ac`, `perception`,
+ * `fortitude`/`reflex`/`will`, `skill:<name>`, `attack:<strikeId>`, `speed`,
+ * or `dc:<stat>` (10 + the check, using all-dcs not all-checks).
+ */
+export function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat {
+  const entity = state.entities[id];
+  if (!entity || !isCreature(entity)) {
+    return { stat, base: 0, value: 0, applied: [], ignored: [] };
+  }
+  const { selectors, dc, inner } = selectorsFor(stat);
+  const base = baseFor(entity, inner);
+  const { applied, ignored } = stack(collect(entity, selectors));
+  const bonus = applied.reduce((sum, mod) => sum + mod.value, 0);
+  const value = (dc && inner !== "ac" ? 10 + base : base) + bonus;
+  return { stat, base: dc && inner !== "ac" ? 10 + base : base, value, applied, ignored };
+}

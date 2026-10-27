@@ -32,7 +32,7 @@ function pc(id: string, pins: string[] = []): Entity {
       resistances: [],
       weaknesses: [],
       strikes: [],
-      conditions: [],
+      effects: [],
     },
   };
 }
@@ -104,8 +104,8 @@ describe("policy table", () => {
     const move: Command = { kind: "moveEntity", id: "ent_pc", to: { kind: "map", mapId: "world" } };
     expect(decide(state, "ai", pinned)).toEqual({ deny: "pinnedByPlayer" });
     expect(decide(state, "ai", notes)).toEqual({ deny: "pinnedByPlayer" });
-    expect(decide(state, "player", notes)).toBe("allow");
-    expect(decide(state, "engine", pinned)).toBe("allow");
+    expect(decide(state, "player", notes)).toEqual({ deny: "pinnedByPlayer" });
+    expect(decide(state, "engine", pinned)).toEqual({ deny: "pinnedByPlayer" });
     state.entities["ent_pc"] = pc("ent_pc", ["location"]);
     expect(decide(state, "ai", move)).toEqual({ deny: "pinnedByPlayer" });
   });
@@ -128,20 +128,61 @@ describe("policy table", () => {
     expect(decide(state, "engine", remove)).toBe("allow");
   });
 
-  test("override, pin, unpin, undo, rewind, and killEntity are player-only", () => {
+  test("pin, unpin, undo, rewind, and killEntity are player-only; override is player and AI", () => {
     const state = base();
-    const commands: Command[] = [
-      { kind: "override", inner: { kind: "say", speaker: "gm", text: "no" } },
+    const playerOnly: Command[] = [
       { kind: "pin", id: "ent_pc", path: "fields.ac" },
       { kind: "unpin", id: "ent_pc", path: "fields.hp.current" },
       { kind: "undo" },
       { kind: "rewind", toSeq: 0 },
       { kind: "killEntity", id: "ent_pc" },
     ];
-    for (const command of commands) {
+    for (const command of playerOnly) {
       expect(decide(state, "player", command)).toBe("allow");
       expect(decide(state, "ai", command)).toEqual({ deny: "requiresOverride" });
       expect(decide(state, "engine", command)).toEqual({ deny: "requiresOverride" });
     }
+    const override: Command = {
+      kind: "override",
+      inner: { kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 0 },
+    };
+    expect(decide(state, "player", override)).toBe("allow");
+    expect(decide(state, "ai", override)).toBe("allow");
+    expect(decide(fighting(state), "ai", override)).toBe("allow");
+    expect(decide(state, "engine", override)).toEqual({ deny: "requiresOverride" });
+    expect(decide(state, "ai", { ...override, pin: true })).toEqual({ deny: "requiresOverride" });
+    expect(
+      decide(state, "ai", { kind: "override", inner: { kind: "killEntity", id: "ent_pc" } }),
+    ).toEqual({ deny: "requiresOverride" });
+  });
+
+  test("roll and rollCheck are allowed for every source, in and out of encounter", () => {
+    const state = fighting(base());
+    const roll: Command = { kind: "roll", formula: "2d6+3" };
+    const check: Command = { kind: "rollCheck", entity: "ent_pc", stat: "perception", dc: 15 };
+    for (const source of ["player", "ai", "engine"] as const) {
+      expect(decide(state, source, roll)).toBe("allow");
+      expect(decide(state, source, check)).toBe("allow");
+      expect(decide(base(), source, roll)).toBe("allow");
+    }
+  });
+
+  test("addEffect is an action: AI in encounter is denied, outside is allowed", () => {
+    const add: Command = { kind: "addEffect", target: "ent_pc", effect: { slug: "frightened", value: 2 } };
+    const remove: Command = { kind: "removeEffect", target: "ent_pc", effectId: "eff_1" };
+    expect(decide(base(), "player", add)).toBe("allow");
+    expect(decide(base(), "ai", add)).toBe("allow");
+    expect(decide(fighting(base()), "ai", add)).toEqual({ deny: "useEngineAction" });
+    expect(decide(fighting(base()), "player", add)).toBe("allow");
+    expect(decide(fighting(base()), "ai", remove)).toEqual({ deny: "useEngineAction" });
+  });
+
+  test("a player's non-override moveEntity or editNotes to a pinned path is rejected", () => {
+    const state = base();
+    state.entities["ent_pc"] = pc("ent_pc", ["location", "notes.public"]);
+    const move: Command = { kind: "moveEntity", id: "ent_pc", to: { kind: "map", mapId: "world" } };
+    const notes: Command = { kind: "editNotes", id: "ent_pc", which: "public", text: "hi" };
+    expect(decide(state, "player", move)).toEqual({ deny: "pinnedByPlayer" });
+    expect(decide(state, "player", notes)).toEqual({ deny: "pinnedByPlayer" });
   });
 });

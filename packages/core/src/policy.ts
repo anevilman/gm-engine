@@ -7,13 +7,14 @@ import type { Actor, Command, PolicyDecision, Source, WorldState } from "./types
 const AI_FIELD_ALLOW = /^(gold|inventory|rest)(\.|$)/;
 
 const PLAYER_ONLY = new Set<Command["kind"]>([
-  "override",
   "pin",
   "unpin",
   "undo",
   "rewind",
   "killEntity",
 ]);
+
+const SENSELESS_OVERRIDE = new Set<Command["kind"]>(["say", "narrate", "roll", "rollCheck"]);
 
 const NARRATIVE = new Set<Command["kind"]>(["say", "narrate", "createMap", "editMap", "moveMap", "editNotes"]);
 
@@ -47,11 +48,38 @@ function isParticipant(state: WorldState, id: string): boolean {
   return state.encounter?.order.includes(id) ?? false;
 }
 
+export function isPlayerOnly(kind: Command["kind"]): boolean {
+  return PLAYER_ONLY.has(kind);
+}
+
+export function isSenselessOverride(kind: Command["kind"]): boolean {
+  return SENSELESS_OVERRIDE.has(kind);
+}
+
 /**
  * Single gate for player, AI and engine sources.
  * AI rows are enforced even though Phase 1 only sends player commands.
+ *
+ * For the inner command of an `override`, execute skips `requireOverride`,
+ * `pinnedByPlayer` and `useEngineAction`. Callers that need that behaviour
+ * must not send the inner command through this function as-is.
  */
 export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Command): PolicyDecision {
+  if (cmd.kind === "override") {
+    if (source === "engine") {
+      return { deny: "requiresOverride" };
+    }
+    if (source === "ai") {
+      if (cmd.pin === true) {
+        return { deny: "requiresOverride" };
+      }
+      if (PLAYER_ONLY.has(cmd.inner.kind)) {
+        return { deny: "requiresOverride" };
+      }
+    }
+    return "allow";
+  }
+
   if (PLAYER_ONLY.has(cmd.kind)) {
     if (source !== "player") {
       return { deny: "requiresOverride" };
@@ -60,7 +88,10 @@ export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Co
   }
 
   if (cmd.kind === "setField") {
-    if (source === "ai" && isPinnedPath(state, cmd.id, cmd.path)) {
+    if (source === "player") {
+      return "requireOverride";
+    }
+    if (isPinnedPath(state, cmd.id, cmd.path)) {
       return { deny: "pinnedByPlayer" };
     }
     if (source === "ai") {
@@ -72,21 +103,18 @@ export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Co
       }
       return "allow";
     }
-    if (source === "player") {
-      return "requireOverride";
-    }
     return "allow";
   }
 
   if (cmd.kind === "editNotes") {
-    if (source === "ai" && state.entities[cmd.id] && isPinnedPath(state, cmd.id, notesPath(cmd.which))) {
+    if (state.entities[cmd.id] && isPinnedPath(state, cmd.id, notesPath(cmd.which))) {
       return { deny: "pinnedByPlayer" };
     }
     return "allow";
   }
 
   if (cmd.kind === "moveEntity") {
-    if (source === "ai" && isPinnedPath(state, cmd.id, "location")) {
+    if (isPinnedPath(state, cmd.id, "location")) {
       return { deny: "pinnedByPlayer" };
     }
     if (source === "ai" && inEncounter(state) && isParticipant(state, cmd.id)) {
@@ -99,6 +127,17 @@ export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Co
     if (source === "ai" && inEncounter(state) && isParticipant(state, cmd.id)) {
       return { deny: "useEngineAction" };
     }
+    return "allow";
+  }
+
+  if (cmd.kind === "addEffect" || cmd.kind === "removeEffect") {
+    if (source === "ai" && inEncounter(state)) {
+      return { deny: "useEngineAction" };
+    }
+    return "allow";
+  }
+
+  if (cmd.kind === "roll" || cmd.kind === "rollCheck") {
     return "allow";
   }
 

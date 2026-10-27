@@ -10,17 +10,31 @@ export {
   commandJsonSchemas,
   parseCommand,
   parseEnvelope,
+  parseSlash,
 } from "./commands/index.ts";
-export { execute } from "./execute.ts";
+export { applyDamage, execute } from "./execute.ts";
 export { fold } from "./fold.ts";
-export { applySoftFixes, hardInvariants, nextSoftFix } from "./invariants.ts";
-export { perceiversFor, resolveMapId } from "./location.ts";
+export { hardInvariants } from "./invariants.ts";
+export {
+  effectValue,
+  hasCondition,
+  hasEffect,
+  isCreature,
+  perceiversFor,
+  resolveMapId,
+} from "./location.ts";
 export { applyInverseHistory, applyPatches } from "./patch.ts";
-export { isPinnedPath, policy } from "./policy.ts";
+export { isPinnedPath, pathsConflict, policy } from "./policy.ts";
+export { degreeOf } from "./rules/check.ts";
+export { CONDITIONS, instantiateCondition } from "./rules/conditions.ts";
+export { parseFormula, rollDice } from "./rules/dice.ts";
+export { effective } from "./rules/effective.ts";
+export { int, next, seedRng } from "./rules/rng.ts";
 export { initialWorldState, validateEntity, validateMapNode } from "./state.ts";
 export {
   INITIAL_RNG,
   SCHEMA_VERSION,
+  STANDARD_STATS,
   WORLD_MAP_ID,
   cmdId,
   entityId,
@@ -35,6 +49,8 @@ export type {
   CommandResult,
   ConditionInstance,
   CreatureFields,
+  EffectInstance,
+  EffectiveStat,
   Entity,
   EntityId,
   Encounter,
@@ -42,11 +58,15 @@ export type {
   Location,
   MapId,
   MapNode,
+  Modifier,
   Notes,
   Patch,
   PolicyDecision,
   RejectReason,
   RewindDirective,
+  RollRecord,
+  RngState,
+  SkippedWrite,
   Source,
   Visibility,
   WorldState,

@@ -2,8 +2,10 @@ import { z } from "zod";
 import { normalizeState } from "./canonical.ts";
 import {
   CONDITION_SLUGS,
+  EFFECT_KINDS,
   INITIAL_RNG,
   MAP_KINDS,
+  MODIFIER_TYPES,
   SCHEMA_VERSION,
   SIZES,
   WORLD_MAP_ID,
@@ -73,6 +75,89 @@ export const ConditionSchema = z
   })
   .strict();
 
+const SELECTOR_FIXED = [
+  "all-checks",
+  "all-dcs",
+  "ac",
+  "attack-roll",
+  "perception",
+  "fortitude",
+  "reflex",
+  "will",
+  "saving-throw",
+  "damage",
+  "speed",
+] as const;
+
+export const SelectorSchema = z
+  .string()
+  .min(1)
+  .refine((value) => (SELECTOR_FIXED as readonly string[]).includes(value) || value.startsWith("skill:"), {
+    message: "unknown modifier selector",
+  });
+
+export const ModifierDefSchema = z
+  .object({
+    slug: z.string().min(1),
+    type: z.enum(MODIFIER_TYPES),
+    selector: SelectorSchema,
+    value: z.union([z.number().finite(), z.literal("$value"), z.literal("-$value")]),
+  })
+  .strict();
+
+/** M2: only the modifier hook kind. before/after/timing/reaction arrive in M3. */
+export const HookSchema = z
+  .object({
+    kind: z.literal("modifier"),
+    mod: ModifierDefSchema,
+  })
+  .strict();
+
+export const DurationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unlimited") }).strict(),
+  z
+    .object({
+      kind: z.literal("rounds"),
+      n: z.number().int().positive(),
+      endsAt: z.enum(["turnStart", "turnEnd"]),
+      of: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.enum(["untilTurnStart", "untilTurnEnd"]),
+      of: z.string().min(1),
+    })
+    .strict(),
+]);
+
+export const EffectInstanceSchema = z
+  .object({
+    id: z.string().min(1),
+    slug: z.string().min(1),
+    kind: z.enum(EFFECT_KINDS),
+    value: z.number().finite().optional(),
+    source: z
+      .object({
+        entity: z.string().min(1).optional(),
+        rootSeq: z.number().int().nonnegative().optional(),
+      })
+      .strict()
+      .optional(),
+    duration: DurationSchema,
+    hooks: z.array(HookSchema),
+    templateRef: z
+      .object({
+        templateId: z.string().min(1),
+        templateVersion: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const EffectBodySchema = EffectInstanceSchema.omit({ id: true });
+
 const StrikeSchema = z
   .object({
     id: z.string().min(1),
@@ -119,7 +204,8 @@ export const CreatureFieldsSchema = z
     resistances: z.array(z.object({ type: z.string(), value: z.number().finite() }).strict()),
     weaknesses: z.array(z.object({ type: z.string(), value: z.number().finite() }).strict()),
     strikes: z.array(StrikeSchema),
-    conditions: z.array(ConditionSchema),
+    effects: z.array(EffectInstanceSchema).default([]),
+    conditions: z.array(ConditionSchema).optional(),
     gold: z.number().finite().optional(),
     inventory: z.unknown().optional(),
     rest: z.unknown().optional(),
@@ -213,7 +299,7 @@ export function defaultCreatureFields(partial?: Partial<CreatureFields>): Creatu
     resistances: partial?.resistances ?? [],
     weaknesses: partial?.weaknesses ?? [],
     strikes: partial?.strikes ?? [],
-    conditions: partial?.conditions ?? [],
+    effects: partial?.effects ?? [],
     ...(partial?.gold !== undefined ? { gold: partial.gold } : {}),
     ...(partial?.inventory !== undefined ? { inventory: partial.inventory } : {}),
     ...(partial?.rest !== undefined ? { rest: partial.rest } : {}),

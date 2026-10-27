@@ -166,6 +166,16 @@ describe("campaign command API", () => {
     );
     expect((branchEvents["events"] as unknown[]).length).toBe(1);
 
+    const slashRoll = await handler(
+      new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
+        method: "POST",
+        body: JSON.stringify({ text: "/roll 2d6+3", playerId: "local" }),
+      }),
+    );
+    expect(slashRoll.status).toBe(200);
+    const slashBody = await bodyOf(slashRoll);
+    expect(slashBody["ok"]).toBe(true);
+
     const missing = await handler(new Request("http://127.0.0.1/api/campaigns/missing/state"));
     expect(missing.status).toBe(404);
     const bad = await handler(
@@ -251,5 +261,54 @@ describe("campaign command API", () => {
       server.stop(true);
       app.close();
     }
+  });
+
+  test("slash check and effective breakdown include frightened", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-slash-"));
+    const handler = handlerFor(tmp);
+    const created = await bodyOf(
+      await handler(new Request("http://127.0.0.1/api/campaigns", { method: "POST", body: JSON.stringify({ name: "S" }) })),
+    );
+    const id = created["id"] as string;
+    expect(
+      (
+        await handler(
+          new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
+            method: "POST",
+            body: JSON.stringify(
+              envelope(
+                {
+                  kind: "spawnEntity",
+                  from: { freeform: { name: "Fighter", kind: "pc", fields: { perception: 7 } } },
+                  at: { kind: "map", mapId: "world" },
+                },
+                "fgt",
+              ),
+            ),
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    const fx = await handler(
+      new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
+        method: "POST",
+        body: JSON.stringify({ text: "/effect fighter frightened 2", playerId: "local" }),
+      }),
+    );
+    expect(fx.status).toBe(200);
+    const check = await bodyOf(
+      await handler(
+        new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
+          method: "POST",
+          body: JSON.stringify({ text: "/check fighter perception dc 15", playerId: "local" }),
+        }),
+      ),
+    );
+    expect(check["ok"]).toBe(true);
+    const events = check["events"] as { dice?: { modifiers?: { source?: string; value?: number }[] }[] }[];
+    expect(events[0]?.dice?.[0]?.modifiers?.some((mod) => mod.source === "frightened 2" && mod.value === -2)).toBe(true);
+    const stats = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/effective/ent_fgt`)));
+    const perception = (stats["stats"] as { perception?: { value: number; applied: { from: string; value: number }[] } }).perception;
+    expect(perception?.applied.some((mod) => mod.from === "frightened 2" && mod.value === -2)).toBe(true);
   });
 });

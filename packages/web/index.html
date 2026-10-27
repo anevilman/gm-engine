@@ -68,7 +68,7 @@
       </nav>
     </header>
     <main>
-      <p class="muted">M1 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
+      <p class="muted">M2 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
       <p id="status" class="muted">No campaign open.</p>
 
       <section>
@@ -159,7 +159,39 @@
           <button id="note-save-persona" type="button">Save persona</button>
         </div>
 
+        <h2>Creature</h2>
+        <div class="row">
+          <label>Condition
+            <select id="fx-slug">
+              <option>frightened</option>
+              <option>off-guard</option>
+              <option>prone</option>
+              <option>dying</option>
+              <option>wounded</option>
+              <option>doomed</option>
+              <option>unconscious</option>
+              <option>dead</option>
+            </select>
+          </label>
+          <label>Value <input id="fx-value" type="number" value="1" /></label>
+          <button id="fx-add" type="button">Add effect</button>
+          <label>Remove <select id="fx-remove"></select></label>
+          <button id="fx-remove-btn" type="button">Remove effect</button>
+          <button id="ent-kill" type="button">Kill</button>
+        </div>
+        <div class="row">
+          <label>Pin path <input id="pin-path" value="fields.hp" /></label>
+          <button id="pin-btn" type="button">Pin</button>
+          <button id="unpin-btn" type="button">Unpin</button>
+          <button id="stats-btn" type="button">Stats</button>
+        </div>
+        <pre id="stats-view" class="muted">stats: (none)</pre>
+
         <h2>Chat</h2>
+        <div class="row">
+          <label>Input <input id="chat-text" placeholder="/roll 2d6+3 or a line of speech" style="min-width:22rem" /></label>
+          <button id="chat-btn" type="button">Send</button>
+        </div>
         <div class="row">
           <label>Speaker <select id="say-speaker"></select></label>
           <label>Say <input id="say-text" /></label>
@@ -345,7 +377,7 @@
         const wrap = $("log");
         const table = document.createElement("table");
         const head = document.createElement("tr");
-        for (const label of ["seq", "source", "actor", "command", "caused_by", ""]) {
+        for (const label of ["seq", "source", "actor", "command", "roll", "caused_by", ""]) {
           const th = document.createElement("th");
           th.textContent = label;
           head.appendChild(th);
@@ -354,7 +386,11 @@
         for (const event of events) {
           const tr = document.createElement("tr");
           const actor = event.actor.kind === "player" ? "player:" + event.actor.playerId : event.actor.kind === "ai" ? "ai:" + event.actor.agent : "engine";
-          const cells = [String(event.seq), event.source, actor, event.command.type, event.causedBy === undefined ? "" : String(event.causedBy)];
+          const flag = event.source === "ai" && event.authority === "override" ? " [AI override]" : "";
+          const skipped = event.command && event.command.payload && event.command.payload.skipped
+            ? event.command.payload.skipped.map((item) => item.note).join("; ")
+            : "";
+          const cells = [String(event.seq), event.source + flag, actor, event.command.type + (skipped ? " ! " + skipped : ""), rollText(event), event.causedBy === undefined ? "" : String(event.causedBy)];
           for (const text of cells) {
             const td = document.createElement("td");
             td.textContent = text;
@@ -380,6 +416,34 @@
         renderLog();
       }
 
+      function rollText(event) {
+        const dice = event.dice;
+        if (!dice || !dice.length) return "";
+        return dice.map((roll) => {
+          const mods = (roll.modifiers || []).map((mod) => (mod.value >= 0 ? "+" : "") + mod.value + " " + (mod.source || mod.slug)).join(" ");
+          const dc = roll.dc !== undefined ? " vs DC " + roll.dc + (roll.degree ? " " + roll.degree : "") : "";
+          return (roll.label ? roll.label + " " : "") + roll.formula + " [" + (roll.faces || []).join(",") + "] " + mods + " = " + roll.total + dc;
+        }).join(" | ");
+      }
+
+      function fillEffects(entity) {
+        const select = $("fx-remove");
+        const current = select.value;
+        select.replaceChildren();
+        const none = document.createElement("option");
+        none.value = "";
+        none.textContent = "(none)";
+        select.appendChild(none);
+        const effects = (entity && entity.fields && entity.fields.effects) || [];
+        for (const effect of effects) {
+          const opt = document.createElement("option");
+          opt.value = effect.id;
+          opt.textContent = effect.slug + (effect.value !== undefined ? " " + effect.value : "") + " " + effect.id;
+          select.appendChild(opt);
+        }
+        if ([...select.options].some((opt) => opt.value === current)) select.value = current;
+      }
+
       function selectEntity(id) {
         selectedEntity = id;
         const entity = state && state.entities[id];
@@ -389,6 +453,7 @@
         $("note-gm").value = entity.notes.gm || "";
         $("note-persona").value = entity.persona || "";
         $("ent-pins").textContent = "Pins: " + ((entity.pins && entity.pins.length) ? entity.pins.join(", ") : "(none)");
+        fillEffects(entity);
         renderEntities();
       }
 
@@ -600,6 +665,64 @@
       })));
       $("narrate-btn").addEventListener("click", guard(() => send({ kind: "narrate", text: $("narrate-text").value })));
       $("undo-btn").addEventListener("click", guard(() => send({ kind: "undo" })));
+      $("chat-btn").addEventListener("click", guard(async () => {
+        const text = $("chat-text").value;
+        if (!text.trim()) throw new Error("type something");
+        if (text.trim().startsWith("/")) {
+          if (!campaignId) throw new Error("open a campaign first");
+          const body = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/slash", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text, playerId: playerId() }),
+          });
+          if (body.resync) await reload();
+          else {
+            state = body.state;
+            ingest(body.events || []);
+            render();
+            if (selectedEntity) selectEntity(selectedEntity);
+          }
+          setStatus((body.warnings || []).join("; ") || ("ok slash"));
+          return;
+        }
+        await send({ kind: "say", speaker: $("say-speaker").value || "gm", text });
+      }));
+      $("fx-add").addEventListener("click", guard(async () => {
+        const slug = $("fx-slug").value;
+        const raw = $("fx-value").value;
+        const effect = { slug };
+        if (raw !== "") effect.value = Number(raw);
+        await send({ kind: "addEffect", target: selectedEnt(), effect });
+        selectEntity(selectedEnt());
+      }));
+      $("fx-remove-btn").addEventListener("click", guard(async () => {
+        const effectId = $("fx-remove").value;
+        if (!effectId) throw new Error("pick an effect");
+        await send({ kind: "removeEffect", target: selectedEnt(), effectId });
+        selectEntity(selectedEnt());
+      }));
+      $("ent-kill").addEventListener("click", guard(async () => {
+        await send({ kind: "killEntity", id: selectedEnt() });
+        selectEntity(selectedEnt());
+      }));
+      $("pin-btn").addEventListener("click", guard(async () => {
+        await send({ kind: "pin", id: selectedEnt(), path: $("pin-path").value.trim() });
+        selectEntity(selectedEnt());
+      }));
+      $("unpin-btn").addEventListener("click", guard(async () => {
+        await send({ kind: "unpin", id: selectedEnt(), path: $("pin-path").value.trim() });
+        selectEntity(selectedEnt());
+      }));
+      $("stats-btn").addEventListener("click", guard(async () => {
+        const id = selectedEnt();
+        const body = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/effective/" + encodeURIComponent(id));
+        const lines = Object.entries(body.stats || {}).map(([stat, info]) => {
+          const why = (info.applied || []).map((mod) => (mod.value >= 0 ? "+" : "") + mod.value + " " + mod.from).join(", ");
+          const ignored = (info.ignored || []).map((mod) => mod.from + " stacking").join(", ");
+          return stat + " " + info.value + " (base " + info.base + ")" + (why ? " " + why : "") + (ignored ? " ignored: " + ignored : "");
+        });
+        $("stats-view").textContent = lines.join("\n") || "no stats";
+      }));
 
       refreshList().catch((err) => setStatus(err.message, true));
     </script>

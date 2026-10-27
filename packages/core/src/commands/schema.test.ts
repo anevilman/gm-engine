@@ -55,7 +55,13 @@ describe("command schemas", () => {
     expect(parseCommand({ kind: "say", speaker: "gm", text: "" }).ok).toBe(false);
     expect(parseCommand({ kind: "createMap", name: "Town" }).ok).toBe(false);
     expect(parseCommand({ kind: "rewind", toSeq: -1 }).ok).toBe(false);
-    expect(parseCommand({ kind: "roll", formula: "1d20" }).ok).toBe(false);
+    expect(parseCommand({ kind: "roll", formula: "1d20" }).ok).toBe(true);
+    expect(parseCommand({ kind: "roll", formula: "2d6+3" }).ok).toBe(true);
+    expect(parseCommand({ kind: "roll", formula: "nope" }).ok).toBe(false);
+    expect(parseCommand({ kind: "rollCheck", entity: "ent_a", stat: "perception", dc: 15 }).ok).toBe(true);
+    expect(parseCommand({ kind: "addEffect", target: "ent_a", effect: { slug: "frightened", value: 2 } }).ok).toBe(true);
+    expect(parseCommand({ kind: "removeEffect", target: "ent_a", effectId: "eff_1" }).ok).toBe(true);
+    expect(parseCommand({ kind: "roll", formula: "101d6" }).ok).toBe(false);
     expect(parseCommand({ kind: "setField", id: "ent_a", path: "hp", value: 1, extra: true }).ok).toBe(false);
     const missingValue = parseCommand({ kind: "editMap", mapId: "m", patch: [{ op: "set", path: ["name"] }] });
     expect(missingValue.ok).toBe(false);
@@ -111,7 +117,7 @@ describe("command schemas", () => {
 
   test("exports JSON Schema for each command", () => {
     const schemas = commandJsonSchemas();
-    for (const name of ["say", "createMap", "spawnEntity", "setField", "override", "rewind", "undo"]) {
+    for (const name of ["say", "createMap", "spawnEntity", "setField", "override", "rewind", "undo", "roll", "rollCheck", "addEffect", "removeEffect"]) {
       const schema = schemas[name] as { type?: string } | undefined;
       expect(schema?.type === "object" || schema !== undefined).toBe(true);
     }
@@ -119,7 +125,7 @@ describe("command schemas", () => {
     expect(say.properties?.kind?.const).toBe("say");
   });
 
-  test("template spawn parses but execute leaves it for M3", () => {
+  test("template spawn parses but execute leaves it for M4", () => {
     const envelope: CommandEnvelope = {
       cmdId: "tpl",
       source: "player",
@@ -134,7 +140,7 @@ describe("command schemas", () => {
     const result = execute(initialWorldState("camp", "Test"), envelope);
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.detail).toContain("M3");
+      expect(result.detail).toContain("M4");
     }
   });
 });

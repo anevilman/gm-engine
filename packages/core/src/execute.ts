@@ -1,22 +1,41 @@
 import { canonicalJson, normalizeState } from "./canonical.ts";
 import { parseEnvelope } from "./commands/schemas.ts";
-import { hardInvariants, nextSoftFix } from "./invariants.ts";
-import { perceiversFor, resolveMapId, validateLocation } from "./location.ts";
-import { policy } from "./policy.ts";
-import { applyPatches, recordDelete, recordSet } from "./patch.ts";
+import { DraftWriter, type EventDraft } from "./draft.ts";
+import { hardInvariants } from "./invariants.ts";
+import { hasEffect, isCreature, perceiversFor, resolveMapId, validateLocation } from "./location.ts";
+import { applyPatches, recordSet } from "./patch.ts";
+import { isPlayerOnly, isSenselessOverride, policy } from "./policy.ts";
+import { degreeOf } from "./rules/check.ts";
+import { instantiateCondition, isConditionSlug } from "./rules/conditions.ts";
+import {
+  afterDamage,
+  afterDyingChanged,
+  removeFromInitiative,
+  type ConsequenceSink,
+} from "./rules/consequences.ts";
+import { applyDamage as writeDamage, type DamageOpts } from "./rules/damage.ts";
+import { parseFormula, rollTerms } from "./rules/dice.ts";
+import { effective } from "./rules/effective.ts";
+import { int } from "./rules/rng.ts";
 import { emptyNotes, isCreatureKind, materializeFreeform, validateEntity, validateMapNode } from "./state.ts";
 import {
   WORLD_MAP_ID,
   type Actor,
+  type AddEffectSpec,
   type Authority,
   type Command,
   type CommandEnvelope,
   type CommandResult,
+  type CreatureEntity,
+  type EffectInstance,
   type Entity,
   type GameEvent,
-  type Patch,
+  type Modifier,
   type RejectReason,
+  type RollRecord,
+  type Selector,
   type Source,
+  type Visibility,
   type WorldState,
   cmdId,
   mapId,
@@ -25,14 +44,6 @@ import {
 const BLOCKED_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 const STAT_NOTE = /\d+\s*(hp|ac|dc)\b/gi;
 const EDITABLE_MAP_KEYS = new Set(["name", "kind", "grid", "notes"]);
-
-interface Plan {
-  patches: Patch[];
-  inversePatches: Patch[];
-  warnings: string[];
-  perceiverMapIds: string[];
-  actorEntityId?: string;
-}
 
 function reject(reason: RejectReason, detail: string): CommandResult {
   return { ok: false, reason, detail };
@@ -69,45 +80,66 @@ function unique(ids: readonly (string | null | undefined)[]): string[] {
   return out;
 }
 
-class Planner {
-  patches: Patch[] = [];
-  inversePatches: Patch[] = [];
-  warnings: string[] = [];
+class Session implements ConsequenceSink {
   working: WorldState;
+  drafts: EventDraft[] = [];
+  warnings: string[] = [];
+  private consequenceN = 0;
 
-  constructor(state: WorldState) {
+  constructor(
+    readonly cmdId: string,
+    state: WorldState,
+    readonly asOverride: boolean,
+  ) {
     this.working = state;
   }
 
-  set(path: (string | number)[], value: unknown): void {
-    const recorded = recordSet(this.working, path, value);
-    this.patches.push(recorded.patch);
-    this.inversePatches.push(recorded.inverse);
-    this.working = applyPatches(this.working, [recorded.patch]);
+  begin(): DraftWriter {
+    return new DraftWriter(this.working, this.asOverride);
   }
 
-  del(path: (string | number)[]): boolean {
-    const recorded = recordDelete(this.working, path);
-    if (!recorded) {
-      return false;
-    }
-    this.patches.push(recorded.patch);
-    this.inversePatches.push(recorded.inverse);
-    this.working = applyPatches(this.working, [recorded.patch]);
-    return true;
+  nextConsequenceId(): string {
+    this.consequenceN += 1;
+    return `${this.cmdId}:c${this.consequenceN}`;
   }
 
-  finish(perceiverMapIds: readonly (string | null | undefined)[], actorEntityId?: string): Plan {
-    const plan: Plan = {
-      patches: this.patches,
-      inversePatches: this.inversePatches,
-      warnings: this.warnings,
-      perceiverMapIds: unique(perceiverMapIds),
+  commit(
+    writer: DraftWriter,
+    meta: {
+      type: string;
+      payload: unknown;
+      eventCmdId: string;
+      perceiverMapIds: string[];
+      actorEntityId?: string;
+      source?: Source;
+      actor?: Actor;
+      authority?: Authority;
+      causedBy?: number;
+    },
+  ): void {
+    this.working = writer.working;
+    this.warnings.push(...writer.warnings);
+    const snap = writer.snapshot();
+    const draft: EventDraft = {
+      type: meta.type,
+      payload: meta.payload,
+      patches: snap.patches,
+      inversePatches: snap.inversePatches,
+      source: meta.source ?? "engine",
+      actor: meta.actor ?? { kind: "engine" },
+      authority: meta.authority ?? "engine",
+      dice: snap.dice,
+      skipped: snap.skipped,
+      perceiverMapIds: unique(meta.perceiverMapIds),
+      eventCmdId: meta.eventCmdId,
     };
-    if (actorEntityId !== undefined) {
-      plan.actorEntityId = actorEntityId;
+    if (meta.actorEntityId !== undefined) {
+      draft.actorEntityId = meta.actorEntityId;
     }
-    return plan;
+    if (meta.causedBy !== undefined) {
+      draft.causedBy = meta.causedBy;
+    }
+    this.drafts.push(draft);
   }
 }
 
@@ -126,9 +158,44 @@ function controllerFor(actor: Actor): Entity["controller"] {
   return { kind: "gm" };
 }
 
-function planCommand(state: WorldState, command: Command, env: CommandEnvelope): Plan | CommandResult {
-  const planner = new Planner(state);
+function creatureOf(state: WorldState, id: string): CreatureEntity | undefined {
+  const entity = state.entities[id];
+  if (!entity || !isCreature(entity)) {
+    return undefined;
+  }
+  return entity;
+}
 
+function selectorForStat(stat: string): Selector {
+  if (stat === "ac" || stat === "perception" || stat === "fortitude" || stat === "reflex" || stat === "will" || stat === "speed") {
+    return stat;
+  }
+  if (stat.startsWith("skill:")) {
+    return stat as Selector;
+  }
+  if (stat.startsWith("attack:")) {
+    return "attack-roll";
+  }
+  if (stat.startsWith("dc:")) {
+    return selectorForStat(stat.slice(3));
+  }
+  return "all-checks";
+}
+
+function isTemplateSpec(effect: AddEffectSpec): effect is { templateId: string; value?: number } {
+  return "templateId" in effect && !("slug" in effect);
+}
+
+function isShorthand(effect: AddEffectSpec): effect is { slug: string; value?: number } {
+  return "slug" in effect && !("hooks" in effect) && !("kind" in effect) && !("duration" in effect);
+}
+
+function planCommand(
+  writer: DraftWriter,
+  state: WorldState,
+  command: Command,
+  env: CommandEnvelope,
+): CommandResult | { perceiverMapIds: string[]; actorEntityId?: string; type: string; payload: unknown } {
   switch (command.kind) {
     case "say": {
       if (command.speaker !== "gm" && !state.entities[command.speaker]) {
@@ -136,10 +203,71 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
       }
       const map = command.speaker === "gm" ? WORLD_MAP_ID : resolveMapId(state, command.speaker) ?? WORLD_MAP_ID;
       const actor = command.speaker === "gm" ? undefined : command.speaker;
-      return planner.finish([map], actor);
+      return { perceiverMapIds: unique([map]), actorEntityId: actor, type: "say", payload: command };
     }
     case "narrate":
-      return planner.finish([WORLD_MAP_ID]);
+      return { perceiverMapIds: [WORLD_MAP_ID], type: "narrate", payload: command };
+    case "roll": {
+      const parsed = parseFormula(command.formula);
+      if (!parsed.ok) {
+        return reject("schema", parsed.detail);
+      }
+      const rolled = rollTerms(writer.working.rng, parsed, command.label !== undefined ? { label: command.label } : {});
+      if (parsed.terms.some((term) => term.kind === "dice")) {
+        writer.set(["rng"], rolled.rng);
+      }
+      writer.setDice([rolled.record]);
+      return {
+        perceiverMapIds: [WORLD_MAP_ID],
+        type: "roll",
+        payload: { kind: "rolled", roll: rolled.record },
+      };
+    }
+    case "rollCheck": {
+      const entity = creatureOf(state, command.entity);
+      if (!state.entities[command.entity]) {
+        return reject("unknownRef", `unknown entity ${command.entity}`);
+      }
+      if (!entity) {
+        return reject("invariant", `entity ${command.entity} has no stats`);
+      }
+      const eff = effective(state, command.entity, command.stat);
+      const step = int(writer.working.rng, 20);
+      writer.set(["rng"], step.rng);
+      const face = step.value;
+      const total = face + eff.value;
+      const selector = selectorForStat(command.stat);
+      const modifiers: Modifier[] = [
+        { slug: "base", type: "untyped", selector, value: eff.base, source: "base" },
+        ...eff.applied.map((mod) => ({
+          slug: mod.slug,
+          type: mod.type,
+          selector,
+          value: mod.value,
+          source: mod.from,
+        })),
+      ];
+      const record: RollRecord = {
+        formula: `1d20+${eff.value}`,
+        faces: [face],
+        modifiers,
+        total,
+      };
+      if (command.label !== undefined) {
+        record.label = command.label;
+      }
+      if (command.dc !== undefined) {
+        record.dc = command.dc;
+        record.degree = degreeOf(total, command.dc, face);
+      }
+      writer.setDice([record]);
+      return {
+        perceiverMapIds: [resolveMapId(state, command.entity) ?? WORLD_MAP_ID],
+        actorEntityId: command.entity,
+        type: "rollCheck",
+        payload: { kind: "checkRolled", by: command.entity, stat: command.stat, roll: record },
+      };
+    }
     case "createMap": {
       if (!state.maps[command.parentId]) {
         return reject("unknownRef", `unknown parent map ${command.parentId}`);
@@ -160,8 +288,8 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
       if (!checked.ok) {
         return reject("schema", checked.detail);
       }
-      planner.set(["maps", id], checked.map);
-      return planner.finish([command.parentId]);
+      writer.set(["maps", id], checked.map);
+      return { perceiverMapIds: unique([command.parentId]), type: "createMap", payload: command };
     }
     case "editMap": {
       const map = state.maps[command.mapId];
@@ -178,20 +306,20 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
         }
         const full = ["maps", command.mapId, ...patch.path];
         if (patch.op === "delete") {
-          planner.del(full);
+          writer.del(full);
         } else {
-          planner.set(full, patch.value);
+          writer.set(full, patch.value);
         }
       }
-      const updated = planner.working.maps[command.mapId];
+      const updated = writer.working.maps[command.mapId];
       const checked = validateMapNode(updated);
       if (!checked.ok) {
         return reject("schema", checked.detail);
       }
       if (canonicalJson(checked.map) !== canonicalJson(updated)) {
-        planner.set(["maps", command.mapId], checked.map);
+        writer.set(["maps", command.mapId], checked.map);
       }
-      return planner.finish([command.mapId]);
+      return { perceiverMapIds: [command.mapId], type: "editMap", payload: command };
     }
     case "moveMap": {
       if (command.mapId === WORLD_MAP_ID) {
@@ -207,12 +335,12 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
       if (command.newParent === command.mapId || isDescendant(state, command.mapId, command.newParent)) {
         return reject("mapCycle", `moving ${command.mapId} under ${command.newParent} would cycle`);
       }
-      planner.set(["maps", command.mapId, "parentId"], command.newParent);
-      return planner.finish([command.mapId, command.newParent]);
+      writer.set(["maps", command.mapId, "parentId"], command.newParent);
+      return { perceiverMapIds: [command.mapId, command.newParent], type: "moveMap", payload: command };
     }
     case "spawnEntity": {
       if (!("freeform" in command.from)) {
-        return reject("invariant", "template spawn is milestone M3");
+        return reject("invariant", "template spawn is milestone M4");
       }
       const id = `ent_${env.cmdId}`;
       if (state.entities[id]) {
@@ -232,9 +360,9 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
       if (!built.ok) {
         return reject("schema", built.detail);
       }
-      planner.set(["entities", id], built.entity);
-      const map = resolveMapId(planner.working, id);
-      return planner.finish([map], id);
+      writer.set(["entities", id], built.entity);
+      const map = resolveMapId(writer.working, id);
+      return { perceiverMapIds: unique([map]), actorEntityId: id, type: "spawnEntity", payload: command };
     }
     case "removeEntity": {
       const entity = state.entities[command.id];
@@ -247,8 +375,8 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
         }
       }
       const map = resolveMapId(state, command.id);
-      planner.del(["entities", command.id]);
-      return planner.finish([map]);
+      writer.del(["entities", command.id]);
+      return { perceiverMapIds: unique([map]), type: "removeEntity", payload: command };
     }
     case "moveEntity": {
       const entity = state.entities[command.id];
@@ -260,12 +388,17 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
         return reject(where.reason, where.detail);
       }
       const origin = resolveMapId(state, command.id);
-      planner.set(["entities", command.id, "location"], command.to);
-      if (planner.working.entities[command.id] && wouldCycle(planner.working, command.id)) {
+      writer.set(["entities", command.id, "location"], command.to);
+      if (writer.working.entities[command.id] && wouldCycle(writer.working, command.id)) {
         return reject("invariant", `moving ${command.id} would create a carry cycle`);
       }
-      const dest = resolveMapId(planner.working, command.id);
-      return planner.finish([origin, dest], command.id);
+      const dest = resolveMapId(writer.working, command.id);
+      return {
+        perceiverMapIds: unique([origin, dest]),
+        actorEntityId: command.id,
+        type: "moveEntity",
+        payload: command,
+      };
     }
     case "editNotes": {
       const entity = state.entities[command.id];
@@ -277,15 +410,20 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
         if (!entity || !isCreatureKind(entity.kind)) {
           return reject("invariant", "persona notes belong on a pc, npc, or creature");
         }
-        planner.set(["entities", command.id, "persona"], command.text);
+        writer.set(["entities", command.id, "persona"], command.text);
       } else if (entity) {
-        planner.set(["entities", command.id, "notes", command.which], command.text);
+        writer.set(["entities", command.id, "notes", command.which], command.text);
       } else {
-        planner.set(["maps", command.id, "notes", command.which], command.text);
+        writer.set(["maps", command.id, "notes", command.which], command.text);
       }
-      planner.warnings.push(...notesLint(command.text));
-      const mapId = entity ? resolveMapId(planner.working, command.id) : command.id;
-      return planner.finish([mapId], entity ? command.id : undefined);
+      writer.warnings.push(...notesLint(command.text));
+      const mapIdFor = entity ? resolveMapId(writer.working, command.id) : command.id;
+      return {
+        perceiverMapIds: unique([mapIdFor]),
+        actorEntityId: entity ? command.id : undefined,
+        type: "editNotes",
+        payload: command,
+      };
     }
     case "setField": {
       const entity = state.entities[command.id];
@@ -296,29 +434,75 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
       if (!parts) {
         return reject("schema", `invalid field path ${command.path}`);
       }
-      planner.set(["entities", command.id, ...parts], command.value);
-      const updated = planner.working.entities[command.id];
+      writer.set(["entities", command.id, ...parts], command.value);
+      const updated = writer.working.entities[command.id];
       const checked = validateEntity(updated);
       if (!checked.ok) {
         return reject("schema", checked.detail);
       }
-      return planner.finish([resolveMapId(planner.working, command.id)], command.id);
+      return {
+        perceiverMapIds: unique([resolveMapId(writer.working, command.id)]),
+        actorEntityId: command.id,
+        type: "setField",
+        payload: command,
+      };
     }
     case "killEntity": {
-      const entity = state.entities[command.id];
-      if (!entity) {
+      const entity = creatureOf(state, command.id);
+      if (!state.entities[command.id]) {
         return reject("unknownRef", `unknown entity ${command.id}`);
       }
-      if (entity.kind === "item" || entity.kind === "feature") {
-        return reject("invariant", `cannot kill ${entity.kind} ${command.id}`);
+      if (!entity) {
+        return reject("invariant", `cannot kill ${state.entities[command.id]?.kind} ${command.id}`);
       }
-      if (!entity.fields.conditions.some((condition) => condition.slug === "dead")) {
-        planner.set(
-          ["entities", command.id, "fields", "conditions"],
-          [...entity.fields.conditions, { slug: "dead" }],
-        );
+      if (!hasEffect(entity, "dead")) {
+        const next: EffectInstance[] = [...entity.fields.effects, instantiateCondition(`eff_${env.cmdId}`, "dead")];
+        writer.engineSet(command.id, "fields.effects", next, "effects pinned, dead not added");
       }
-      return planner.finish([resolveMapId(planner.working, command.id)], command.id);
+      return {
+        perceiverMapIds: unique([resolveMapId(writer.working, command.id)]),
+        actorEntityId: command.id,
+        type: "killEntity",
+        payload: command,
+      };
+    }
+    case "addEffect": {
+      const planned = planAddEffect(writer, state, command.target, command.effect, env.cmdId);
+      if ("ok" in planned) {
+        return planned;
+      }
+      return {
+        perceiverMapIds: unique([resolveMapId(writer.working, command.target)]),
+        actorEntityId: command.target,
+        type: planned.type,
+        payload: planned.payload,
+      };
+    }
+    case "removeEffect": {
+      const entity = creatureOf(state, command.target);
+      if (!state.entities[command.target]) {
+        return reject("unknownRef", `unknown entity ${command.target}`);
+      }
+      if (!entity) {
+        return reject("invariant", `entity ${command.target} cannot have effects`);
+      }
+      const found = entity.fields.effects.find((effect) => effect.id === command.effectId);
+      if (!found) {
+        return reject("unknownRef", `unknown effect ${command.effectId}`);
+      }
+      const next = entity.fields.effects.filter((effect) => effect.id !== command.effectId);
+      writer.engineSet(
+        command.target,
+        "fields.effects",
+        next,
+        `effects pinned, ${found.slug} not removed`,
+      );
+      return {
+        perceiverMapIds: unique([resolveMapId(writer.working, command.target)]),
+        actorEntityId: command.target,
+        type: "removeEffect",
+        payload: { kind: "effectRemoved", target: command.target, effectId: command.effectId, reason: "command" },
+      };
     }
     case "pin":
     case "unpin": {
@@ -336,9 +520,14 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
             : [...entity.pins, command.path]
           : entity.pins.filter((pin) => pin !== command.path);
       if (next.join("\0") !== entity.pins.join("\0")) {
-        planner.set(["entities", command.id, "pins"], next);
+        writer.set(["entities", command.id, "pins"], next);
       }
-      return planner.finish([resolveMapId(state, command.id)], command.id);
+      return {
+        perceiverMapIds: unique([resolveMapId(state, command.id)]),
+        actorEntityId: command.id,
+        type: command.kind,
+        payload: { kind: "pinChanged", id: command.id, path: command.path, pinned: command.kind === "pin" },
+      };
     }
     case "override":
     case "undo":
@@ -347,6 +536,56 @@ function planCommand(state: WorldState, command: Command, env: CommandEnvelope):
     default:
       return reject("schema", "unsupported command");
   }
+}
+
+function planAddEffect(
+  writer: DraftWriter,
+  state: WorldState,
+  target: string,
+  spec: AddEffectSpec,
+  cmdIdValue: string,
+): CommandResult | { type: string; payload: unknown } {
+  const entity = creatureOf(state, target);
+  if (!state.entities[target]) {
+    return reject("unknownRef", `unknown entity ${target}`);
+  }
+  if (!entity) {
+    return reject("invariant", `entity ${target} cannot have effects`);
+  }
+  if (isTemplateSpec(spec)) {
+    return reject("invariant", "template effects arrive in M4");
+  }
+  let incoming: EffectInstance;
+  if (isShorthand(spec)) {
+    if (!isConditionSlug(spec.slug)) {
+      return reject("schema", `unknown condition ${spec.slug}`);
+    }
+    incoming = instantiateCondition(`eff_${cmdIdValue}`, spec.slug, spec.value);
+  } else {
+    incoming = { ...(spec as Omit<EffectInstance, "id">), id: `eff_${cmdIdValue}` };
+  }
+  const valuedCondition = incoming.kind === "condition" && isConditionSlug(incoming.slug) && incoming.value !== undefined;
+  if (valuedCondition) {
+    const existing = entity.fields.effects.find((effect) => effect.slug === incoming.slug);
+    if (existing) {
+      const from = existing.value ?? 0;
+      const to = Math.max(from, incoming.value ?? 0);
+      if (to !== from) {
+        const next = entity.fields.effects.map((effect) => (effect.id === existing.id ? { ...effect, value: to } : effect));
+        writer.engineSet(target, "fields.effects", next, `effects pinned, ${incoming.slug} not changed`);
+      }
+      return {
+        type: "effectChanged",
+        payload: { kind: "effectChanged", target, effectId: existing.id, from, to },
+      };
+    }
+  }
+  const next = [...entity.fields.effects, incoming];
+  writer.engineSet(target, "fields.effects", next, `effects pinned, ${incoming.slug} not added`);
+  return {
+    type: "addEffect",
+    payload: { kind: "effectAdded", target, effect: incoming },
+  };
 }
 
 function wouldCycle(state: WorldState, startId: string): boolean {
@@ -388,23 +627,50 @@ function pinPathFor(command: Command): string | null {
   if (command.kind === "editNotes") {
     return command.which === "persona" ? "persona" : `notes.${command.which}`;
   }
+  if (command.kind === "moveEntity") {
+    return "location";
+  }
+  if (command.kind === "addEffect" || command.kind === "removeEffect" || command.kind === "killEntity") {
+    return "fields.effects";
+  }
   return null;
+}
+
+function pinTargetId(command: Command): string | undefined {
+  if ("id" in command && typeof command.id === "string") {
+    return command.id;
+  }
+  if ("target" in command && typeof command.target === "string") {
+    return command.target;
+  }
+  return undefined;
+}
+
+function withSkipped(payload: unknown, skipped: EventDraft["skipped"]): unknown {
+  if (skipped.length === 0) {
+    return payload;
+  }
+  if (payload !== null && typeof payload === "object" && !Array.isArray(payload)) {
+    return { ...payload, skipped };
+  }
+  return { value: payload, skipped };
 }
 
 function makeEvent(args: {
   seq: number;
   campaignId: string;
-  env: CommandEnvelope;
+  visibility: Visibility;
   source: Source;
   actor: Actor;
   authority: Authority;
   type: string;
   payload: unknown;
-  patches: Patch[];
-  inversePatches: Patch[];
+  patches: EventDraft["patches"];
+  inversePatches: EventDraft["inversePatches"];
   causedBy?: number;
   perceivers: GameEvent["perceivers"];
   eventCmdId: string;
+  dice: EventDraft["dice"];
 }): GameEvent {
   const event: GameEvent = {
     seq: args.seq,
@@ -417,11 +683,11 @@ function makeEvent(args: {
       cmdId: cmdId(args.eventCmdId),
       type: args.type,
       payload: args.payload,
-      visibility: args.env.visibility,
+      visibility: args.visibility,
     },
     patches: args.patches,
     inversePatches: args.inversePatches,
-    dice: null,
+    dice: args.dice,
     perceivers: args.perceivers,
   };
   if (args.causedBy !== undefined) {
@@ -430,71 +696,42 @@ function makeEvent(args: {
   return event;
 }
 
-function finalize(
-  state: WorldState,
-  env: CommandEnvelope,
-  plan: Plan,
-  authority: Authority,
-  commandType: string,
-  commandPayload: unknown,
-): CommandResult {
-  let seq = state.version + 1;
-  let cursor = normalizeState({ ...applyPatches(state, plan.patches), version: seq });
-  const hard = hardInvariants(cursor);
-  if (!hard.ok) {
-    return hard;
-  }
-  const gmOnly = env.visibility === "gm";
+function finalize(state: WorldState, session: Session, visibility: Visibility): CommandResult {
+  let seq = state.version;
+  let cursor = state;
   const events: GameEvent[] = [];
-  const primary = makeEvent({
-    seq,
-    campaignId: state.campaignId,
-    env,
-    source: env.source,
-    actor: env.actor,
-    authority,
-    type: commandType,
-    payload: commandPayload,
-    patches: plan.patches,
-    inversePatches: plan.inversePatches,
-    perceivers: perceiversFor(cursor, plan.perceiverMapIds, plan.actorEntityId, gmOnly),
-    eventCmdId: env.cmdId,
-  });
-  events.push(primary);
-
-  for (let guard = 0; guard < 8; guard += 1) {
-    const fix = nextSoftFix(cursor);
-    if (!fix) {
-      break;
-    }
+  let rootSeq: number | undefined;
+  const gmOnly = visibility === "gm";
+  for (const draft of session.drafts) {
     seq += 1;
-    cursor = normalizeState({ ...applyPatches(cursor, fix.patches), version: seq });
-    const again = hardInvariants(cursor);
-    if (!again.ok) {
-      return again;
+    cursor = normalizeState({ ...applyPatches(cursor, draft.patches), version: seq });
+    const hard = hardInvariants(cursor);
+    if (!hard.ok) {
+      return hard;
     }
-    const derived = makeEvent({
+    const causedBy = draft.causedBy ?? (rootSeq !== undefined && draft !== session.drafts[0] ? rootSeq : undefined);
+    const event = makeEvent({
       seq,
       campaignId: state.campaignId,
-      env,
-      source: "engine",
-      actor: { kind: "engine" },
-      authority: "engine",
-      type: fix.type,
-      payload: fix.payload,
-      patches: fix.patches,
-      inversePatches: fix.inversePatches,
-      causedBy: primary.seq,
-      perceivers: perceiversFor(cursor, plan.perceiverMapIds, plan.actorEntityId, gmOnly),
-      eventCmdId: `${env.cmdId}:d${guard + 1}`,
+      visibility,
+      source: draft.source,
+      actor: draft.actor,
+      authority: draft.authority,
+      type: draft.type,
+      payload: withSkipped(draft.payload, draft.skipped),
+      patches: draft.patches,
+      inversePatches: draft.inversePatches,
+      causedBy,
+      perceivers: perceiversFor(cursor, draft.perceiverMapIds, draft.actorEntityId, gmOnly),
+      eventCmdId: draft.eventCmdId,
+      dice: draft.dice,
     });
-    events.push(derived);
+    if (rootSeq === undefined) {
+      rootSeq = seq;
+    }
+    events.push(event);
   }
-
-  if (nextSoftFix(cursor)) {
-    return reject("invariant", "invariant fixes did not stabilize");
-  }
-  return { ok: true, events, state: cursor, warnings: plan.warnings };
+  return { ok: true, events, state: cursor, warnings: session.warnings };
 }
 
 function fromPolicy(decision: ReturnType<typeof policy>): CommandResult | null {
@@ -516,9 +753,73 @@ function fromPolicy(decision: ReturnType<typeof policy>): CommandResult | null {
   return reject(reason, detail);
 }
 
+function fireActionConsequences(session: Session, command: Command): void {
+  if (command.kind === "killEntity") {
+    // Only leave initiative if the kill actually landed (a pinned `fields.effects` skips it).
+    const killed = creatureOf(session.working, command.id);
+    if (killed && hasEffect(killed, "dead")) {
+      removeFromInitiative(session, command.id);
+    }
+    return;
+  }
+  if (command.kind === "addEffect") {
+    const entity = creatureOf(session.working, command.target);
+    if (!entity) {
+      return;
+    }
+    const addedSlug = "slug" in command.effect ? command.effect.slug : undefined;
+    if (addedSlug === "dead" && hasEffect(entity, "dead")) {
+      removeFromInitiative(session, command.target);
+    }
+    afterDyingChanged(session, command.target);
+  }
+}
+
+function commitPrimary(
+  session: Session,
+  writer: DraftWriter,
+  env: CommandEnvelope,
+  planned: { perceiverMapIds: string[]; actorEntityId?: string; type: string; payload: unknown },
+  authority: Authority,
+): void {
+  const override = env.command.kind === "override";
+  session.commit(writer, {
+    type: override ? "override" : planned.type,
+    payload: override ? env.command : planned.payload,
+    eventCmdId: env.cmdId,
+    perceiverMapIds: planned.perceiverMapIds,
+    actorEntityId: planned.actorEntityId,
+    source: env.source,
+    actor: env.actor,
+    authority,
+  });
+}
+
+function runPlanned(
+  state: WorldState,
+  env: CommandEnvelope,
+  command: Command,
+  asOverride: boolean,
+  authority: Authority,
+  visibility: Visibility,
+): CommandResult {
+  const session = new Session(env.cmdId, state, asOverride);
+  const writer = session.begin();
+  const planned = planCommand(writer, state, command, env);
+  if ("ok" in planned) {
+    return planned;
+  }
+  commitPrimary(session, writer, env, planned, authority);
+  if (!asOverride) {
+    fireActionConsequences(session, command);
+  }
+  return finalize(state, session, visibility);
+}
+
 /**
- * Policy, then the handler, then invariants.
+ * Policy, then the handler, then hard invariants.
  * `undo` / `rewind` return a directive; they do not append events.
+ * Override applies inner patches and fires no consequences.
  */
 export function execute(state: WorldState, input: CommandEnvelope | unknown): CommandResult {
   const parsed = parseEnvelope(input);
@@ -552,40 +853,91 @@ export function execute(state: WorldState, input: CommandEnvelope | unknown): Co
   if (env.command.kind === "override") {
     const inner = env.command.inner;
     if (inner.kind === "override" || inner.kind === "undo" || inner.kind === "rewind") {
-      return reject("invariant", `cannot override ${inner.kind}`);
+      return reject("schema", `cannot override ${inner.kind}`);
     }
-    const innerDecision = policy(state, env.source, env.actor, inner);
-    if (typeof innerDecision === "object" && "deny" in innerDecision) {
-      return fromPolicy(innerDecision) ?? reject(innerDecision.deny, innerDecision.deny);
+    if (isSenselessOverride(inner.kind)) {
+      return reject("schema", `overriding ${inner.kind} makes no sense`);
     }
-    const planned = planCommand(state, inner, env);
-    if ("ok" in planned) {
+    if (env.source === "ai" && isPlayerOnly(inner.kind)) {
+      return reject("requiresOverride", "only a player can do that");
+    }
+    const planned = runPlanned(state, env, inner, true, "override", env.visibility);
+    if (!planned.ok) {
       return planned;
     }
-    if (env.command.pin) {
-      const path = pinPathFor(inner);
-      const id = "id" in inner ? inner.id : undefined;
-      if (!path || id === undefined) {
-        return reject("invariant", "pin on override requires a field path");
-      }
-      const after = applyPatches(state, planned.patches);
-      const entity = after.entities[id];
-      if (!entity) {
-        return reject("invariant", "pin target is not an entity");
-      }
-      if (!entity.pins.includes(path)) {
-        const recorded = recordSet(after, ["entities", id, "pins"], [...entity.pins, path]);
-        planned.patches.push(recorded.patch);
-        planned.inversePatches.push(recorded.inverse);
-      }
+    if (!env.command.pin) {
+      return planned;
     }
-    return finalize(state, env, planned, "override", "override", env.command);
+    const path = pinPathFor(inner);
+    const id = pinTargetId(inner);
+    if (!path || id === undefined) {
+      return reject("invariant", "pin on override requires a field path");
+    }
+    const after = planned.state;
+    const entity = after.entities[id];
+    if (!entity) {
+      return reject("invariant", "pin target is not an entity");
+    }
+    if (entity.pins.includes(path)) {
+      return planned;
+    }
+    const recorded = recordSet(after, ["entities", id, "pins"], [...entity.pins, path]);
+    const primary = planned.events[0];
+    if (!primary) {
+      return planned;
+    }
+    primary.patches = [...primary.patches, recorded.patch];
+    primary.inversePatches = [...primary.inversePatches, recorded.inverse];
+    const next = normalizeState({ ...applyPatches(after, [recorded.patch]), version: after.version });
+    const hard = hardInvariants(next);
+    if (!hard.ok) {
+      return hard;
+    }
+    return { ...planned, events: [primary, ...planned.events.slice(1)], state: next };
   }
 
-  const planned = planCommand(state, env.command, env);
-  if ("ok" in planned) {
-    return planned;
+  let visibility = env.visibility;
+  if (env.command.kind === "roll") {
+    visibility = env.command.visibility ?? (env.source === "ai" ? "gm" : env.visibility);
   }
-  return finalize(state, env, planned, authorityFor(env.source, false), env.command.kind, env.command);
+  return runPlanned(state, env, env.command, false, authorityFor(env.source, false), visibility);
 }
 
+/**
+ * Apply damage as an engine event (no command). Used by tests in M2; M3/M5 reuse
+ * the writer-level helper in `rules/damage.ts`.
+ */
+export function applyDamage(state: WorldState, target: string, opts: DamageOpts): CommandResult {
+  const cmdIdValue = `dmg${state.version + 1}`;
+  const session = new Session(cmdIdValue, state, false);
+  const writer = session.begin();
+  const applied = writeDamage(writer, target, opts);
+  if ("ok" in applied) {
+    return reject("unknownRef", applied.detail);
+  }
+  const payload: Record<string, unknown> = {
+    kind: "damageDealt",
+    target,
+    raw: opts.amount,
+    afterIwr: opts.amount,
+    crit: opts.crit === true,
+  };
+  if (opts.type !== undefined) {
+    payload["type"] = opts.type;
+  }
+  if (opts.nonlethal !== undefined) {
+    payload["nonlethal"] = opts.nonlethal;
+  }
+  session.commit(writer, {
+    type: "damageDealt",
+    payload,
+    eventCmdId: cmdIdValue,
+    perceiverMapIds: [resolveMapId(writer.working, target) ?? WORLD_MAP_ID],
+    actorEntityId: target,
+    source: "engine",
+    actor: { kind: "engine" },
+    authority: "engine",
+  });
+  afterDamage(session, applied);
+  return finalize(state, session, "all");
+}

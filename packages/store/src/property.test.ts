@@ -34,8 +34,9 @@ function hasCycle(state: WorldState): boolean {
 function step(state: WorldState, roll: number, n: number): unknown {
   const maps = Object.values(state.maps);
   const entities = Object.values(state.entities);
+  const creatures = entities.filter((entity) => entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature");
   const map = maps[roll % maps.length];
-  const kind = roll % 8;
+  const kind = roll % 16;
   if (!map) {
     return { kind: "say", speaker: "gm", text: `n${n}` };
   }
@@ -85,15 +86,71 @@ function step(state: WorldState, roll: number, n: number): unknown {
     }
     return { kind: "moveMap", mapId: child.id, newParent: parent.id };
   }
-  if (kind === 6 && entities.length > 0) {
-    const entity = entities[roll % entities.length];
-    if (!entity || (entity.kind !== "pc" && entity.kind !== "creature" && entity.kind !== "npc")) {
+  if (kind === 6 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
       return { kind: "say", speaker: "gm", text: `note ${n}` };
     }
     const hp = roll % 11 === 0 ? -1 : roll % 5;
     return {
       kind: "override",
       inner: { kind: "setField", id: entity.id, path: "fields.hp.current", value: hp },
+    };
+  }
+  if (kind === 7) {
+    return { kind: "roll", formula: roll % 2 === 0 ? "2d6+3" : "1d20" };
+  }
+  if (kind === 8 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "roll", formula: "1d4" };
+    }
+    return { kind: "rollCheck", entity: entity.id, stat: "perception", dc: 15 };
+  }
+  if (kind === 9 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "fx" };
+    }
+    const slugs = ["frightened", "prone", "off-guard", "dying"] as const;
+    const slug = slugs[roll % slugs.length] ?? "prone";
+    return { kind: "addEffect", target: entity.id, effect: { slug, value: 1 + (roll % 3) } };
+  }
+  if (kind === 10 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    const effect =
+      entity && (entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature")
+        ? entity.fields.effects[roll % Math.max(entity.fields.effects.length, 1)]
+        : undefined;
+    if (!entity || !effect) {
+      return { kind: "say", speaker: "gm", text: "no-fx" };
+    }
+    return { kind: "removeEffect", target: entity.id, effectId: effect.id };
+  }
+  if (kind === 11 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "k" };
+    }
+    return { kind: "killEntity", id: entity.id };
+  }
+  if (kind === 12 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "pin" };
+    }
+    const paths = ["fields.hp", "fields.effects", "location", "notes.public"] as const;
+    const path = paths[roll % paths.length] ?? "fields.hp";
+    return { kind: roll % 2 === 0 ? "pin" : "unpin", id: entity.id, path };
+  }
+  if (kind === 13 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "ov" };
+    }
+    return {
+      kind: "override",
+      inner: { kind: "addEffect", target: entity.id, effect: { slug: "unconscious" } },
     };
   }
   return { kind: "say", speaker: "gm", text: roll % 4 === 0 ? `marked 12 hp at ${n}` : `line ${n}` };

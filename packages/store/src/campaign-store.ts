@@ -9,10 +9,12 @@ import {
   fold,
   initialWorldState,
   normalizeState,
+  seedRng,
   type CommandResult,
   type Entity,
   type GameEvent,
   type MapNode,
+  type RollRecord,
   type WorldState,
 } from "@gm-engine/core";
 import { SNAPSHOT_EVERY, configureDatabase, vacuumInto } from "./schema.ts";
@@ -69,7 +71,9 @@ export class CampaignStore {
     configureDatabase(db);
     const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
     const state = initialWorldState(id, name);
+    state.rng = seedRng(randomSeedString());
     store.writeProjection(state);
+    store.db.run("INSERT OR REPLACE INTO snapshots (seq, state) VALUES (0, ?)", [canonicalJson(state)]);
     store.state = state;
     return store;
   }
@@ -320,7 +324,7 @@ export class CampaignStore {
         JSON.stringify(event.patches),
         JSON.stringify(event.inversePatches),
         event.causedBy ?? null,
-        event.dice,
+        event.dice === null ? null : JSON.stringify(event.dice),
       );
       for (const perceiver of event.perceivers) {
         insertPerceiver.run(event.seq, perceiver);
@@ -356,17 +360,20 @@ export class CampaignStore {
       insertMap.run(map.id, map.parentId, map.name, map.kind, map.grid ? JSON.stringify(map.grid) : null, JSON.stringify(map.notes));
     }
     const insertEntity = this.db.query(
-      `INSERT INTO entities (id, kind, template_id, template_version, map_id, x, y, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO entities (id, kind, template_id, template_version, map_id, x, y, carried_by, state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const entity of Object.values(state.entities)) {
       let mapId: string | null = null;
       let x: number | null = null;
       let y: number | null = null;
+      let carriedBy: string | null = null;
       if (entity.location.kind === "map") {
         mapId = entity.location.mapId;
         x = entity.location.at?.x ?? null;
         y = entity.location.at?.y ?? null;
+      } else {
+        carriedBy = entity.location.by;
       }
       insertEntity.run(
         entity.id,
@@ -376,6 +383,7 @@ export class CampaignStore {
         mapId,
         x,
         y,
+        carriedBy,
         JSON.stringify(entity),
       );
     }
@@ -427,7 +435,7 @@ export class CampaignStore {
         command: JSON.parse(row.command) as GameEvent["command"],
         patches: JSON.parse(row.patches) as GameEvent["patches"],
         inversePatches: JSON.parse(row.inverse_patches) as GameEvent["inversePatches"],
-        dice: null,
+        dice: parseDice(row.dice),
         perceivers: bySeq.get(row.seq) ?? [],
       };
       if (row.caused_by !== null) {
@@ -475,6 +483,24 @@ function assertId(id: string): void {
   if (!CAMPAIGN_ID.test(id)) {
     throw new Error(`invalid campaign id ${id}`);
   }
+}
+
+function parseDice(raw: string | null): RollRecord[] | null {
+  if (raw === null || raw === "") {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as RollRecord[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function randomSeedString(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function createCampaignFile(

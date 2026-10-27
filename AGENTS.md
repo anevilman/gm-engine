@@ -11,7 +11,7 @@ This is an AI game master in the spirit of Friends & Fables (fables.gg), using P
   - A premium director runs a tool loop over the command schemas.
   - Cheap/local NPC voices each get only their own persona, memories and perceived events.
 
-Read `PLAN.md` (v5) before starting; §7 is the rules engine design. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
+Read `PLAN.md` (v5.1) before starting; §7 is the rules engine design. **Status:** M0, M1 and M2 (Rules core I) are done; M3 (Rules core II: step queue, hooks, decision pauses) is next. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
 
 ## Hard rules
 1. **Everything is a command.** Every state change is a `Command` with a Zod schema in `packages/core/src/commands/`.
@@ -31,11 +31,11 @@ Read `PLAN.md` (v5) before starting; §7 is the rules engine design. Older `PLAN
    - No reverse/inverse events are ever appended.
 4. **Players have final authority** (PLAN §5.3, §7.2).
    - Any field can be pinned by a player at any time. `pin`, `unpin`, `killEntity`, `undo`, `rewind`, `cancelAction` and `upgradeTemplate` are player-only.
-   - `override` can come from a player or the AI (Bradley, 2026-10-27). AI overrides are logged with `source: ai`, flagged in chat, and undoable by players.
+   - `override` can come from a player or the AI, in or out of an encounter (Bradley, 2026-10-27). AI overrides are logged with `source: ai`, flagged in chat, and undoable by players. An AI `override` with `pin: true`, or whose inner command is player-only, is denied.
    - **An override applies its patches and fires nothing**: no steps, no hooks, no consequences. Override HP 0 = HP 0, nobody dies.
    - **Only an override (player or AI) writes a pinned path. The rules engine never does.** Direct writes to a pinned path are rejected (`pinnedByPlayer`). An engine step or hook skips that one write, adds a note to its event ("hp pinned, 8 damage not applied"), and the rest of the action resolves.
-   - After every command (override included), hard invariants run. They only reject (schema, refs, map/carry cycles, `hp.current < 0`); they never write.
-   - **Consequences are event-driven.** They fire on the step that caused the change (damage to 0 HP → die/knockOut/startDying), never on "state looks like X". Don't add state-scanning fix-ups. (M1's `nextSoftFix` loop does exactly that and is replaced in M2.)
+   - After every command (override included), hard invariants run. They only reject (schema, refs, map/carry cycles, `hp.current < 0`, `hp.temp < 0`, encounter `turn.actionsLeft` outside 0..3); they never write.
+   - **Consequences are event-driven.** They fire on the step that caused the change (damage to 0 HP → die/knockOut/startDying), never on "state looks like X". Don't add state-scanning fix-ups. Engine writes to a pinned path use the planner's `engineSet` helper: skip that write, note it on the event, continue.
 5. **Rules engine shape** (PLAN §7).
    - A game action expands into a queue of steps. Each step: before-hooks → resolve (seeded RNG) → one event `caused_by` the action's root → outcome follow-ups + consequences → after-hooks.
    - The pending queue is state (`WorldState.pending`). Undo removes the whole action, half-finished included. While an action is paused, other engine actions are rejected with `actionPending`.
@@ -84,11 +84,11 @@ If a feature needs more than an existing command plus a minimal view, stop and a
 
 ## Layout
 ```
-packages/core      pure: state, commands, policy, handlers, invariants, fold, inverse patches, rules/ (rng, dice, effective, steps, effects/hooks, decisions)
+packages/core      pure: state, commands, policy, handlers, invariants, fold, inverse patches, rules/ (rng, dice, check, conditions, effective, damage, consequences; steps/hooks/decisions arrive in M3)
 packages/content   Foundry importer (ORC gate, lore strip, denylist) + generated data
 packages/store     one SQLite file per campaign: templates, events, perceivers, projections, snapshots; rewind/undo, pre-rewind backups, branch-by-copy
 packages/server    Bun.serve + ws (CommandEnvelope in, events out, resync by seq); src/main.ts is the exe entry
-packages/web       M1 debug page: plain HTML + vanilla JS, imported as text and embedded in the exe. React UI is M6.
+packages/web       M2 debug page: plain HTML + vanilla JS, imported as text and embedded in the exe. React UI is M6.
 packages/cli       terminal harness, same commands (REPL still a placeholder; use the debug page)
 packages/ai        Phase 2 only: jev/, director/, voice/, memory/, fakes/ (depends on core; never the reverse)
 evals/             Phase 2: intent, gate, director, memory cases
@@ -131,7 +131,7 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - `bun:sqlite` includes FTS5 (M0 smoke test). No extra compile flag.
 - The Windows CI job also runs the FTS5 test natively, so FTS5 is confirmed on both Linux and Windows Bun.
 - `build:win` cross-compiles from Linux (`--sourcemap` also writes a `.map` next to the exe). Windows exe icon/metadata still need the native `windows-latest` CI job.
-- `packages/web/index.html` is the M1 debug page (Bradley), served at `/` and `/debug`. It only posts `CommandEnvelope`s; it does not fold state. `{{NOTICE}}` is still injected at serve time. M6 replaces this with the React UI (Bun HTML-bundle import).
+- `packages/web/index.html` is the M2 debug page (Bradley), served at `/` and `/debug`. It only posts `CommandEnvelope`s (or slash text to `/slash`); it does not fold state. `{{NOTICE}}` is still injected at serve time. M6 replaces this with the React UI (Bun HTML-bundle import).
 - Undo and rewind delete event rows. They are not appended. The HTTP result sets `resync: true`, and the WebSocket sends `{type:"resync"}` so clients reload. Other commands push `{type:"events", events}`. A client can also send `{type:"sync", after:seq}`.
 - Snapshots are written every 200 events inside the command transaction (`snapshotEvery` is configurable in tests). `CampaignStore.rebuild()` folds from the latest snapshot at or before the target seq.
 - Each campaign is `<data-dir>/campaigns/<id>/campaign.sqlite` (WAL, `foreign_keys=ON`). Pre-rewind and pre-undo backups are `<data-dir>/campaigns/<id>/backups/<ts>-pre-rewind-<seq>.sqlite` via `VACUUM INTO`. A failed backup aborts and leaves the log untouched.
@@ -144,8 +144,13 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - `grok` (Grok Build CLI) headless: `grok --always-approve --cwd <repo> --prompt-file <file>`; plain output only shows final text, so check `git status` for progress.
 - Pushing `.github/workflows/*` from the box needs the `workflow` OAuth scope on the gh token (`gh auth refresh -h github.com -s workflow`, browser/device flow by Bradley). Without it GitHub rejects the push.
 - **Milestones were resequenced in PLAN v5:** M2 Rules core I, M3 Rules core II, M4 ORC content import, M5 One combat, M6 Server + F&F UI, M7 Jev, M8 director, M9 NPC voices + memory, M10 optional vectors. Older notes, prompts and commit messages use v4 numbers (v4 M3 content = v5 M4, v4 M4 combat = v5 M5, v4 M5 UI = v5 M6).
-- **M1 authority gaps (fixed in M2):** pins are only checked in `policy` against AI sources, and `finalize()` in `execute.ts` runs `nextSoftFix` after every command, override included. That is why removing `dead` from a 0-HP creature re-kills it and why there's no nonlethal. Don't build on that loop; M2 replaces it with event-driven consequences.
-- Pin paths use prefix matching (`pathsConflict` in `policy.ts`): pinning `fields.hp` also covers `fields.hp.current`.
+- There is no post-command soft-fix loop. Removing `dead` from a 0-HP creature (override or `removeEffect`) sticks. Consequences live in `rules/consequences.ts` and fire on the event that caused them (`source: "engine"`, `causedBy` the root, `eventCmdId` `${cmdId}:c<n>`).
+- Engine writes go through `DraftWriter.engineSet(entityId, relPath, value, note)`. A pinned path is skipped and recorded on the event as `skipped: [{ path, reason: "pinned", note }]`; the rest of the action still resolves. Direct (non-override) writes to a pinned path are rejected `pinnedByPlayer` for every source.
+- `entities.carried_by` is a projection of `location.by` (schema_version 2). Opening an M1 file `ALTER`s the column in, backfills from the `state` JSON, and creates `entities_carried_by`. Never drop rows. Location remains the source of truth; do not add a carrying list.
+- Rolls consume `WorldState.rng` (PCG32). Every event that rolls patches `["rng"]` to the new state so fold never re-rolls. The store seeds new campaigns; tests call `seedRng`.
+- `POST /api/campaigns/:id/slash {text, playerId}` parses with `parseSlash` in core and executes as a player command. `GET /api/campaigns/:id/effective/:entityId` returns `effective()` breakdowns; server/web only call core.
+- To add a built-in condition, add a data entry to `packages/core/src/rules/conditions.ts` (`slug`, `valued`, `hooks`). Hooks are copied onto the instance. Don't put functions in the catalog. Clumsy/enfeebled wait for M4.
+- Pin paths use prefix matching (`pathsConflict` in `policy.ts`): pinning `fields.hp` also covers `fields.hp.current`. `pathsConflict` strips a leading `fields.`.
 - Effective stats are not stored anywhere. If a test needs AC, call `effective()`; don't read a cached field.
 - Do not put "Pathfinder" in package names or in `packages/web` / `packages/server` UI strings. Attribution belongs in NOTICE / LICENSE*.
 

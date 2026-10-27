@@ -1,4 +1,5 @@
 export {
+  AddEffectCommandSchema,
   CommandEnvelopeSchema,
   CommandSchema,
   CreateMapCommandSchema,
@@ -9,8 +10,11 @@ export {
   MoveMapCommandSchema,
   NarrateCommandSchema,
   PinCommandSchema,
+  RemoveEffectCommandSchema,
   RemoveEntityCommandSchema,
   RewindCommandSchema,
+  RollCheckCommandSchema,
+  RollCommandSchema,
   SayCommandSchema,
   SetFieldCommandSchema,
   SpawnEntityCommandSchema,
@@ -20,3 +24,5 @@ export {
   parseCommand,
   parseEnvelope,
 } from "./schemas.ts";
+export { parseSlash } from "./slash.ts";
+export type { SlashResult } from "./slash.ts";

@@ -30,9 +30,10 @@ Read `PLAN.md` (v5) before starting; §7 is the rules engine design. Older `PLAN
    - Branching a campaign = copying its SQLite file.
    - No reverse/inverse events are ever appended.
 4. **Players have final authority** (PLAN §5.3, §7.2).
-   - `override`, `pin`, `unpin`, `killEntity`, `undo`, `rewind`, `cancelAction` and `upgradeTemplate` are player-only.
+   - Any field can be pinned by a player at any time. `pin`, `unpin`, `killEntity`, `undo`, `rewind`, `cancelAction` and `upgradeTemplate` are player-only.
+   - `override` can come from a player or the AI (Bradley, 2026-10-27). AI overrides are logged with `source: ai`, flagged in chat, and undoable by players.
    - **An override applies its patches and fires nothing**: no steps, no hooks, no consequences. Override HP 0 = HP 0, nobody dies.
-   - **Only an override writes a pinned path.** Direct writes to a pinned path are rejected (`pinnedByPlayer`). An engine step or hook skips that one write, adds a note to its event ("hp pinned, 8 damage not applied"), and the rest of the action resolves.
+   - **Only an override (player or AI) writes a pinned path. The rules engine never does.** Direct writes to a pinned path are rejected (`pinnedByPlayer`). An engine step or hook skips that one write, adds a note to its event ("hp pinned, 8 damage not applied"), and the rest of the action resolves.
    - After every command (override included), hard invariants run. They only reject (schema, refs, map/carry cycles, `hp.current < 0`); they never write.
    - **Consequences are event-driven.** They fire on the step that caused the change (damage to 0 HP → die/knockOut/startDying), never on "state looks like X". Don't add state-scanning fix-ups. (M1's `nextSoftFix` loop does exactly that and is replaced in M2.)
 5. **Rules engine shape** (PLAN §7).
@@ -48,7 +49,7 @@ Read `PLAN.md` (v5) before starting; §7 is the rules engine design. Older `PLAN
 6. **Policy, not trust.** `policy(state, source, actor, cmd)` is the single gate.
    - AI narrative writes are allowed.
    - During an encounter, AI mechanical writes are denied with `useEngineAction`.
-   - AI direct writes to player-pinned paths are denied (engine steps skip-and-note instead; see rule 4).
+   - AI direct (non-override) writes to player-pinned paths are denied; an AI `override` writes them (engine steps skip-and-note instead; see rule 4).
    - Write the AI rows and their tests even in Phase 1.
 7. **Fields vs notes.**
    - The engine reads only structured `fields`. Notes (`public`, `gm`, `persona`) are text for humans and AI, and the engine never reads them.

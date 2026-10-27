@@ -8,10 +8,13 @@ Date: 2026-10-26. Earlier versions (`PLAN.v1.md` to `PLAN.v4.md`) are kept in `/
 
 Working codename: **`gm-engine`**. The repo/package names must not contain "Pathfinder"/"PF2e" once public; the product name is an open question (§14).
 
+## What changed in v5.1 (2026-10-27)
+Override is no longer player-only. **Any field can be pinned by a player at any time; a pinned field cannot be modified by the rules engine (steps, hooks, consequences); only an override-level command can modify it, whether a player or the AI sends it** (Bradley, 2026-10-27). `pin`/`unpin` stay player-only. AI overrides are logged with `source: ai`, flagged in the chat timeline, and players can undo them like anything else.
+
 ## What changed from v4
 M0 and M1 are done. v5 adds the rules engine design (§7), decided with Bradley on 2026-10-26, and resequences the remaining milestones around it.
 
-1. **Authority is fixed** (§5.3, §7.2). A player override applies its patches and fires no rules, hooks or consequences. Pins block every writer except an override: direct writes are rejected, and an engine step or hook that would write a pinned field skips that one write and notes it in the event, while the rest of the action resolves.
+1. **Authority is fixed** (§5.3, §7.2). An override (player or AI) applies its patches and fires no rules, hooks or consequences. Pins block every writer except an override (player or AI): direct writes are rejected, and an engine step or hook that would write a pinned field skips that one write and notes it in the event, while the rest of the action resolves.
 2. **Consequences are event-driven** (§7.2). Rules fire on the step that caused a change (damage dropping HP to 0), not on "state currently looks like X". The M1 `nextSoftFix` state-scanning loop goes away in M2. Hard invariants stay reject-only.
 3. **Actions are step queues** (§7.3, §7.4). An action expands into small steps that branch on outcomes. The pending queue is persisted state; undo removes a whole action, even a half-finished one.
 4. **Effects carry hooks** (§7.5–§7.7). Conditions, spell effects, feats, stances and runes are effect instances on entities. Hooks are data of five fixed kinds, never code. Effective stats are computed with PF2e stacking and a "why" breakdown.
@@ -204,7 +207,7 @@ Changed in v5; the full rules are in §7.2.
 - **Authority order:** `ai < engine < player < override`.
   - A normal player action, such as declaring a Strike, has `authority: player`. The resulting rolls and damage are `source: engine` with `caused_by` pointing at the player's event.
   - `override` is only available to players. **An override applies its patches directly and fires no rules, hooks or consequences.**
-- **Pins.** A player can pin any field path (an `override` with `pin: true`, or `pin`). Nothing except a player override writes a pinned path:
+- **Pins.** A player can pin any field path (an `override` with `pin: true`, or `pin`). Nothing except an override (from a player or the AI) writes a pinned path:
   - direct writes (narrative commands, AI `setField`) to a pinned path are rejected with `pinnedByPlayer`;
   - an engine step or hook skips that one write, notes it in the event ("hp pinned, 8 damage not applied"), and the rest of the action resolves.
   - Unpinning is a player command. (M1 only enforces pins against AI writes, in `policy`; M2 adds the engine side.)
@@ -252,7 +255,8 @@ Every command has a Zod schema, a JSON-schema export (the future AI tool definit
 | Decisions | `resolveDecision {rootSeq, decisionId, answer}`, `cancelAction {rootSeq}` | engine | ✓ (decider; cancel is player-only) | ✓ `resolveDecision` for decisions it owns (Phase 2) | ✓ |
 | Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✓ | ✓ |
 | Actions | `strike`, `stride`, `step`, `stand`, `dropProne`, `endTurn` (+ stretch `raiseShield`, `demoralize`, `trip`) | engine | ✓ for own PC / any as override | ✓ for creatures it controls | n/a |
-| Authority | `override {inner: Command}`, `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` | override | ✓ | ✗ | ✗ |
+| Override | `override {inner: Command}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✓ (logged `source: ai`, flagged in chat, player-undoable) | ✗ |
+| Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` | override | ✓ | ✗ | ✗ |
 
 Policy is a pure function `policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride`. It also rejects engine actions with `actionPending` while another action is paused (§7.3). In Phase 1 every source is a player, but the AI rows are written and tested now. A player calling `setField` gets a confirm-and-override prompt in the UI, which is the "you're changing the rules" moment.
 
@@ -275,9 +279,9 @@ The fix is the authority rules in §7.2 plus event-driven consequences: a rule f
 
 ### 7.2 Authority (Bradley's decisions)
 
-- **An override bypasses all rules.** A player `override` applies its patches directly. It fires no steps, no hooks and no consequences. Only policy (player-only) and the hard invariants apply. Override HP to 0 and the HP is 0; nobody dies. A player who wants the consequences uses an action instead (`killEntity`, or damage through an action).
+- **An override bypasses all rules.** An `override` (player or AI) applies its patches directly. It fires no steps, no hooks and no consequences. Only policy (players and AI may override; narrative-only sources may not) and the hard invariants apply. Override HP to 0 and the HP is 0; nobody dies. A player who wants the consequences uses an action instead (`killEntity`, or damage through an action).
 - **Pins block everything except an override.** Players can pin any field path. A pin covers the path and everything under it (`fields.hp` covers `fields.hp.current`), as `pathsConflict` already does.
-  - A player override writes pinned paths.
+  - An override writes pinned paths, whether a player or the AI sends it.
   - A direct-write command (narrative write, AI `setField`, a player's non-override `moveEntity`/`editNotes`) that touches a pinned path is rejected with `pinnedByPlayer`. A player can resend it as an override.
   - An engine step or hook that would write a pinned path still resolves (rolls, chat, its other writes), but that single write is skipped and the event records a note, e.g. `"hp pinned, 8 damage not applied"`. The action is not rejected.
 - **Consequences are event-driven.** Damage that leaves a creature at 0 HP pushes a `die` step (or `knockOut` if the damage was nonlethal, or `startDying` for a PC) as part of that damage step. An override that sets HP 0 is not a damage step, so nothing fires. A creature whose `dead` was removed by override stays alive at 0 HP until something damages it.
@@ -286,7 +290,7 @@ The fix is the authority rules in §7.2 plus event-driven consequences: a rule f
 
 | Writer | Steps, hooks, consequences | Pinned path |
 |---|---|---|
-| Player `override` | none | written |
+| `override` (player or AI) | none | written |
 | Action (player or AI): `strike`, `killEntity`, `addEffect`, … | yes | write skipped + note |
 | Direct write (narrative commands, AI `setField`) | none (validated only) | rejected `pinnedByPlayer` |
 | Engine step or hook | yes | write skipped + note |
@@ -565,7 +569,7 @@ interface EntityBase {
   notes: Notes;                           // engine never reads
   controller: { kind: "player"; playerId: PlayerId } | { kind: "gm" };   // gm = AI in Phase 2, any player in Phase 1
   templateRef?: { templateId: string; templateVersion: number; license: "ORC" };   // row in `templates`
-  pins: string[];                         // field paths pinned by player; only an override writes them (§7.2)
+  pins: string[];                         // field paths pinned by a player; only an override (player or AI) writes them (§7.2)
 }
 export type Entity =
   | (EntityBase & { kind: "pc" | "npc" | "creature"; fields: CreatureFields; persona?: string })
@@ -688,8 +692,8 @@ export interface Core {
 export interface ToolDef { name: Command["kind"]; description: string; inputSchema: object /* JSON Schema */; kind: "narrative" | "engine" | "mechanical" }
 export const directorTools: Command["kind"][] = [
   "narrate", "say", "roll", "rollCheck", "createMap", "editMap", "moveMap", "spawnEntity", "removeEntity",
-  "moveEntity", "editNotes", "setField", "addEffect", "removeEffect", "startEncounter", "endEncounter", "resolveDecision",
-];  // policy still applies per call; no override/pin/undo/rewind/kill
+  "moveEntity", "editNotes", "setField", "addEffect", "removeEffect", "startEncounter", "endEncounter", "resolveDecision", "override",
+];  // policy still applies per call; override is allowed (logged source ai); no pin/unpin/undo/rewind/kill
 export const npcVoiceTools: Command["kind"][] = ["say"];   // + Jev-gated "wantsToAct" → engine actions for its own entity
 export interface DecisionPort {   // Jev
   choose<T extends string>(q: { state: unknown; instructions: string; options: Record<T, string> }): Promise<{ choice: T; probabilities: Record<T, number>; confidence: number }>;
@@ -950,7 +954,7 @@ Phase 1 exit check: one player can explore three nested maps, start the fight, p
 | # | Milestone | Done when | Tests |
 |---|---|---|---|
 | M7 | **Jev:** player text → `legalCommands` choice; gate nouls; monster tactics; reaction prompts and other option-list decisions; thresholds, shuffle-recheck; fallback stub | Free-text "I hit the nearer goblin" works on PC turns; monsters act and react via Jev | Fake DecisionPort routing tests; `evals/intent.jsonl` ≥ 50 incl. adversarial ("I hit for 50"); latency recorded |
-| M8 | **Director toolset:** tool defs generated from command schemas; tool loop with `source: ai`; narrative writes free; `useEngineAction` during encounter; answers `needsDecision` pauses with step atoms within `bounds`; plot summary | Director builds a scene, introduces an NPC, starts the encounter, rules on a decision pause; rejected mechanical calls are visible in the log | "AI can't setField HP in encounter"; "AI can't write pinned path"; "AI decision answers go through hooks and pins"; recorded-fixture tests |
+| M8 | **Director toolset:** tool defs generated from command schemas; tool loop with `source: ai`; narrative writes free; `useEngineAction` during encounter; answers `needsDecision` pauses with step atoms within `bounds`; plot summary | Director builds a scene, introduces an NPC, starts the encounter, rules on a decision pause; rejected mechanical calls are visible in the log | "AI can't setField HP in encounter"; "AI direct write to pinned path rejected, AI override writes it"; "AI decision answers go through hooks and pins"; recorded-fixture tests |
 | M9 | **NPC voices + memory v1:** per-NPC episode memories from `event_perceivers`; latest-N + tags + FTS5; director plot; derived-memory deletion on rewind/undo; journal view; `editMemory`/`pinMemory` | Talk to an NPC, leave, come back two scenes later: it remembers only what it saw | Context-builder isolation test (NPC B's memory never in NPC A's prompt); rewind deletes derived memories test; `evals/memory` recall cases |
 | M10 (opt) | Vector retrieval / MemPalace trial behind `MemoryPort`, only if M9 evals show misses | Eval recall improves measurably | A/B on `evals/memory` |
 

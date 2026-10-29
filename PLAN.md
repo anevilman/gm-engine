@@ -1,4 +1,4 @@
-# AI GM for PF2e Remaster rules: Plan v5
+# AI GM for PF2e Remaster rules: Plan v5.2
 
 Date: 2026-10-26. Earlier versions (`PLAN.v1.md` to `PLAN.v4.md`) are kept in `/workspace/pf2e-gm/`, outside the repo. Research clones in `/workspace/pf2e-gm/research/` are read-only and not part of the product repo:
 
@@ -7,6 +7,9 @@ Date: 2026-10-26. Earlier versions (`PLAN.v1.md` to `PLAN.v4.md`) are kept in `/
 - `research/P2EVTT`: reference only. **Nothing is ported from it** (see §1.3).
 
 Working codename: **`gm-engine`**. The repo/package names must not contain "Pathfinder"/"PF2e" once public; the product name is an open question (§14).
+
+## What changed in v5.2 (2026-10-29)
+Design agreed with Bradley on 2026-10-29: **activities** (§7.13, milestone M3.2). A game action (Strike, Power Attack, Cast a Spell, a monster ability) becomes an activity template file `<kind>.activity.ts` whose `run()` is a deterministic generator that yields steps. Starting one (`/activity`) creates a short-lived `activity` entity that holds the activity's state and replaces `PendingAction`. Branching moves out of the runner into activity code (the `on` branch map goes away), reactions can trigger on any step and write to the activity entity, and Shield Block becomes an ordinary reaction. A paused activity resumes by replaying `run()` against the logged step results. §7.3/§7.4 describe the M3 model that M3.2 replaces; §14 gains questions 8–10. M3.2 is inserted before M4 (§13).
 
 ## What changed in v5.1 (2026-10-27)
 Override is no longer player-only. **Any field can be pinned by a player at any time; a pinned field cannot be modified by the rules engine (steps, hooks, consequences); only an override-level command can modify it, whether a player or the AI sends it** (Bradley, 2026-10-27). `pin`/`unpin` stay player-only. AI overrides are logged with `source: ai`, flagged in the chat timeline, and players can undo them like anything else.
@@ -297,6 +300,8 @@ The fix is the authority rules in §7.2 plus event-driven consequences: a rule f
 
 ### 7.3 Actions are step queues
 
+> **Superseded by §7.13 in M3.2.** This is the M3/M3.1 model as built. The step pipeline, one-event-per-step, whole-action undo, `actionPending` and loop limits carry over; `PendingAction` and the queue are replaced by the activity entity and a generator.
+
 A game action (Strike, Cast a Spell, Raise a Shield…) expands into a queue of small resolution steps, e.g. `spendActions(2)`, `check(attack)`, `rollDamage(2d6 poison)`, `applyDamage`, `check(fortitude save)`, `addEffect(nauseated)`.
 
 ```
@@ -346,6 +351,8 @@ Rules:
 - **Loop limit.** At most 200 steps per action and depth 16 (tunable constants). Exceeding either rejects the command, so nothing from it is written (`depthLimit`). This is a guard against hook bugs, not a game rule.
 
 ### 7.4 Steps branch on outcomes
+
+> **Superseded by §7.13 in M3.2.** Branching moves into activity code; the `on` map and its `hit`/`miss`/`always` aliases are removed (migration note in §7.13). Degree rules below are unchanged.
 
 A step's result selects its follow-ups, so the action is a small tree, not a fixed list: damage only on a hit, double damage on a crit, condition severity by save degree. Degrees come from the check rules: success at DC or above, crit success at DC+10, failure below DC, crit failure at DC−10 or lower; a natural 20 moves the degree one step up and a natural 1 one step down.
 
@@ -505,6 +512,7 @@ Implement only the kinds our ORC content actually uses.
 | hooks | modifier, before, after, timing, reaction; fortune/misfortune; fixed ordering | M3 | |
 | hook scope | effects on any entity or map; reach `self` / `carrier` / `map` / `aura`; scope walk (§7.12) | M3.1 | aura radius |
 | decisions | `needsDecision`, reaction prompts, `resolveDecision`, `cancelAction` | M3 | |
+| activities | `<kind>.activity.ts` templates, `/activity`, activity entity replaces `PendingAction`, generator runner with replay resume, reactions on any step, Shield Block as a reaction (§7.13) | M3.2 | Nested activities (§14 Q8) |
 | content | Goblin warrior, kobold warrior, skeleton guard (ORC Monster Core), conditions as effects with hooks, 1 hand-authored L1 fighter; rule-element mapping | M4 | PC builder, spells beyond test effects |
 | grid | 5-ft squares, alternating 5/10 diagonals, size span, reach, range increments (−2/increment, max 6) | M5 | Walls/LOS/cover, difficult terrain |
 | encounter | Participants, initiative (Perception; ties: verify Remaster wording), rounds, turn order, 3 actions + reaction, turn-start/end timing points, MAP (−5/−10, agile −4/−8) | M5 | Delay/Ready |
@@ -541,6 +549,93 @@ An entity that is carried off a map still resolves its map through the carrier c
 **`effective()`.** Modifier hooks use the same collection. Implied condition modifiers still come only from the creature's own conditions. An own effect is one whose bearer is that creature and whose reach is `self` (including absent). Its `from` string stays `effectLabel` (`frightened 2`) and the breakdown entry has no `source` key. Any other bearer uses `from` like `ring-ward (item Ring)`, `blessed (map Hall)`, or `courage (aura Bystander)`, and sets `source: { kind, id, name }` with kind `item`, `feature`, `creature`, `map`, or `aura`. Stacking is unchanged: the first equal value wins, and the creature's own effects are walked first. `effective()` on a non-creature is still zeros; the ring shows up on the wielder.
 
 **Timing.** `turnStart` and `turnEnd` step pushes stay on the actor's own effects. Duration expiry (`untilTurnStart`, `untilTurnEnd`, `rounds`) scans every entity and every map and still matches `duration.of`. A reaction hook on an item or a map does not spend a reaction. The M3 fixtures in `rules/test-content.ts` and the condition catalog in `rules/conditions.ts` stay in those files. They are closed catalogs and step builders, not one-kind registry entries.
+
+### 7.13 Activities (M3.2)
+
+Agreed with Bradley on 2026-10-29. This replaces the step-queue model of §7.3/§7.4 (`PendingAction`, the `on` branch map) and removes the Shield Block special cases. The step pipeline (one event per step, `causedBy` the root, pins skip-and-note, hooks via the §7.12 scope walk) is unchanged.
+
+**1. Templates.** An activity (Strike, Power Attack, Cast a Spell, Raise a Shield, a monster ability, …) is one file `<kind>.activity.ts`, discovered by `scripts/gen-registry.ts` like the other registries (§7.12): registration is by the exported `kind`, folders only group, a duplicate kind fails the build, and a new `ACTIVITY_KINDS` const array matches the union.
+
+```ts
+export default defineActivity({
+  kind: "strike",
+  cost: { actions: 1 },                     // or { reaction: true }, { actions: 2 }, free
+  traits: ["attack"],
+  requirements: (q) => q.wieldsWeapon(),     // read-only legality check, no side effects
+  *run(a) {
+    yield spendActions(a.actor, 1);
+    yield attackRoll(a.actor, a.target);     // writes a.check = { total, dc, degree }
+    if (a.cancelled) return;
+    if (a.check.degree === "success" || a.check.degree === "critSuccess") {
+      yield rollDamage(a.actor, a.weapon, { crit: a.check.degree === "critSuccess" });
+      yield applyDamage(a.target, a.damage);
+    }
+  },
+});
+```
+
+Step builders (`spendActions`, `attackRoll`, `rollDamage`, `applyDamage`, …) are typed helpers that return a step descriptor (`{kind, params}`); they do nothing until the runner executes the yielded descriptor.
+
+**2. Starting an activity.** One command, `startActivity`, slash form `/activity <kind> <actorEntityId> <targetEntityId...>`. It is also the tool the Phase 2 director and Jev call (M7/M8), so there is one entry point for players, CLI, UI and AI.
+- It checks legality: the kind exists, the actor can act, `cost` can be paid, `requirements` hold, targets resolve. A failure rejects the command and writes nothing.
+- It then creates a short-lived **`activity` entity** on the actor's resolved map. It is a real entity in state (projection, fold, snapshots, undo cover it):
+
+```ts
+interface ActivityFields {
+  kind: ActivityKind;
+  actor: EntityId;
+  targets: EntityId[];                       // a.target = targets[0]
+  status: "running" | "paused" | "done" | "cancelled";
+  cancelled: boolean;
+  stepIndex: number;                         // number of yielded steps already resolved
+  paused?: { stepIndex: number; decision: DecisionRequest };
+  // step outputs, written by step handlers and hooks:
+  check?: { total: number; dc: number; degree: Degree };
+  damage?: DamageInstance[];
+  [output: string]: unknown;                 // per-step-kind outputs, zod-validated
+}
+```
+
+- The `startActivity` command's event is the **root of the `causedBy` tree**. Every step event, hook event, decision answer and the entity's removal are `causedBy` it, so whole-action undo (§7.3) is unchanged.
+- The entity is **removed when `run()` returns or the activity is cancelled** (`cancelAction`, or `a.cancelled` set by a hook). The removal is an ordinary event; the history stays in the log.
+- It replaces and absorbs `PendingAction`: `campaign.pending` becomes a pointer to the in-flight activity entity (or null). **One activity in flight at a time**, as today: while one exists, other engine actions are rejected `actionPending` with the same allowed list (§7.3). Nested activities are an open question (§14 Q8).
+
+**3. Branching lives in activity code.** `run()` is a generator that yields steps. `if`/`else` on `a.check.degree` replaces the `on` map; the runner no longer knows outcomes. Sub-activities are plain generator helpers (`yield* basicSave(a, "fortitude", dc, table)`).
+
+*Migration note (M3 → M3.2):* `Step.on`, the `Outcome` type with its `hit`/`miss`/`always` alias table, and `PendingAction.queue` are removed. The M3 fixtures become activity files: the test spell (§7.4) → `test-venom-bolt.activity.ts`, Raise a Shield → `raise-a-shield.activity.ts`, `/cast` and `/raise` become aliases of `/activity`. `decision.options[].steps` and step atoms (§7.8) stay; an answer's steps are executed by the runner as if yielded at the paused point. A campaign file with a non-null legacy `pending` queue is migrated by cancelling it with a note (pre-release; no live campaigns depend on it). Schema bump in M3.2.
+
+**4. The runner** (`rules/runner.ts`) shrinks to a loop:
+
+```
+advance generator (feed it the previous step's result)
+ → take the yielded step; if a.cancelled: finish
+ → before-hooks (may alter params, cancel the activity, or pause for a decision)
+ → run the step handler (dice from the seeded RNG)
+ → write the step's outputs onto the activity entity (event-logged, pin-respecting
+   engineSet writes like any other) + built-in consequences
+ → after-hooks, including the new "after roll, before the activity continues" moment:
+   reactions here can change a.check.degree, retarget, set a.cancelled, change a.damage
+ → resume the generator
+until run() returns, the activity is cancelled, or a decision pauses it
+```
+
+Activity code **re-reads `a.*` after every `yield`**, never caching values across a yield, so a reaction's change (cancel, redirect target, downgrade a crit, reduce damage) is what the next line sees. The 200-step / depth-16 limits (§7.3) still apply per activity.
+
+**5. Hooks and reactions on any step kind.** `before`, `after` and `reaction` hooks may name any step kind (M3 reactions only fired on `applyDamage`) and may write fields of the in-flight activity entity through the same `engineSet` path, so writes are logged and pins hold. Collected hooks keep the §7.12 scope order, which is deterministic. **Collision rule:** if two reactions want to write the same activity field at the same moment, the engine pauses with the existing reaction-order decision (§7.7 rule 4, §7.8). **Shield Block becomes a reaction** (on the Raise a Shield effect) that, after damage is rolled and before HP changes, reduces `a.damage` / the pending `applyDamage` amount by the shield's hardness and applies the remainder to the shield. The hard-coded math in `resolveDecision` and the shield path special-case in `applyDamage.step.ts` are removed.
+
+**6. Determinism and resume.** Generators cannot be serialized. On a pause and after a restart, the engine **rebuilds the generator by re-running `run()` from the start**, feeding it the already-logged results of steps `0..stepIndex-1` (read from the activity entity and the step events) without re-executing them, until it reaches the paused step. So `run()` must be a deterministic function of the activity entity and the step results:
+- all dice and all state access go through yielded steps and the `a` object (the activity entity plus a read-only query view used by `requirements`);
+- no `Math.random`, `Date`, timers, I/O, module-level mutable state, or direct store/`WorldState` access in activity code;
+- enforced by an ESLint rule on `*.activity.ts` plus a test that replays every registered activity against recorded step results and checks it yields the same step sequence. A replay that yields a different step than the log is a `replayMismatch` error (the activity is cancelled with a note rather than guessing).
+
+**7. Scaling to thousands of activities.**
+- A **small, slowly growing set of step kinds** in code (estimate 50–100 at full coverage). §7.10 rule 2 still applies: a new step kind needs two real uses; a one-off is written in activity code from existing steps or becomes a decision pause.
+- **Shared helper sub-activities** (`basicAttack`, `basicSave`, `basicDamage`, `applyCondition`, …) so most activities are a few lines.
+- **Generated content:** the M4 ORC import generates activity files into `content/generated/` (marked generated, never hand-edited, AGENTS.md rule 9). A hand-written override with the same `kind` beside it wins over the generated one; this is the one allowed duplicate and the generator reports which file won.
+- Oddballs add a new step kind, which is then reusable by later content.
+- Hooks on effects stay **data** (§7.5). Activity templates are code modules compiled into the binary by the registry generator, not campaign data, so the "no code in content" rule still holds for anything stored in a campaign file.
+
+**8. Scope for M3.2.** Activity registry + `defineActivity`; `startActivity` / `/activity`; the activity entity replacing `PendingAction`; generator runner with replay-on-resume; hooks/reactions on any step kind writing activity fields; reaction-collision decision; Shield Block as a reaction; port the M3 fixtures (test spell, Raise a Shield) plus a hand-written Strike and Power Attack as the first real activities; the determinism lint and replay test. No new content beyond that (M4/M5).
 
 ## 8. Interfaces (draft)
 
@@ -976,6 +1071,7 @@ Resequenced in v5: the v4 "Rules core" (M2) is now two milestones (M2, M3) built
 | M2 ✓ | **Rules core I** (§7.2, §7.4–7.6): **authority fix**: override bypasses all rules; pins block engine and hooks with skip-and-note (direct writes rejected); the M1 state-scanning `nextSoftFix` loop is replaced by event-driven consequences (hard invariants stay reject-only). Seeded RNG + dice + inline roll events (fill the event's `dice` slot). Modifiers + `effective()` with stacking and the "why" breakdown. Checks and degrees of success (±10, nat 20/1 shift). `roll` and `rollCheck` commands. Effects as state: `fields.conditions` → `fields.effects`, `addEffect`/`removeEffect`, durations stored (not yet ticking). Shipped: override from player or AI, `engineSet` skip-and-note, `carried_by` v2, slash + effective endpoints; proficiency is a typed modifier; untyped bonuses stack (see `docs/rules-questions.md`). | `/roll 2d6+3` and `/check fighter perception dc 15` produce RollRecords with faces and a modifier breakdown; override HP 0 on a creature leaves it alive; removing `dead` from a 0-HP creature sticks; frightened 2 shows −2 on every check with the reason | Degree bands, nat 20/1, stacking properties (highest bonus / worst penalty per type), effect add→remove restores `effective()` exactly, RNG determinism, golden examples from Player Core; override fires no events beyond its own; pinned field: engine write skipped with a note, rest of the result written |
 | M3 ✓ | **Rules core II** (§7.3, §7.7–7.8): action step queue with persisted `pending` queue; steps branch on outcomes; before/after/timing hooks on effects (timing driven by a minimal turn-start/turn-end step that M5's encounter will call); fixed hook ordering, fortune/misfortune; reaction prompts and `needsDecision` pauses with `resolveDecision` and `cancelAction`; whole-action undo including half-finished; `actionPending` blocking; re-validation after an override during a pause; depth/step limit. Tested with hand-written freeform effects: the test spell in §7.4 (2 actions, attack roll, 2d6 poison, Fortitude save, nauseated by degree) and a Raise a Shield effect (+2 circumstance AC, Shield Block reaction prompt on `applyDamage`). **Shipped:** `campaign.pending` schema v3, interim `fields.actions`, `fields.spellcasting` / `fields.shield`, `/cast` `/raise` `/damage` `/turnstart` `/turnend` `/decide` `/accept` `/decline` `/answer` `/cancel`; override of queue actions is rejected (use setField/addEffect). **Deviations:** reaction prompts on `applyDamage` fire after IWR and before HP changes; `killEntity` stays on the M2 consequence path; fortune/misfortune apply to queue `check` steps, not the standalone `rollCheck` command; no `whisper` command yet. | The test spell resolves end to end from the debug page with one event per step, all `caused_by` the root; a Shield Block prompt pauses the action, survives a server restart, and resumes; undo during the pause removes the whole action | Scripted-dice scenario tests per branch (crit/hit/miss × save degrees); pinned HP during the spell: rolls happen, HP write skipped and noted; paused queue persists across reload and rebuild == live; undo of a half-finished action restores the pre-action projection; override during a pause then resume re-validates (and cancels when invalid); depth limit rejects and writes nothing; fortune + misfortune cancel |
 | M3.1 ✓ | **Registries and hook scope** (§7.12): one file per step, command, hook kind, before-op, and placeholder, discovered at build time into a committed `registry.generated.ts`. `buildRegistry` fails closed on a duplicate kind, a missing handler, or an unknown kind. Effects on items, features, and every map including World; schema v4 `maps.effects`. Optional hook `reach` (`self` by default, `carrier`, `map`, `aura`) collected by the scope walk (self, carried to depth 4, map-mates and what they carry, the map, then parents to World). `effective()` names the other bearer. **Shipped:** debug-page effect target lists entities and maps, accepts hook JSON, and has ring / blessed-ground / aura presets. **Deviations:** turn-start/turn-end pushes stay on the actor; aura has no radius; `conditions.ts` and `test-content.ts` stay unsplit; a reaction on a non-creature no-ops. | `bun test` covers registry freshness and hook-scope scenarios; a v3 file opens at v4 with every row kept; a carried item's `carrier` modifier shows on the wielder's `effective()` | Registry duplicate / missing / unknown / freshness; walk order, carrier, aura, map, World, sibling, dedupe, depth N vs N+1; add/remove on an item and a map (undo, fold, reopen); migration v3→v4; property sequences can add those effects |
+| M3.2 | **Activities** (§7.13): `defineActivity` + `<kind>.activity.ts` discovered by `gen:registry` (`ACTIVITY_KINDS`, duplicates fail); `startActivity` command / `/activity <kind> <actor> <targets...>` with legality and requirement checks; short-lived `activity` entity on the actor's map replaces `PendingAction` (`campaign.pending` points at it; one in flight; `actionPending` unchanged); `run()` generator yields steps and owns branching (`Step.on` and the hit/miss alias table removed); runner: before-hooks → handler → outputs onto the activity entity (engineSet, pins) → after-hooks incl. "after roll, before continue" reactions → resume; hooks/reactions on any step kind can write activity fields, same-field collisions pause for the reaction-order decision; Shield Block as a reaction (hard-coded math in `resolveDecision` and the `applyDamage` shield path removed); resume by replaying `run()` against logged step results; schema bump with legacy `pending` migration. M3 fixtures ported; Strike and Power Attack hand-written. | `/activity strike fighter goblin` resolves end to end with one event per step, all `causedBy` the root, and the activity entity is gone afterwards; the test spell and Raise a Shield work as activities; a Shield Block reaction pauses, survives a restart (replay resume), reduces the damage, and resumes; undo during the pause removes the whole activity including its entity | Scripted-dice scenarios per branch for Strike, Power Attack and the test spell; replay determinism test for every registered activity (same yielded sequence from logged results) and the lint rule rejecting `Math.random`/`Date`/store access in `*.activity.ts`; reaction that downgrades a crit / retargets / cancels is seen by the next line; two reactions writing the same field → order decision; pinned HP during an activity: write skipped and noted; rebuild == live with an activity in flight; registry duplicate/missing/unknown for activities; legacy-pending migration |
 | M4 | **ORC content import** (was M3): importer for 3 Monster Core creatures + conditions as effect data with hooks (ORC gate, lore strip, denylist) + hand-authored L1 fighter, loaded into versioned `templates`; Foundry rule elements mapped to our modifier/hook kinds where possible, the rest flagged in the import report (§7.9); `spawnEntity {templateId}` records the template version | Generated JSON committed with Foundry commit hash; import report lists skipped OGL docs and unmapped rule elements; re-import adds versions without touching instances | OGL doc skipped; denylist hit fails build; snapshot of 3 creatures; rule-element mapping tests (frightened, off-guard, prone, a resistance) |
 | M5 | **One combat** (was M4), mostly content on top of M2–M3: `startEncounter`, initiative, turns (turn-start/end timing), 3 actions + reaction, MAP, Strike/Stride/Step/Stand/Drop Prone/End Turn as step lists, damage + IWR, nonlethal, dying/wounded/recovery, off-guard/prone/frightened; `killEntity` as an action; `legalCommands` | CLI or debug page fight: fighter vs 2 goblins to a winner; a player can `killEntity` a goblin mid-fight and the engine removes it from initiative and ends combat; an override that sets goblin HP 0 just sets HP 0 | Scripted-dice scenario tests; skeleton resistance; `legalCommands` ⊆ accepted by `execute`; event-driven death (damage to 0 → dead, nonlethal → unconscious, PC → dying 1 / 2 on crit); frightened decrements at end of turn and tolerates an override removing it |
 | M6 | **Server + F&F UI** (was M5): `Bun.serve` + ws, UI embedded in the exe, chat feed projection with inline roll cards (with the "why" breakdown), decision/reaction prompt cards, input with slash commands, quick actions from `legalCommands`, sidebar (grid map, breadcrumb, character cards, edit drawer as override), undo / rewind-to-here, log view with source badges | Two browser tabs on the compiled `gm-engine.exe` play the M5 fight with the same state; every UI action is visible as a command in the log | Protocol zod tests; resync-by-seq; projection snapshot tests; one Playwright smoke test of the fight |
@@ -1000,3 +1096,6 @@ Phase 1 exit check: one player can explore three nested maps, start the fight, p
 5. **Undo during a pause.** Undo removes the whole paused action and, with it, anything that happened after the action started (a chat line, an override made during the pause). Is that acceptable, or should undo during a pause only drop the action's own events (which means a rebuild with gaps instead of a simple rewind)? Implemented default (M3): rewind to just before `pending.rootSeq`, so chat/overrides during the pause are deleted with the action; still open for Bradley.
 6. **Who decides.** Reaction prompts go to the reacting creature's controller. For GM-side decisions in Phase 1 (rulings, hook order, monster reactions), is "any player" fine, or should there be a designated GM seat? Implemented default (M3): any player may answer any decision; AI may answer when decider is `gm` or a gm-controlled entity; still open for Bradley.
 7. **Damage at 0 HP.** Event-driven death fires when a damage step leaves a creature at 0 HP, including one an override left at 0. Should damage that deals 0 after resistance also count, or only damage that actually reduced HP? Implemented default (M3): only damage that reduced HP, or hit an entity already at 0 for at least 1; still open for Bradley.
+8. **Nested activities.** Some reactions are themselves activities (Attack of Opportunity is a Strike). M3.2 keeps one activity in flight. Proposed default: a reaction may start a **nested child activity** whose root event is `causedBy` the parent's current step; the parent waits until the child finishes, children nest to the depth limit, undo removes the parent with all children, and `actionPending` still blocks unrelated activities. Is that right, or should reactions stay steps-only until M5 needs AoO?
+9. **Generated vs hand-written activities.** A hand-written `<kind>.activity.ts` beside a generated one in `content/generated/` wins. Should the import report list every overridden generated activity so drift is visible after a re-import? Proposed default: yes, and a test fails if an override's `kind` no longer exists in the generated set.
+10. **Replay mismatch.** If a code change makes `run()` yield a different step sequence for an activity paused in an old campaign file, the engine cancels it with a note (§7.13 item 6). Acceptable, or should it offer a decision (cancel vs continue from the paused step without replay)?

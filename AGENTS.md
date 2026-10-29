@@ -11,7 +11,7 @@ This is an AI game master in the spirit of Friends & Fables (fables.gg), using P
   - A premium director runs a tool loop over the command schemas.
   - Cheap/local NPC voices each get only their own persona, memories and perceived events.
 
-Read `PLAN.md` (v5.1) before starting; §7 is the rules engine design. **Status:** M0–M3 and M3.1 done; M4 (ORC content import) is next. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
+Read `PLAN.md` (v5.2) before starting; §7 is the rules engine design and §7.13 the activities design. **Status:** M0–M3 and M3.1 done; **M3.2 (Activities, PLAN §7.13) is next**, then M4 (ORC content import). Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
 
 ## Hard rules
 1. **Everything is a command.** Every state change is a `Command` with a Zod schema in `packages/core/src/commands/`.
@@ -39,6 +39,7 @@ Read `PLAN.md` (v5.1) before starting; §7 is the rules engine design. **Status:
 5. **Rules engine shape** (PLAN §7).
    - A game action expands into a queue of steps. Each step: before-hooks → resolve (seeded RNG) → one event `caused_by` the action's root → outcome follow-ups + consequences → after-hooks.
    - The pending queue is state (`WorldState.pending`). Undo removes the whole action, half-finished included. While an action is paused, other engine actions are rejected with `actionPending`.
+   - **From M3.2 (PLAN §7.13):** a game action is an activity, `<kind>.activity.ts` with `defineActivity({kind, cost, traits, requirements, *run(a)})`. `/activity` (`startActivity`) creates a short-lived `activity` entity (replaces `PendingAction`) whose fields hold step outputs (`a.check`, `a.damage`, …). `run()` yields steps and owns branching (no `Step.on`). Re-read `a.*` after every `yield`. `run()` must be deterministic (no `Math.random`, `Date`, store access; replayed on resume). Reactions may trigger on any step kind and write activity fields; Shield Block is a reaction, not a special case.
    - Conditions, spell effects, feats, stances and runes are effect instances. Hooks live on effects on any entity or map; collected by the scope walk. There is no global hook registry.
    - Hooks are data of five fixed kinds (modifier, before, after, timing, reaction) that refer to built-in step types. **No code or evaluated expressions in content.**
    - Hooks are tolerant: check preconditions, do nothing if they don't hold, never "fix" overridden state.
@@ -209,7 +210,7 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - Docs: https://docs.typesafe.ai (`/llms.txt`). Weak spots: math, counting, indirection, large irrelevant state, adversarial input, option order.
 
 ## References
-- Foundry PF2e system (`foundryvtt/pf2e`, Apache-2.0 code). Source of creature stats and condition rule elements (small tagged data objects like `FlatModifier`; the M4 importer maps the kinds our ORC content uses to our modifier/hook kinds and flags the rest). Action text is prose; write each action by hand as a step list.
+- Foundry PF2e system (`foundryvtt/pf2e`, Apache-2.0 code). Source of creature stats and condition rule elements (small tagged data objects like `FlatModifier`; the M4 importer maps the kinds our ORC content uses to our modifier/hook kinds and flags the rest). Action text is prose; write each action by hand as an activity (`<kind>.activity.ts`, PLAN §7.13) unless the M4 importer generates it.
 - Archives of Nethys: human cross-check only, not an ingest source.
 - F&F memory model (help.fables.gg "Memories", "Working Context Blocks"; patch notes "Memories V2", "Franz 2.0", "25.41 NPC Memory"). It inspires our memory projection; no code involved.
 - MemPalace (MIT, Python): evaluated and not a dependency. Its ideas (verbatim text, metadata scoping) are reflected in `packages/ai/memory`.

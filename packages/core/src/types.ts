@@ -56,6 +56,8 @@ export interface MapNode {
   kind: MapKind;
   grid?: Grid;
   notes: Notes;
+  /** Effects on the map itself, including the World root. Old states normalize to []. */
+  effects: EffectInstance[];
 }
 
 export type Location =
@@ -182,12 +184,30 @@ export type BeforeOp =
     }
   | { op: "reduceDamage"; by: number | "$value"; type?: string };
 
+/**
+ * Who a hook applies to, relative to its bearer. Absent means `"self"` so
+ * existing content (no reach field) behaves as before M3.1.
+ *   self     bearer is the involved entity
+ *   carrier  bearer is carried by the involved entity (not the bearer itself)
+ *   map      bearer's map, or a map bearer and its descendant maps
+ *   aura     same resolved map as the bearer; radius is future work
+ */
+export type HookReach = "self" | "carrier" | "map" | "aura";
+
+export const HOOK_KINDS = ["modifier", "before", "after", "timing", "reaction"] as const;
+export type HookKind = (typeof HOOK_KINDS)[number];
+
+export const BEFORE_OP_KINDS = ["rollTwice", "iwr", "reduceDamage"] as const;
+export type BeforeOpKind = (typeof BEFORE_OP_KINDS)[number];
+
+type HookReachField = { reach?: HookReach };
+
 export type Hook =
-  | { kind: "modifier"; mod: ModifierDef }
-  | { kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp }
-  | { kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] }
-  | { kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepAtom[] }
-  | { kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string };
+  | ({ kind: "modifier"; mod: ModifierDef } & HookReachField)
+  | ({ kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
+  | ({ kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
+  | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepAtom[] } & HookReachField)
+  | ({ kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField);
 
 /** A Step without id/depth; the engine assigns them. */
 export interface StepAtom {
@@ -250,12 +270,27 @@ export interface EffectInstance {
   templateRef?: { templateId: string; templateVersion: number };
 }
 
+/** Where a modifier came from when the bearer is not the entity's own self-reach effect. */
+export interface ModifierSource {
+  kind: "item" | "feature" | "creature" | "map" | "aura";
+  id: string;
+  name: string;
+}
+
+export interface AppliedModifier {
+  slug: string;
+  type: ModifierType;
+  value: number;
+  from: string;
+  source?: ModifierSource;
+}
+
 export interface EffectiveStat {
   stat: string;
   base: number;
   value: number;
-  applied: { slug: string; type: ModifierType; value: number; from: string }[];
-  ignored: { slug: string; type: ModifierType; value: number; from: string; why: "stacking" }[];
+  applied: AppliedModifier[];
+  ignored: (AppliedModifier & { why: "stacking" })[];
 }
 
 export interface RollRecord {
@@ -346,10 +381,12 @@ export interface ItemFields {
   quantity: number;
   value?: { gp: number };
   strikeId?: string;
+  effects: EffectInstance[];
 }
 
 export interface FeatureFields {
   blocksMovement: boolean;
+  effects: EffectInstance[];
 }
 
 interface EntityBase {
@@ -485,8 +522,8 @@ export type Command =
   | { kind: "editNotes"; id: EntityId | MapId; which: "public" | "gm" | "persona"; text: string }
   | { kind: "setField"; id: EntityId; path: string; value: unknown; reason?: string }
   | { kind: "killEntity"; id: EntityId }
-  | { kind: "addEffect"; target: EntityId; effect: AddEffectSpec }
-  | { kind: "removeEffect"; target: EntityId; effectId: string }
+  | { kind: "addEffect"; target: EntityId | MapId; effect: AddEffectSpec }
+  | { kind: "removeEffect"; target: EntityId | MapId; effectId: string }
   | { kind: "castSpell"; actor: EntityId; spell: string; target?: EntityId }
   | { kind: "raiseShield"; actor: EntityId }
   | {
@@ -530,7 +567,61 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
+
+/** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
+export const COMMAND_KINDS = [
+  "say",
+  "narrate",
+  "roll",
+  "rollCheck",
+  "createMap",
+  "editMap",
+  "moveMap",
+  "spawnEntity",
+  "removeEntity",
+  "moveEntity",
+  "editNotes",
+  "setField",
+  "killEntity",
+  "addEffect",
+  "removeEffect",
+  "castSpell",
+  "raiseShield",
+  "damage",
+  "startTurn",
+  "endTurn",
+  "resolveDecision",
+  "cancelAction",
+  "override",
+  "pin",
+  "unpin",
+  "undo",
+  "rewind",
+] as const satisfies readonly Command["kind"][];
+
+type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;
+type ExtraCommandKind = Exclude<(typeof COMMAND_KINDS)[number], Command["kind"]>;
+type _CommandKindsExact = (MissingCommandKind | ExtraCommandKind) extends never ? true : never;
+const _commandKindsExact: _CommandKindsExact = true;
+void _commandKindsExact;
+
+export const PLACEHOLDER_NAMES = [
+  "$value",
+  "-$value",
+  "$casterSpellDC",
+  "$target",
+  "$self",
+  "$actor",
+  "$remaining",
+  "$damageType",
+] as const satisfies readonly Placeholder[];
+
+type MissingPlaceholder = Exclude<Placeholder, (typeof PLACEHOLDER_NAMES)[number]>;
+type ExtraPlaceholder = Exclude<(typeof PLACEHOLDER_NAMES)[number], Placeholder>;
+type _PlaceholdersExact = (MissingPlaceholder | ExtraPlaceholder) extends never ? true : never;
+const _placeholdersExact: _PlaceholdersExact = true;
+void _placeholdersExact;
 export const INITIAL_RNG: RngState = { algo: "pcg32", state: "0", inc: "1" };
 
 export const CONDITION_SLUGS = [

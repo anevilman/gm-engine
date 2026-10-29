@@ -172,14 +172,17 @@ export const StepAtomSchema: z.ZodType<{
     .strict(),
 );
 
+const HookReachSchema = z.enum(["self", "carrier", "map", "aura"]).optional();
+
 export const HookSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("modifier"), mod: ModifierDefSchema }).strict(),
+  z.object({ kind: z.literal("modifier"), mod: ModifierDefSchema, reach: HookReachSchema }).strict(),
   z
     .object({
       kind: z.literal("before"),
       on: StepKindSchema,
       when: HookWhenSchema.optional(),
       op: BeforeOpSchema,
+      reach: HookReachSchema,
     })
     .strict(),
   z
@@ -188,6 +191,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
       on: StepKindSchema,
       when: HookWhenSchema.optional(),
       push: z.array(StepAtomSchema),
+      reach: HookReachSchema,
     })
     .strict(),
   z
@@ -195,6 +199,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
       kind: z.literal("timing"),
       at: z.enum(["turnStart", "turnEnd", "expire"]),
       push: z.array(StepAtomSchema),
+      reach: HookReachSchema,
     })
     .strict(),
   z
@@ -204,6 +209,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
       when: HookWhenSchema.optional(),
       offer: z.array(StepAtomSchema),
       label: z.string().min(1),
+      reach: HookReachSchema,
     })
     .strict(),
 ]);
@@ -397,12 +403,14 @@ export const ItemFieldsSchema = z
     quantity: z.number().finite(),
     value: z.object({ gp: z.number().finite() }).strict().optional(),
     strikeId: z.string().optional(),
+    effects: z.array(EffectInstanceSchema).default([]),
   })
   .passthrough();
 
 export const FeatureFieldsSchema = z
   .object({
     blocksMovement: z.boolean(),
+    effects: z.array(EffectInstanceSchema).default([]),
   })
   .passthrough();
 
@@ -455,6 +463,7 @@ export const MapNodeSchema = z
     kind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
     notes: NotesSchema,
+    effects: z.array(EffectInstanceSchema).default([]),
   })
   .strict();
 
@@ -499,6 +508,7 @@ export function initialWorldState(campaignId: string, name: string): WorldState 
     name: "World",
     kind: "region",
     notes: emptyNotes(),
+    effects: [],
   };
   return normalizeState({
     version: 0,

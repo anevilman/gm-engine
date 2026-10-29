@@ -17,6 +17,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install
         run: bun install --frozen-lockfile
+      - name: Registry fresh (before typecheck regenerates it)
+        run: bun run check:registry
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
@@ -36,6 +38,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install
         run: bun install --frozen-lockfile
+      - name: Registry fresh and Windows-safe
+        run: bun run check:registry
+      - name: Registry tests on Windows paths
+        run: bun test packages/core/src/registry.test.ts
       - name: FTS5 smoke test (bun:sqlite on Windows)
         run: bun test packages/store/src/fts5.test.ts
       - name: Build exe

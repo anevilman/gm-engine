@@ -11,7 +11,7 @@ This is an AI game master in the spirit of Friends & Fables (fables.gg), using P
   - A premium director runs a tool loop over the command schemas.
   - Cheap/local NPC voices each get only their own persona, memories and perceived events.
 
-Read `PLAN.md` (v5.1) before starting; §7 is the rules engine design. **Status:** M0, M1, M2 and M3 (Rules core II: step queue, hooks, decision pauses) are done; M4 (ORC content import) is next. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
+Read `PLAN.md` (v5.1) before starting; §7 is the rules engine design. **Status:** M0–M3 and M3.1 done; M4 (ORC content import) is next. Older `PLAN.v*.md` / `AGENTS.v*.md` files are history only.
 
 ## Hard rules
 1. **Everything is a command.** Every state change is a `Command` with a Zod schema in `packages/core/src/commands/`.
@@ -39,7 +39,7 @@ Read `PLAN.md` (v5.1) before starting; §7 is the rules engine design. **Status:
 5. **Rules engine shape** (PLAN §7).
    - A game action expands into a queue of steps. Each step: before-hooks → resolve (seeded RNG) → one event `caused_by` the action's root → outcome follow-ups + consequences → after-hooks.
    - The pending queue is state (`WorldState.pending`). Undo removes the whole action, half-finished included. While an action is paused, other engine actions are rejected with `actionPending`.
-   - Conditions, spell effects, feats, stances and runes are effect instances on entities. Hooks live on effects; there is no global hook registry.
+   - Conditions, spell effects, feats, stances and runes are effect instances. Hooks live on effects on any entity or map; collected by the scope walk. There is no global hook registry.
    - Hooks are data of five fixed kinds (modifier, before, after, timing, reaction) that refer to built-in step types. **No code or evaluated expressions in content.**
    - Hooks are tolerant: check preconditions, do nothing if they don't hold, never "fix" overridden state.
    - Effective stats come from one pure function (`effective()`) with PF2e stacking and a "why" breakdown. Never store them.
@@ -84,7 +84,7 @@ If a feature needs more than an existing command plus a minimal view, stop and a
 
 ## Layout
 ```
-packages/core      pure: state, commands, policy, handlers, invariants, fold, inverse patches, rules/ (rng, dice, check, conditions, effective, damage, consequences, steps, hooks, effects, placeholders, test-content)
+packages/core      pure: state, commands/*.command.ts, policy, invariants, fold, rules/ (runner, scope, steps/*.step.ts, hooks/*.hook.ts, before/*.beforeop.ts, placeholders/*.placeholder.ts), registry.generated.ts
 packages/content   Foundry importer (ORC gate, lore strip, denylist) + generated data
 packages/store     one SQLite file per campaign: templates, events, perceivers, projections, snapshots; rewind/undo, pre-rewind backups, branch-by-copy
 packages/server    Bun.serve + ws (CommandEnvelope in, events out, resync by seq); src/main.ts is the exe entry
@@ -110,7 +110,9 @@ evals/             Phase 2: intent, gate, director, memory cases
 ## Commands
 ```
 bun install
-bun run typecheck         # bunx tsc --noEmit
+bun run gen:registry      # rewrite packages/core/src/registry.generated.ts
+bun run check:registry    # fail if registry.generated.ts is stale (CI runs this first, Linux and Windows)
+bun run typecheck         # gen:registry, then bunx tsc --noEmit
 bun run lint              # ESLint (flat config, typescript-eslint)
 bun test                  # unit/property tests, no network
 bun run check:licensing   # NOTICE / LICENSE / LICENSE-CONTENT gates
@@ -146,12 +148,13 @@ EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money, needs keys)
 - **Milestones were resequenced in PLAN v5:** M2 Rules core I, M3 Rules core II, M4 ORC content import, M5 One combat, M6 Server + F&F UI, M7 Jev, M8 director, M9 NPC voices + memory, M10 optional vectors. Older notes, prompts and commit messages use v4 numbers (v4 M3 content = v5 M4, v4 M4 combat = v5 M5, v4 M5 UI = v5 M6).
 - There is no post-command soft-fix loop. Removing `dead` from a 0-HP creature (override or `removeEffect`) sticks. Consequences live in `rules/consequences.ts` and fire on the event that caused them (`source: "engine"`, `causedBy` the root, `eventCmdId` `${cmdId}:c<n>`).
 - Engine writes go through `DraftWriter.engineSet(entityId, relPath, value, note)`. A pinned path is skipped and recorded on the event as `skipped: [{ path, reason: "pinned", note }]`; the rest of the action still resolves. Direct (non-override) writes to a pinned path are rejected `pinnedByPlayer` for every source.
-- `entities.carried_by` is a projection of `location.by` (schema_version 2). `campaign.pending` holds the paused step queue (schema_version 3). Opening an older file `ALTER`s missing columns in a transaction, never drops rows. Location remains the source of truth; do not add a carrying list.
+- `entities.carried_by` is a projection of `location.by` (schema_version 2). `campaign.pending` holds the paused step queue (schema_version 3). `maps.effects` is schema_version 4 (`TEXT NOT NULL DEFAULT '[]'`). Item and feature effects live in the entity JSON (`fields.effects`). Opening a v1–v3 file adds missing columns and bumps the version in one transaction; it never drops rows. Location remains the source of truth; do not add a carrying list.
 - Step events are `causedBy` the action's root seq. Changes to `pending` are ordinary patches, so fold/rebuild/snapshots/undo cover a paused queue. A paused action survives closing the store and a server restart.
 - While `pending` is set, policy rejects every command with `actionPending` except say/narrate, editNotes, override, pin/unpin, undo/rewind, resolveDecision, cancelAction. `resolveDecision`/`cancelAction` with no pending is `noPendingAction`.
 - Undo during a pause rewinds to just before `pending.rootSeq` (chat and overrides made during the pause go with it). After a completed paused-then-resolved action, `resolveDecision` is `causedBy` the root so undo still removes the action as one unit.
 - `fields.actions` is the interim action economy (`{left: 3, reaction: true}` when absent). M5 will move this onto the encounter turn. `spendActions` with too few left rejects the whole command `noActions`.
-- Hooks are scanned from the effects on entities involved in a step (actor, target(s)). There is no global registry. To add a hook, put data on an effect (`kind: modifier|before|after|timing|reaction`); no functions. Placeholders (`$value`, `$casterSpellDC`, `$self`, `$target`, `$actor`, `$remaining`, `$damageType`) are resolved by code.
+- Hooks are data on an effect (`kind: modifier|before|after|timing|reaction`); no functions. They are collected by `scopeWalk` / `collectHooks` (`rules/scope.ts`), not a global registry. For involved entity E the order is: E, what E carries (BFS, children by entity id, depth ≤ `MAX_CARRY_DEPTH` 4), other entities on E's map plus what they carry, E's map, then parent maps to World. `reach` defaults to `self`. `carrier` applies to the carrier only, not the item. `map` on a map covers that map and descendant maps. `aura` is the same resolved map; no radius yet. Turn-start/turn-end pushes stay on the actor's own effects. See PLAN §7.12.
+- To add a step, command, hook kind, before-op, or placeholder: add `<kind>.step.ts`, `<kind>.command.ts`, `<kind>.hook.ts`, `<op>.beforeop.ts`, or `<name>.placeholder.ts` anywhere under `packages/core/src` except `__fixtures__`. The folder does not matter. `export default defineStep` / `defineCommand` / `defineHook` / `defineBeforeOp` / `definePlaceholder`. Add the kind to the union and the matching const array (`STEP_KINDS`, `COMMAND_KINDS`, `HOOK_KINDS`, `BEFORE_OP_KINDS`, `PLACEHOLDER_NAMES`) when TypeScript requires it, then `bun run gen:registry`. `registry.generated.ts` is committed. `bun test` fails if it is stale. `gen:registry` (so typecheck/build) and module load both run `buildRegistry`, which throws on a duplicate kind (names both files), a missing handler, or an unknown kind.
 - Loop guards: at most 200 steps per action and depth 16 (`MAX_STEPS_PER_ACTION` / `MAX_STEP_DEPTH`). Exceeding either rejects `depthLimit` and writes nothing.
 - New slash commands: `/cast <caster> <spell> [target]`, `/raise <entity>`, `/damage <target> <formula|N> [type] [nonlethal]`, `/turnstart <entity>`, `/turnend <entity>`, `/decide <optionId>`, `/accept`, `/decline`, `/answer <json>`, `/cancel`. Entity by id or unique name.
 - Rolls consume `WorldState.rng` (PCG32). Every event that rolls patches `["rng"]` to the new state so fold never re-rolls. The store seeds new campaigns; tests call `seedRng`.

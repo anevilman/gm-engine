@@ -175,6 +175,51 @@ function step(state: WorldState, roll: number, n: number): unknown {
   if (kind === 18 && state.pending) {
     return { kind: "cancelAction", rootSeq: state.pending.rootSeq };
   }
+  if (kind === 20) {
+    return {
+      kind: "addEffect",
+      target: map.id,
+      effect: {
+        slug: "blessed-ground",
+        kind: "other",
+        duration: { kind: "unlimited" },
+        hooks: [
+          {
+            kind: "modifier",
+            reach: "map",
+            mod: { slug: "blessed-ground", type: "status", selector: "all-checks", value: 1 },
+          },
+        ],
+      },
+    };
+  }
+  if (kind === 21) {
+    const items = entities.filter((entity) => entity.kind === "item");
+    const item = items[roll % Math.max(items.length, 1)];
+    if (!item) {
+      return {
+        kind: "spawnEntity",
+        from: { freeform: { name: `Item${n}`, kind: "item" } },
+        at: { kind: "map", mapId: map.id },
+      };
+    }
+    return {
+      kind: "addEffect",
+      target: item.id,
+      effect: {
+        slug: "ring-ward",
+        kind: "item",
+        duration: { kind: "unlimited" },
+        hooks: [
+          {
+            kind: "modifier",
+            reach: "carrier",
+            mod: { slug: "ring-ward", type: "item", selector: "ac", value: 1 },
+          },
+        ],
+      },
+    };
+  }
   if (kind === 19 && state.pending?.paused) {
     const option = state.pending.paused.decision.options?.[0]?.id ?? "decline";
     return {

@@ -1,53 +1,31 @@
-import { effective } from "./effective.ts";
-import type { EffectInstance, WorldState } from "../types.ts";
+import { getPlaceholderRegistry } from "../registry.ts";
+import type { PlaceholderCtx, PlaceholderDef } from "./placeholder-def.ts";
+
+export type { PlaceholderCtx } from "./placeholder-def.ts";
 
 /**
  * Closed placeholder set. Content is data-only: these tokens are resolved by
- * code, never evaluated as expressions.
+ * code, never evaluated as expressions. Each token lives in a
+ * `*.placeholder.ts` file and is registered by kind.
  *
- *   $value           carrying effect's numeric value
+ *   $value           carrying effect's numeric value (0 when absent, any bearer)
  *   -$value          negated $value
  *   $casterSpellDC   effective(actor, "dc:spell")
  *   $target          step target entity id
- *   $self            hook-bearing entity id
+ *   $self            hook bearer id (a map id when the bearer is a map)
  *   $actor           action actor entity id
  *   $remaining       applyDamage amount after a reaction's hardness reduction
  *   $damageType      current applyDamage type
  */
-export interface PlaceholderCtx {
-  state: WorldState;
-  actor: string;
-  effect?: EffectInstance;
-  self?: string;
-  target?: string;
-  remaining?: number;
-  damageType?: string;
-}
-
 export function resolvePlaceholder(raw: unknown, ctx: PlaceholderCtx): unknown {
   if (typeof raw !== "string") {
     return raw;
   }
-  switch (raw) {
-    case "$value":
-      return ctx.effect?.value ?? 0;
-    case "-$value":
-      return -(ctx.effect?.value ?? 0);
-    case "$casterSpellDC":
-      return effective(ctx.state, ctx.actor, "dc:spell").value;
-    case "$target":
-      return ctx.target ?? "";
-    case "$self":
-      return ctx.self ?? ctx.actor;
-    case "$actor":
-      return ctx.actor;
-    case "$remaining":
-      return ctx.remaining ?? 0;
-    case "$damageType":
-      return ctx.damageType ?? "untyped";
-    default:
-      return raw;
+  const def = getPlaceholderRegistry<PlaceholderDef>().get(raw);
+  if (!def) {
+    return raw;
   }
+  return def.resolve(ctx);
 }
 
 export function resolveParams(params: Record<string, unknown>, ctx: PlaceholderCtx): Record<string, unknown> {

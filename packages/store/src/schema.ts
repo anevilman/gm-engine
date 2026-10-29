@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS maps (
   name TEXT NOT NULL,
   kind TEXT NOT NULL,
   grid TEXT,
-  notes TEXT NOT NULL
+  notes TEXT NOT NULL,
+  effects TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS encounters (
@@ -122,6 +123,17 @@ function migrateV2toV3(db: Database, schemaVersion: number): void {
   }
 }
 
+function migrateV3toV4(db: Database, schemaVersion: number): void {
+  const cols = db.query("PRAGMA table_info(maps)").all() as EntityCol[];
+  const hasEffects = cols.some((col) => col.name === "effects");
+  if (!hasEffects) {
+    db.exec("ALTER TABLE maps ADD COLUMN effects TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (schemaVersion < 4) {
+    db.run("UPDATE campaign SET schema_version = 4");
+  }
+}
+
 /** Additive migrations. Wrapped in a transaction so a failure leaves the file unchanged. */
 export function migrateSchema(db: Database): void {
   const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
@@ -130,8 +142,10 @@ export function migrateSchema(db: Database): void {
   }
   const tx = db.transaction(() => {
     migrateV1toV2(db, row.schema_version);
-    const after = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
-    migrateV2toV3(db, after.schema_version);
+    const afterV2 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
+    migrateV2toV3(db, afterV2.schema_version);
+    const afterV3 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
+    migrateV3toV4(db, afterV3.schema_version);
   });
   tx();
 }

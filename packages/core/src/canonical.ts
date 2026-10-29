@@ -1,5 +1,12 @@
 import { instantiateCondition, isConditionSlug } from "./rules/conditions.ts";
-import { SCHEMA_VERSION, type ConditionInstance, type CreatureFields, type Entity, type WorldState } from "./types.ts";
+import {
+  SCHEMA_VERSION,
+  type ConditionInstance,
+  type CreatureFields,
+  type EffectInstance,
+  type Entity,
+  type WorldState,
+} from "./types.ts";
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -53,12 +60,38 @@ function migrateLegacyEntity(entity: Entity): Entity {
   return { ...entity, fields: { ...rest, effects } };
 }
 
+function withEffects<T extends { effects?: EffectInstance[] }>(fields: T): T & { effects: EffectInstance[] } {
+  if (fields.effects) {
+    return fields as T & { effects: EffectInstance[] };
+  }
+  return { ...fields, effects: [] };
+}
+
+/** Items, features and maps from older logs have no effects list. Fill []. */
+function fillBearerEffects(state: WorldState): WorldState {
+  const entities: WorldState["entities"] = {};
+  for (const [id, entity] of Object.entries(state.entities)) {
+    if (entity.kind === "item") {
+      entities[id] = { ...entity, fields: withEffects(entity.fields) };
+    } else if (entity.kind === "feature") {
+      entities[id] = { ...entity, fields: withEffects(entity.fields) };
+    } else {
+      entities[id] = entity;
+    }
+  }
+  const maps: WorldState["maps"] = {};
+  for (const [id, map] of Object.entries(state.maps)) {
+    maps[id] = map.effects ? map : { ...map, effects: [] };
+  }
+  return { ...state, entities, maps };
+}
+
 function migrateLegacyState(state: WorldState): WorldState {
   const entities: WorldState["entities"] = {};
   for (const [id, entity] of Object.entries(state.entities)) {
     entities[id] = migrateLegacyEntity(entity);
   }
-  return { ...state, entities };
+  return fillBearerEffects({ ...state, entities });
 }
 
 export function normalizeState(state: WorldState): WorldState {

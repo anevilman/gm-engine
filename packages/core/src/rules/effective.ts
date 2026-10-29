@@ -1,13 +1,16 @@
 import { isCreature } from "../location.ts";
 import type {
+  AppliedModifier,
   CreatureEntity,
   EffectiveStat,
   EntityId,
+  ModifierSource,
   ModifierType,
   Selector,
   WorldState,
 } from "../types.ts";
 import { effectLabel } from "./conditions.ts";
+import { collectHooks } from "./scope.ts";
 
 interface ResolvedMod {
   slug: string;
@@ -15,6 +18,7 @@ interface ResolvedMod {
   selector: Selector;
   value: number;
   from: string;
+  source?: ModifierSource;
 }
 
 function selectorsFor(stat: string): { selectors: Set<string>; dc: boolean; inner: string } {
@@ -97,26 +101,63 @@ function resolveValue(raw: number | "$value" | "-$value", effectValue: number | 
   return raw;
 }
 
-function collect(entity: CreatureEntity, wanted: Set<string>): ResolvedMod[] {
+function bearerName(state: WorldState, kind: "entity" | "map", id: string): string {
+  if (kind === "map") {
+    return state.maps[id]?.name || id;
+  }
+  return state.entities[id]?.name || id;
+}
+
+function foreignFrom(state: WorldState, item: ReturnType<typeof collectHooks>[number]): { from: string; source: ModifierSource } {
+  const name = bearerName(state, item.bearer.kind, item.bearer.id);
+  const reach = item.hook.reach ?? "self";
+  if (reach === "aura") {
+    return { from: `${item.effect.slug} (aura ${name})`, source: { kind: "aura", id: item.bearer.id, name } };
+  }
+  if (item.bearer.kind === "map") {
+    return { from: `${item.effect.slug} (map ${name})`, source: { kind: "map", id: item.bearer.id, name } };
+  }
+  const entity = state.entities[item.bearer.id];
+  const kind = entity && !isCreature(entity) ? entity.kind : entity && isCreature(entity) ? "creature" : "item";
+  const labelKind = kind === "feature" ? "feature" : kind === "creature" ? "creature" : "item";
+  return {
+    from: `${item.effect.slug} (${labelKind} ${name})`,
+    source: { kind: labelKind, id: item.bearer.id, name },
+  };
+}
+
+function collect(state: WorldState, entity: CreatureEntity, wanted: Set<string>): ResolvedMod[] {
   const out: ResolvedMod[] = [];
-  for (const effect of entity.fields.effects) {
-    for (const hook of effect.hooks) {
-      if (hook.kind !== "modifier") {
-        continue;
-      }
-      if (!wanted.has(hook.mod.selector)) {
-        continue;
-      }
-      out.push({
-        slug: hook.mod.slug,
-        type: hook.mod.type,
-        selector: hook.mod.selector,
-        value: resolveValue(hook.mod.value, effect.value),
-        from: effectLabel(effect),
-      });
+  for (const item of collectHooks(state, [entity.id])) {
+    if (item.hook.kind !== "modifier") {
+      continue;
     }
+    if (!wanted.has(item.hook.mod.selector)) {
+      continue;
+    }
+    const own = item.bearer.kind === "entity" && item.bearer.id === entity.id && (item.hook.reach ?? "self") === "self";
+    const foreign = own ? undefined : foreignFrom(state, item);
+    const mod: ResolvedMod = {
+      slug: item.hook.mod.slug,
+      type: item.hook.mod.type,
+      selector: item.hook.mod.selector,
+      value: resolveValue(item.hook.mod.value, item.effect.value),
+      from: own ? effectLabel(item.effect) : (foreign?.from ?? effectLabel(item.effect)),
+    };
+    if (foreign) {
+      mod.source = foreign.source;
+    }
+    out.push(mod);
   }
   return out;
+}
+
+function entry(mod: ResolvedMod): AppliedModifier {
+  const row: AppliedModifier = { slug: mod.slug, type: mod.type, value: mod.value, from: mod.from };
+  if (mod.source) {
+    row.source = mod.source;
+  }
+  return row;
 }
 
 function stack(mods: ResolvedMod[]): {
@@ -137,7 +178,7 @@ function stack(mods: ResolvedMod[]): {
     }
   }
   for (const mod of untyped) {
-    applied.push({ slug: mod.slug, type: mod.type, value: mod.value, from: mod.from });
+    applied.push(entry(mod));
   }
   for (const group of byType.values()) {
     const bonuses = group.filter((mod) => mod.value > 0);
@@ -146,7 +187,7 @@ function stack(mods: ResolvedMod[]): {
     pickBest(bonuses, "max", applied, ignored);
     pickBest(penalties, "min", applied, ignored);
     for (const mod of zeros) {
-      ignored.push({ slug: mod.slug, type: mod.type, value: mod.value, from: mod.from, why: "stacking" });
+      ignored.push({ ...entry(mod), why: "stacking" });
     }
   }
   return { applied, ignored };
@@ -174,12 +215,12 @@ function pickBest(
       best = candidate;
     }
   }
-  applied.push({ slug: best.slug, type: best.type, value: best.value, from: best.from });
+  applied.push(entry(best));
   for (const mod of group) {
     if (mod === best) {
       continue;
     }
-    ignored.push({ slug: mod.slug, type: mod.type, value: mod.value, from: mod.from, why: "stacking" });
+    ignored.push({ ...entry(mod), why: "stacking" });
   }
 }
 
@@ -195,7 +236,7 @@ export function effective(state: WorldState, id: EntityId, stat: string): Effect
   }
   const { selectors, dc, inner } = selectorsFor(stat);
   const base = baseFor(entity, inner);
-  const { applied, ignored } = stack(collect(entity, selectors));
+  const { applied, ignored } = stack(collect(state, entity, selectors));
   const bonus = applied.reduce((sum, mod) => sum + mod.value, 0);
   // `dc:spell` stores the actual DC (e.g. 17), not a bonus that needs +10.
   const addTen = dc && inner !== "ac" && inner !== "spell";

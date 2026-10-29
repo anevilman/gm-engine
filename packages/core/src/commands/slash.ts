@@ -1,4 +1,3 @@
-import { isCreature } from "../location.ts";
 import { parseFormula } from "../rules/dice.ts";
 import type { Command, Entity, WorldState } from "../types.ts";
 
@@ -10,6 +9,51 @@ function fail(detail: string): SlashResult {
 
 function tokenize(text: string): string[] {
   return text.trim().split(/\s+/).filter((part) => part.length > 0);
+}
+
+/**
+ * `/effect` and `/uneffect` only. Id wins, then a unique case-insensitive name.
+ * Entities are considered before maps. A hit on both sides is ambiguous.
+ */
+function resolveBearer(state: WorldState, token: string): { ok: true; id: string } | { ok: false; detail: string } {
+  const entity = state.entities[token];
+  const map = state.maps[token];
+  if (entity && map) {
+    return { ok: false, detail: `name "${token}" is ambiguous` };
+  }
+  if (entity) {
+    return { ok: true, id: entity.id };
+  }
+  if (map) {
+    return { ok: true, id: map.id };
+  }
+  const lower = token.toLowerCase();
+  const entities = Object.values(state.entities).filter((item) => item.name.toLowerCase() === lower);
+  const maps = Object.values(state.maps).filter((item) => item.name.toLowerCase() === lower);
+  if (entities.length > 0 && maps.length > 0) {
+    return { ok: false, detail: `name "${token}" is ambiguous` };
+  }
+  if (entities.length === 1 && entities[0]) {
+    return { ok: true, id: entities[0].id };
+  }
+  if (entities.length > 1) {
+    return { ok: false, detail: `entity name "${token}" is not unique` };
+  }
+  if (maps.length === 1 && maps[0]) {
+    return { ok: true, id: maps[0].id };
+  }
+  if (maps.length > 1) {
+    return { ok: false, detail: `map name "${token}" is not unique` };
+  }
+  return { ok: false, detail: `unknown entity or map ${token}` };
+}
+
+function effectsOf(state: WorldState, id: string): { id: string; slug: string }[] {
+  const entity = state.entities[id];
+  if (entity) {
+    return entity.fields.effects ?? [];
+  }
+  return state.maps[id]?.effects ?? [];
 }
 
 function resolveEntity(state: WorldState, token: string): { ok: true; entity: Entity } | { ok: false; detail: string } {
@@ -112,7 +156,7 @@ export function parseSlash(state: WorldState, text: string): SlashResult {
     if (!entityTok || !slug) {
       return fail("usage: /effect <entity> <slug> [value]");
     }
-    const who = resolveEntity(state, entityTok);
+    const who = resolveBearer(state, entityTok);
     if (!who.ok) {
       return who;
     }
@@ -125,7 +169,7 @@ export function parseSlash(state: WorldState, text: string): SlashResult {
       }
       effect.value = value;
     }
-    return { ok: true, command: { kind: "addEffect", target: who.entity.id, effect } };
+    return { ok: true, command: { kind: "addEffect", target: who.id, effect } };
   }
 
   if (verb === "uneffect") {
@@ -134,17 +178,15 @@ export function parseSlash(state: WorldState, text: string): SlashResult {
     if (!entityTok || !which) {
       return fail("usage: /uneffect <entity> <effectId|slug>");
     }
-    const who = resolveEntity(state, entityTok);
+    const who = resolveBearer(state, entityTok);
     if (!who.ok) {
       return who;
     }
-    let effectId = which;
-    if (isCreature(who.entity)) {
-      const byId = who.entity.fields.effects.find((effect) => effect.id === which);
-      const bySlug = who.entity.fields.effects.find((effect) => effect.slug === which);
-      effectId = byId?.id ?? bySlug?.id ?? which;
-    }
-    return { ok: true, command: { kind: "removeEffect", target: who.entity.id, effectId } };
+    const effects = effectsOf(state, who.id);
+    const byId = effects.find((effect) => effect.id === which);
+    const bySlug = effects.find((effect) => effect.slug === which);
+    const effectId = byId?.id ?? bySlug?.id ?? which;
+    return { ok: true, command: { kind: "removeEffect", target: who.id, effectId } };
   }
 
   if (verb === "kill") {

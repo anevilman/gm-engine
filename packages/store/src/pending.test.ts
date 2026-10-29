@@ -179,7 +179,7 @@ describe("schema v2 to v3 pending migration", () => {
       const cols = (opened.query("PRAGMA table_info(campaign)").all() as { name: string }[]).map((row) => row.name);
       expect(cols).toContain("pending");
       const version = opened.query("SELECT schema_version FROM campaign").get() as { schema_version: number };
-      expect(version.schema_version).toBe(3);
+      expect(version.schema_version).toBe(4);
       expect(canonicalJson(store.rebuild())).toBe(canonicalJson(store.readLive()));
       store.close();
 

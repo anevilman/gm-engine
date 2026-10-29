@@ -161,25 +161,43 @@
           <button id="note-save-persona" type="button">Save persona</button>
         </div>
 
-        <h2>Creature</h2>
+        <h2>Effects</h2>
         <div class="row">
-          <label>Condition
-            <select id="fx-slug">
-              <option>frightened</option>
-              <option>off-guard</option>
-              <option>prone</option>
-              <option>dying</option>
-              <option>wounded</option>
-              <option>doomed</option>
-              <option>unconscious</option>
-              <option>dead</option>
+          <label>Bearer <select id="fx-target"></select></label>
+          <label>Slug <input id="fx-slug" value="frightened" list="fx-slugs" /></label>
+          <datalist id="fx-slugs">
+            <option value="frightened"></option>
+            <option value="off-guard"></option>
+            <option value="prone"></option>
+            <option value="dying"></option>
+            <option value="wounded"></option>
+            <option value="doomed"></option>
+            <option value="unconscious"></option>
+            <option value="dead"></option>
+          </datalist>
+          <label>Value <input id="fx-value" type="number" value="1" /></label>
+          <label>Kind
+            <select id="fx-kind">
+              <option value="condition">condition</option>
+              <option value="other" selected>other</option>
+              <option value="item">item</option>
+              <option value="spell">spell</option>
+              <option value="feat">feat</option>
+              <option value="stance">stance</option>
+              <option value="rune">rune</option>
             </select>
           </label>
-          <label>Value <input id="fx-value" type="number" value="1" /></label>
           <button id="fx-add" type="button">Add effect</button>
           <label>Remove <select id="fx-remove"></select></label>
           <button id="fx-remove-btn" type="button">Remove effect</button>
           <button id="ent-kill" type="button">Kill</button>
+        </div>
+        <label>Hooks JSON</label>
+        <textarea id="fx-hooks" spellcheck="false" rows="3" placeholder="optional hook array, with reach"></textarea>
+        <div class="row">
+          <button id="fx-preset-ring" type="button">magic ring (+1 item AC, reach carrier)</button>
+          <button id="fx-preset-ground" type="button">blessed ground (map, +1 status all-checks, reach map)</button>
+          <button id="fx-preset-aura" type="button">aura of courage (aura, +1 status will)</button>
         </div>
         <div class="row">
           <label>Pin path <input id="pin-path" value="fields.hp" /></label>
@@ -374,7 +392,9 @@
         for (const row of rows) {
           const li = document.createElement("li");
           const grid = row.map.grid ? " grid " + row.map.grid.cols + "x" + row.map.grid.rows : "";
-          li.textContent = "  ".repeat(row.depth) + row.map.name + " [" + row.map.kind + "] " + row.map.id + grid;
+          const slugs = (row.map.effects || []).map((effect) => effect.slug);
+          const fx = slugs.length ? " fx " + slugs.join(", ") : "";
+          li.textContent = "  ".repeat(row.depth) + row.map.name + " [" + row.map.kind + "] " + row.map.id + grid + fx;
           list.appendChild(li);
         }
         const options = mapOptions();
@@ -404,7 +424,12 @@
           const actions = entity.fields && entity.fields.actions
             ? " act " + entity.fields.actions.left + (entity.fields.actions.reaction ? " R" : "")
             : (entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature" ? " act 3 R" : "");
-          button.textContent = entity.name + " [" + entity.kind + "] " + locationLabel(entity) + actions;
+          let fx = "";
+          if (entity.kind === "item" || entity.kind === "feature") {
+            const slugs = ((entity.fields && entity.fields.effects) || []).map((effect) => effect.slug);
+            if (slugs.length) fx = " fx " + slugs.join(", ");
+          }
+          button.textContent = entity.name + " [" + entity.kind + "] " + locationLabel(entity) + actions + fx;
           button.addEventListener("click", () => selectEntity(entity.id));
           li.appendChild(button);
           list.appendChild(li);
@@ -487,11 +512,23 @@
         wrap.replaceChildren(table);
       }
 
+      function bearerOptions() {
+        return [
+          ...entityOptions(),
+          ...mapOptions().map((option) => ({ value: option.value, label: "map " + option.label })),
+        ];
+      }
+
       function render() {
         if (!state) return;
         $("world").hidden = false;
         renderMaps();
         renderEntities();
+        fillSelect($("fx-target"), bearerOptions());
+        if (!$("fx-target").value && selectedEntity && (state.entities[selectedEntity] || state.maps[selectedEntity])) {
+          $("fx-target").value = selectedEntity;
+        }
+        fillEffects($("fx-target").value);
         renderPending();
         renderLog();
       }
@@ -506,7 +543,16 @@
         }).join(" | ");
       }
 
-      function fillEffects(entity) {
+      function effectsOf(id) {
+        if (!state || !id) return [];
+        const entity = state.entities[id];
+        if (entity && entity.fields && entity.fields.effects) return entity.fields.effects;
+        const map = state.maps[id];
+        if (map && map.effects) return map.effects;
+        return [];
+      }
+
+      function fillEffects(id) {
         const select = $("fx-remove");
         const current = select.value;
         select.replaceChildren();
@@ -514,7 +560,7 @@
         none.value = "";
         none.textContent = "(none)";
         select.appendChild(none);
-        const effects = (entity && entity.fields && entity.fields.effects) || [];
+        const effects = effectsOf(id);
         for (const effect of effects) {
           const opt = document.createElement("option");
           opt.value = effect.id;
@@ -533,7 +579,8 @@
         $("note-gm").value = entity.notes.gm || "";
         $("note-persona").value = entity.persona || "";
         $("ent-pins").textContent = "Pins: " + ((entity.pins && entity.pins.length) ? entity.pins.join(", ") : "(none)");
-        fillEffects(entity);
+        if ($("fx-target")) $("fx-target").value = id;
+        fillEffects(id);
         const actions = entity.fields && entity.fields.actions;
         $("ent-actions").textContent = actions
           ? ("Actions left " + actions.left + " · reaction " + (actions.reaction ? "yes" : "no"))
@@ -777,19 +824,54 @@
         }
         await send({ kind: "say", speaker: $("say-speaker").value || "gm", text });
       }));
+      function fxTarget() {
+        const id = $("fx-target").value;
+        if (!id) throw new Error("select an entity or map");
+        return id;
+      }
+
+      function fillPreset(slug, kind, hooks) {
+        $("fx-slug").value = slug;
+        $("fx-kind").value = kind;
+        $("fx-value").value = "";
+        $("fx-hooks").value = JSON.stringify(hooks, null, 2);
+      }
+
+      $("fx-target").addEventListener("change", () => fillEffects($("fx-target").value));
+      $("fx-preset-ring").addEventListener("click", () => fillPreset("ring-ward", "item", [{
+        kind: "modifier",
+        reach: "carrier",
+        mod: { slug: "ring-ward", type: "item", selector: "ac", value: 1 },
+      }]));
+      $("fx-preset-ground").addEventListener("click", () => fillPreset("blessed-ground", "other", [{
+        kind: "modifier",
+        reach: "map",
+        mod: { slug: "blessed-ground", type: "status", selector: "all-checks", value: 1 },
+      }]));
+      $("fx-preset-aura").addEventListener("click", () => fillPreset("courage", "other", [{
+        kind: "modifier",
+        reach: "aura",
+        mod: { slug: "courage", type: "status", selector: "will", value: 1 },
+      }]));
       $("fx-add").addEventListener("click", guard(async () => {
-        const slug = $("fx-slug").value;
+        const target = fxTarget();
+        const slug = $("fx-slug").value.trim();
+        if (!slug) throw new Error("slug required");
         const raw = $("fx-value").value;
-        const effect = { slug };
+        const hooksText = $("fx-hooks").value.trim();
+        const effect = hooksText
+          ? { slug, kind: $("fx-kind").value, duration: { kind: "unlimited" }, hooks: JSON.parse(hooksText) }
+          : { slug };
         if (raw !== "") effect.value = Number(raw);
-        await send({ kind: "addEffect", target: selectedEnt(), effect });
-        selectEntity(selectedEnt());
+        await send({ kind: "addEffect", target, effect });
+        if (state && state.entities[target]) selectEntity(target);
       }));
       $("fx-remove-btn").addEventListener("click", guard(async () => {
         const effectId = $("fx-remove").value;
         if (!effectId) throw new Error("pick an effect");
-        await send({ kind: "removeEffect", target: selectedEnt(), effectId });
-        selectEntity(selectedEnt());
+        const target = fxTarget();
+        await send({ kind: "removeEffect", target, effectId });
+        if (state && state.entities[target]) selectEntity(target);
       }));
       $("ent-kill").addEventListener("click", guard(async () => {
         await send({ kind: "killEntity", id: selectedEnt() });
@@ -868,8 +950,14 @@
         const id = selectedEnt();
         const body = await api("/api/campaigns/" + encodeURIComponent(campaignId) + "/effective/" + encodeURIComponent(id));
         const lines = Object.entries(body.stats || {}).map(([stat, info]) => {
-          const why = (info.applied || []).map((mod) => (mod.value >= 0 ? "+" : "") + mod.value + " " + mod.from).join(", ");
-          const ignored = (info.ignored || []).map((mod) => mod.from + " stacking").join(", ");
+          const why = (info.applied || []).map((mod) => {
+            const src = mod.source ? " [" + mod.source.kind + " " + mod.source.name + "]" : "";
+            return (mod.value >= 0 ? "+" : "") + mod.value + " " + mod.from + src;
+          }).join(", ");
+          const ignored = (info.ignored || []).map((mod) => {
+            const src = mod.source ? " [" + mod.source.kind + " " + mod.source.name + "]" : "";
+            return mod.from + src + " stacking";
+          }).join(", ");
           return stat + " " + info.value + " (base " + info.base + ")" + (why ? " " + why : "") + (ignored ? " ignored: " + ignored : "");
         });
         $("stats-view").textContent = lines.join("\n") || "no stats";

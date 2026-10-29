@@ -12,6 +12,35 @@ function creatureOf(state: WorldState, id: string): CreatureEntity | undefined {
   return entity;
 }
 
+interface Bearer {
+  kind: "entity" | "map";
+  id: string;
+  effects: EffectInstance[];
+}
+
+function bearerOf(state: WorldState, id: string): Bearer | undefined {
+  const entity = state.entities[id];
+  if (entity) {
+    if (isCreature(entity)) {
+      return { kind: "entity", id, effects: entity.fields.effects };
+    }
+    return { kind: "entity", id, effects: entity.fields.effects ?? [] };
+  }
+  const map = state.maps[id];
+  if (map) {
+    return { kind: "map", id, effects: map.effects ?? [] };
+  }
+  return undefined;
+}
+
+function writeEffects(writer: DraftWriter, bearer: Bearer, next: EffectInstance[], note: string): void {
+  if (bearer.kind === "map") {
+    writer.set(["maps", bearer.id, "effects"], next);
+    return;
+  }
+  writer.engineSet(bearer.id, "fields.effects", next, note);
+}
+
 function isTemplateSpec(effect: AddEffectSpec): effect is { templateId: string; value?: number } {
   return "templateId" in effect && !("slug" in effect);
 }
@@ -57,14 +86,12 @@ export function applyAddEffect(
   effectId: string,
   valueOverride?: number,
 ): { ok: true; type: string; payload: unknown; effect?: EffectInstance } | { ok: false; detail: string; reason?: "unknownRef" | "invariant" | "schema" } {
-  const entity = creatureOf(writer.working, target);
-  if (!writer.working.entities[target]) {
+  const bearer = bearerOf(writer.working, target);
+  if (!bearer) {
     return { ok: false, reason: "unknownRef", detail: `unknown entity ${target}` };
   }
-  if (!entity) {
-    return { ok: false, reason: "invariant", detail: `entity ${target} cannot have effects` };
-  }
-  if (typeof spec === "string" && spec === RAISE_A_SHIELD && entity.fields.shield) {
+  const entity = creatureOf(writer.working, target);
+  if (typeof spec === "string" && spec === RAISE_A_SHIELD && entity?.fields.shield) {
     valueOverride = valueOverride ?? entity.fields.shield.hardness;
   }
   const built = buildEffect(spec, effectId, valueOverride, target);
@@ -76,13 +103,13 @@ export function applyAddEffect(
     (incoming.kind === "condition" && isConditionSlug(incoming.slug) && incoming.value !== undefined) ||
     (incoming.slug === "test-nauseated" && incoming.value !== undefined);
   if (valuedCondition) {
-    const existing = entity.fields.effects.find((effect) => effect.slug === incoming.slug);
+    const existing = bearer.effects.find((effect) => effect.slug === incoming.slug);
     if (existing) {
       const from = existing.value ?? 0;
       const to = Math.max(from, incoming.value ?? 0);
       if (to !== from) {
-        const next = entity.fields.effects.map((effect) => (effect.id === existing.id ? { ...effect, value: to } : effect));
-        writer.engineSet(target, "fields.effects", next, `effects pinned, ${incoming.slug} not changed`);
+        const next = bearer.effects.map((effect) => (effect.id === existing.id ? { ...effect, value: to } : effect));
+        writeEffects(writer, bearer, next, `effects pinned, ${incoming.slug} not changed`);
       }
       return {
         ok: true,
@@ -92,8 +119,8 @@ export function applyAddEffect(
       };
     }
   }
-  const next = [...entity.fields.effects, incoming];
-  writer.engineSet(target, "fields.effects", next, `effects pinned, ${incoming.slug} not added`);
+  const next = [...bearer.effects, incoming];
+  writeEffects(writer, bearer, next, `effects pinned, ${incoming.slug} not added`);
   return {
     ok: true,
     type: "addEffect",
@@ -108,21 +135,18 @@ export function applyRemoveEffect(
   which: { effectId?: string; slug?: string },
   reason: "command" | "expired" | "hook" = "command",
 ): { ok: true; type: string; payload: unknown } | { ok: false; detail: string; reason?: "unknownRef" | "invariant" } {
-  const entity = creatureOf(writer.working, target);
-  if (!writer.working.entities[target]) {
+  const bearer = bearerOf(writer.working, target);
+  if (!bearer) {
     return { ok: false, reason: "unknownRef", detail: `unknown entity ${target}` };
   }
-  if (!entity) {
-    return { ok: false, reason: "invariant", detail: `entity ${target} cannot have effects` };
-  }
-  const found = entity.fields.effects.find((effect) =>
+  const found = bearer.effects.find((effect) =>
     which.effectId ? effect.id === which.effectId : which.slug ? effect.slug === which.slug : false,
   );
   if (!found) {
     return { ok: false, reason: "unknownRef", detail: `unknown effect ${which.effectId ?? which.slug ?? ""}` };
   }
-  const next = entity.fields.effects.filter((effect) => effect.id !== found.id);
-  writer.engineSet(target, "fields.effects", next, `effects pinned, ${found.slug} not removed`);
+  const next = bearer.effects.filter((effect) => effect.id !== found.id);
+  writeEffects(writer, bearer, next, `effects pinned, ${found.slug} not removed`);
   return {
     ok: true,
     type: "removeEffect",
@@ -136,14 +160,11 @@ export function applyAdjustEffect(
   which: { effectId?: string; slug?: string },
   by: number,
 ): { ok: true; type: string; payload: unknown; removed: boolean } | { ok: false; detail: string; reason?: "unknownRef" | "invariant" } {
-  const entity = creatureOf(writer.working, target);
-  if (!writer.working.entities[target]) {
+  const bearer = bearerOf(writer.working, target);
+  if (!bearer) {
     return { ok: false, reason: "unknownRef", detail: `unknown entity ${target}` };
   }
-  if (!entity) {
-    return { ok: false, reason: "invariant", detail: `entity ${target} cannot have effects` };
-  }
-  const found = entity.fields.effects.find((effect) =>
+  const found = bearer.effects.find((effect) =>
     which.effectId ? effect.id === which.effectId : which.slug ? effect.slug === which.slug : false,
   );
   if (!found) {
@@ -158,8 +179,8 @@ export function applyAdjustEffect(
   const from = found.value ?? 0;
   const to = from + by;
   if (to <= 0) {
-    const next = entity.fields.effects.filter((effect) => effect.id !== found.id);
-    writer.engineSet(target, "fields.effects", next, `effects pinned, ${found.slug} not removed`);
+    const next = bearer.effects.filter((effect) => effect.id !== found.id);
+    writeEffects(writer, bearer, next, `effects pinned, ${found.slug} not removed`);
     return {
       ok: true,
       type: "removeEffect",
@@ -167,8 +188,8 @@ export function applyAdjustEffect(
       removed: true,
     };
   }
-  const next = entity.fields.effects.map((effect) => (effect.id === found.id ? { ...effect, value: to } : effect));
-  writer.engineSet(target, "fields.effects", next, `effects pinned, ${found.slug} not changed`);
+  const next = bearer.effects.map((effect) => (effect.id === found.id ? { ...effect, value: to } : effect));
+  writeEffects(writer, bearer, next, `effects pinned, ${found.slug} not changed`);
   return {
     ok: true,
     type: "effectChanged",

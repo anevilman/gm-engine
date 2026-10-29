@@ -12,6 +12,28 @@ const PLAYER_ONLY = new Set<Command["kind"]>([
   "undo",
   "rewind",
   "killEntity",
+  "cancelAction",
+]);
+
+const ALLOWED_WHILE_PENDING = new Set<Command["kind"]>([
+  "say",
+  "narrate",
+  "editNotes",
+  "override",
+  "pin",
+  "unpin",
+  "undo",
+  "rewind",
+  "resolveDecision",
+  "cancelAction",
+]);
+
+const ENGINE_ACTIONS = new Set<Command["kind"]>([
+  "castSpell",
+  "raiseShield",
+  "damage",
+  "startTurn",
+  "endTurn",
 ]);
 
 const SENSELESS_OVERRIDE = new Set<Command["kind"]>(["say", "narrate", "roll", "rollCheck"]);
@@ -64,7 +86,26 @@ export function isSenselessOverride(kind: Command["kind"]): boolean {
  * `pinnedByPlayer` and `useEngineAction`. Callers that need that behaviour
  * must not send the inner command through this function as-is.
  */
+function aiOwnsDecider(state: WorldState, _cmd: Extract<Command, { kind: "resolveDecision" }>): boolean {
+  const decider = state.pending?.paused?.decision.decider;
+  if (!decider) {
+    return false;
+  }
+  if (decider.kind === "gm") {
+    return true;
+  }
+  const entity = state.entities[decider.entity];
+  return entity?.controller.kind === "gm";
+}
+
 export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Command): PolicyDecision {
+  if ((cmd.kind === "resolveDecision" || cmd.kind === "cancelAction") && state.pending === null) {
+    return { deny: "noPendingAction" };
+  }
+  if (state.pending !== null && !ALLOWED_WHILE_PENDING.has(cmd.kind)) {
+    return { deny: "actionPending" };
+  }
+
   if (cmd.kind === "override") {
     if (source === "engine") {
       return { deny: "requiresOverride" };
@@ -135,6 +176,29 @@ export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Co
       return { deny: "useEngineAction" };
     }
     return "allow";
+  }
+
+  if (cmd.kind === "resolveDecision") {
+    if (source === "player") {
+      return "allow";
+    }
+    if (source === "ai" && aiOwnsDecider(state, cmd)) {
+      return "allow";
+    }
+    return { deny: "useEngineAction" };
+  }
+
+  if (ENGINE_ACTIONS.has(cmd.kind)) {
+    if (source === "player") {
+      return "allow";
+    }
+    if (source === "ai") {
+      if (inEncounter(state)) {
+        return { deny: "useEngineAction" };
+      }
+      return "allow";
+    }
+    return { deny: "useEngineAction" };
   }
 
   if (cmd.kind === "roll" || cmd.kind === "rollCheck") {

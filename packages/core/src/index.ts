@@ -13,6 +13,20 @@ export {
   parseSlash,
 } from "./commands/index.ts";
 export { applyDamage, execute } from "./execute.ts";
+export { MAX_STEP_DEPTH, MAX_STEPS_PER_ACTION } from "./rules/steps.ts";
+export {
+  RAISE_A_SHIELD,
+  TEST_FORTUNE,
+  TEST_LOOP,
+  TEST_MISFORTUNE,
+  TEST_NAUSEATED,
+  TEST_RULING,
+  TEST_VENOM_BOLT,
+  catalogEffectSlugs,
+  instantiateRaiseAShield,
+  instantiateTestEffect,
+  instantiateTestNauseated,
+} from "./rules/test-content.ts";
 export { fold } from "./fold.ts";
 export { hardInvariants } from "./invariants.ts";
 export {
@@ -49,18 +63,21 @@ export type {
   CommandResult,
   ConditionInstance,
   CreatureFields,
+  DecisionRequest,
   EffectInstance,
   EffectiveStat,
   Entity,
   EntityId,
   Encounter,
   GameEvent,
+  Hook,
   Location,
   MapId,
   MapNode,
   Modifier,
   Notes,
   Patch,
+  PendingAction,
   PolicyDecision,
   RejectReason,
   RewindDirective,
@@ -68,6 +85,8 @@ export type {
   RngState,
   SkippedWrite,
   Source,
+  Step,
+  StepAtom,
   Visibility,
   WorldState,
 } from "./types.ts";

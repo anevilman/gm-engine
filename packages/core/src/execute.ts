@@ -1,22 +1,21 @@
 import { canonicalJson, normalizeState } from "./canonical.ts";
 import { parseEnvelope } from "./commands/schemas.ts";
-import { DraftWriter, type EventDraft } from "./draft.ts";
+import { DraftWriter, Session, type EventDraft } from "./draft.ts";
 import { hardInvariants } from "./invariants.ts";
 import { hasEffect, isCreature, perceiversFor, resolveMapId, validateLocation } from "./location.ts";
 import { applyPatches, recordSet } from "./patch.ts";
 import { isPlayerOnly, isSenselessOverride, policy } from "./policy.ts";
 import { degreeOf } from "./rules/check.ts";
-import { instantiateCondition, isConditionSlug } from "./rules/conditions.ts";
-import {
-  afterDamage,
-  afterDyingChanged,
-  removeFromInitiative,
-  type ConsequenceSink,
-} from "./rules/consequences.ts";
+import { instantiateCondition } from "./rules/conditions.ts";
+import { afterDamage, afterDyingChanged, removeFromInitiative } from "./rules/consequences.ts";
 import { applyDamage as writeDamage, type DamageOpts } from "./rules/damage.ts";
 import { parseFormula, rollTerms } from "./rules/dice.ts";
 import { effective } from "./rules/effective.ts";
+import { applyAddEffect, creatureActions } from "./rules/effects.ts";
 import { int } from "./rules/rng.ts";
+import { cloneSteps, damageSteps, raiseShieldSteps, spellSteps } from "./rules/test-content.ts";
+import { collectTurnWork, hydrateAtoms, runQueue, turnTimingSteps, validateAtom, type QueueOpts } from "./rules/steps.ts";
+import { resolveParams } from "./rules/placeholders.ts";
 import { emptyNotes, isCreatureKind, materializeFreeform, validateEntity, validateMapNode } from "./state.ts";
 import {
   WORLD_MAP_ID,
@@ -31,10 +30,13 @@ import {
   type Entity,
   type GameEvent,
   type Modifier,
+  type PendingAction,
   type RejectReason,
   type RollRecord,
   type Selector,
   type Source,
+  type Step,
+  type StepAtom,
   type Visibility,
   type WorldState,
   cmdId,
@@ -80,68 +82,27 @@ function unique(ids: readonly (string | null | undefined)[]): string[] {
   return out;
 }
 
-class Session implements ConsequenceSink {
-  working: WorldState;
-  drafts: EventDraft[] = [];
-  warnings: string[] = [];
-  private consequenceN = 0;
+const NOT_OVERRIDABLE = new Set<Command["kind"]>([
+  "castSpell",
+  "raiseShield",
+  "damage",
+  "startTurn",
+  "endTurn",
+  "resolveDecision",
+  "cancelAction",
+]);
 
-  constructor(
-    readonly cmdId: string,
-    state: WorldState,
-    readonly asOverride: boolean,
-  ) {
-    this.working = state;
-  }
-
-  begin(): DraftWriter {
-    return new DraftWriter(this.working, this.asOverride);
-  }
-
-  nextConsequenceId(): string {
-    this.consequenceN += 1;
-    return `${this.cmdId}:c${this.consequenceN}`;
-  }
-
-  commit(
-    writer: DraftWriter,
-    meta: {
-      type: string;
-      payload: unknown;
-      eventCmdId: string;
-      perceiverMapIds: string[];
-      actorEntityId?: string;
-      source?: Source;
-      actor?: Actor;
-      authority?: Authority;
-      causedBy?: number;
-    },
-  ): void {
-    this.working = writer.working;
-    this.warnings.push(...writer.warnings);
-    const snap = writer.snapshot();
-    const draft: EventDraft = {
-      type: meta.type,
-      payload: meta.payload,
-      patches: snap.patches,
-      inversePatches: snap.inversePatches,
-      source: meta.source ?? "engine",
-      actor: meta.actor ?? { kind: "engine" },
-      authority: meta.authority ?? "engine",
-      dice: snap.dice,
-      skipped: snap.skipped,
-      perceiverMapIds: unique(meta.perceiverMapIds),
-      eventCmdId: meta.eventCmdId,
-    };
-    if (meta.actorEntityId !== undefined) {
-      draft.actorEntityId = meta.actorEntityId;
-    }
-    if (meta.causedBy !== undefined) {
-      draft.causedBy = meta.causedBy;
-    }
-    this.drafts.push(draft);
-  }
-}
+const ENGINE_QUEUE = new Set<Command["kind"]>([
+  "castSpell",
+  "raiseShield",
+  "damage",
+  "startTurn",
+  "endTurn",
+  "resolveDecision",
+  "cancelAction",
+  "addEffect",
+  "removeEffect",
+]);
 
 function splitPath(path: string): string[] | null {
   const parts = path.split(".");
@@ -180,14 +141,6 @@ function selectorForStat(stat: string): Selector {
     return selectorForStat(stat.slice(3));
   }
   return "all-checks";
-}
-
-function isTemplateSpec(effect: AddEffectSpec): effect is { templateId: string; value?: number } {
-  return "templateId" in effect && !("slug" in effect);
-}
-
-function isShorthand(effect: AddEffectSpec): effect is { slug: string; value?: number } {
-  return "slug" in effect && !("hooks" in effect) && !("kind" in effect) && !("duration" in effect);
 }
 
 function planCommand(
@@ -540,52 +493,16 @@ function planCommand(
 
 function planAddEffect(
   writer: DraftWriter,
-  state: WorldState,
+  _state: WorldState,
   target: string,
   spec: AddEffectSpec,
   cmdIdValue: string,
 ): CommandResult | { type: string; payload: unknown } {
-  const entity = creatureOf(state, target);
-  if (!state.entities[target]) {
-    return reject("unknownRef", `unknown entity ${target}`);
+  const added = applyAddEffect(writer, target, spec, `eff_${cmdIdValue}`);
+  if (!added.ok) {
+    return reject(added.reason ?? "schema", added.detail);
   }
-  if (!entity) {
-    return reject("invariant", `entity ${target} cannot have effects`);
-  }
-  if (isTemplateSpec(spec)) {
-    return reject("invariant", "template effects arrive in M4");
-  }
-  let incoming: EffectInstance;
-  if (isShorthand(spec)) {
-    if (!isConditionSlug(spec.slug)) {
-      return reject("schema", `unknown condition ${spec.slug}`);
-    }
-    incoming = instantiateCondition(`eff_${cmdIdValue}`, spec.slug, spec.value);
-  } else {
-    incoming = { ...(spec as Omit<EffectInstance, "id">), id: `eff_${cmdIdValue}` };
-  }
-  const valuedCondition = incoming.kind === "condition" && isConditionSlug(incoming.slug) && incoming.value !== undefined;
-  if (valuedCondition) {
-    const existing = entity.fields.effects.find((effect) => effect.slug === incoming.slug);
-    if (existing) {
-      const from = existing.value ?? 0;
-      const to = Math.max(from, incoming.value ?? 0);
-      if (to !== from) {
-        const next = entity.fields.effects.map((effect) => (effect.id === existing.id ? { ...effect, value: to } : effect));
-        writer.engineSet(target, "fields.effects", next, `effects pinned, ${incoming.slug} not changed`);
-      }
-      return {
-        type: "effectChanged",
-        payload: { kind: "effectChanged", target, effectId: existing.id, from, to },
-      };
-    }
-  }
-  const next = [...entity.fields.effects, incoming];
-  writer.engineSet(target, "fields.effects", next, `effects pinned, ${incoming.slug} not added`);
-  return {
-    type: "addEffect",
-    payload: { kind: "effectAdded", target, effect: incoming },
-  };
+  return { type: added.type, payload: added.payload };
 }
 
 function wouldCycle(state: WorldState, startId: string): boolean {
@@ -753,6 +670,352 @@ function fromPolicy(decision: ReturnType<typeof policy>): CommandResult | null {
   return reject(reason, detail);
 }
 
+function stampRoot(opts: QueueOpts, env: CommandEnvelope, authority: Authority): QueueOpts {
+  return {
+    ...opts,
+    rootSource: env.source,
+    rootActor: env.actor,
+    rootAuthority: authority,
+  };
+}
+
+function finishQueue(state: WorldState, session: Session, _env: CommandEnvelope, halt: ReturnType<typeof runQueue>, visibility: Visibility): CommandResult {
+  if (!halt.ok) {
+    return reject(halt.reason, halt.detail);
+  }
+  return finalize(state, session, visibility);
+}
+
+function runEngineAction(
+  state: WorldState,
+  env: CommandEnvelope,
+  command: Command,
+  authority: Authority,
+  visibility: Visibility,
+): CommandResult {
+  const session = new Session(env.cmdId, state, false);
+  const rootSeq = state.version + 1;
+
+  if (command.kind === "addEffect") {
+    const halt = runQueue(
+      session,
+      stampRoot(
+        {
+          actor: command.target,
+          rootSeq,
+          queue: [{ id: "add", kind: "addEffect", depth: 0, params: { target: command.target, effect: command.effect } }],
+        },
+        env,
+        authority,
+      ),
+    );
+    return finishQueue(state, session, env, halt, visibility);
+  }
+  if (command.kind === "removeEffect") {
+    const halt = runQueue(
+      session,
+      stampRoot(
+        {
+          actor: command.target,
+          rootSeq,
+          queue: [
+            {
+              id: "rm",
+              kind: "removeEffect",
+              depth: 0,
+              params: { target: command.target, effectId: command.effectId },
+            },
+          ],
+        },
+        env,
+        authority,
+      ),
+    );
+    return finishQueue(state, session, env, halt, visibility);
+  }
+  if (command.kind === "castSpell") {
+    const actor = creatureOf(state, command.actor);
+    if (!state.entities[command.actor]) {
+      return reject("unknownRef", `unknown entity ${command.actor}`);
+    }
+    if (!actor) {
+      return reject("invariant", `entity ${command.actor} cannot cast`);
+    }
+    const built = spellSteps(command.spell, command.target);
+    if ("ok" in built) {
+      return reject("schema", built.detail);
+    }
+    const halt = runQueue(
+      session,
+      stampRoot(
+        {
+          actor: command.actor,
+          rootSeq,
+          queue: cloneSteps(built),
+          wrapRoot: {
+            type: "castSpell",
+            payload: command,
+            perceiverMapIds: unique([resolveMapId(state, command.actor), command.target ? resolveMapId(state, command.target) : undefined]),
+            actorEntityId: command.actor,
+          },
+        },
+        env,
+        authority,
+      ),
+    );
+    return finishQueue(state, session, env, halt, visibility);
+  }
+  if (command.kind === "raiseShield") {
+    const actor = creatureOf(state, command.actor);
+    if (!state.entities[command.actor]) {
+      return reject("unknownRef", `unknown entity ${command.actor}`);
+    }
+    if (!actor?.fields.shield) {
+      return reject("invariant", `entity ${command.actor} has no shield`);
+    }
+    const halt = runQueue(
+      session,
+      stampRoot(
+        {
+          actor: command.actor,
+          rootSeq,
+          queue: cloneSteps(raiseShieldSteps()),
+          wrapRoot: {
+            type: "raiseShield",
+            payload: command,
+            perceiverMapIds: unique([resolveMapId(state, command.actor)]),
+            actorEntityId: command.actor,
+          },
+        },
+        env,
+        authority,
+      ),
+    );
+    return finishQueue(state, session, env, halt, visibility);
+  }
+  if (command.kind === "damage") {
+    if (!state.entities[command.target]) {
+      return reject("unknownRef", `unknown entity ${command.target}`);
+    }
+    const hasFormula = command.formula !== undefined;
+    const hasAmount = command.amount !== undefined;
+    if (hasFormula === hasAmount) {
+      return reject("schema", "damage needs exactly one of formula or amount");
+    }
+    const halt = runQueue(
+      session,
+      stampRoot(
+        {
+          actor: command.target,
+          rootSeq,
+          queue: damageSteps({
+            target: command.target,
+            formula: command.formula,
+            amount: command.amount,
+            type: command.type,
+            nonlethal: command.nonlethal,
+          }),
+          wrapRoot: {
+            type: "damage",
+            payload: command,
+            perceiverMapIds: unique([resolveMapId(state, command.target)]),
+            actorEntityId: command.target,
+          },
+        },
+        env,
+        authority,
+      ),
+    );
+    return finishQueue(state, session, env, halt, visibility);
+  }
+  if (command.kind === "startTurn" || command.kind === "endTurn") {
+    const actor = creatureOf(state, command.actor);
+    if (!state.entities[command.actor]) {
+      return reject("unknownRef", `unknown entity ${command.actor}`);
+    }
+    if (!actor) {
+      return reject("invariant", `entity ${command.actor} has no turn`);
+    }
+    const point = command.kind === "startTurn" ? "turnStart" : "turnEnd";
+    const work = collectTurnWork(state, command.actor, point);
+    const writer = session.begin();
+    if (command.kind === "startTurn") {
+      writer.engineSet(command.actor, "fields.actions", { left: 3, reaction: true }, "actions pinned, turn reset skipped");
+    }
+    for (const tick of work.ticks) {
+      writer.engineSet(tick.entityId, "fields.effects", tick.effects, "effects pinned, duration tick skipped");
+    }
+    const queue = turnTimingSteps(writer.working, command.actor, point, work);
+    const pending: PendingAction = { rootSeq, actor: command.actor, queue, stepsRun: 0 };
+    writer.set(["pending"], queue.length > 0 ? pending : null);
+    session.commit(writer, {
+      type: command.kind === "startTurn" ? "turnStarted" : "turnEnded",
+      payload: { kind: command.kind === "startTurn" ? "turnStarted" : "turnEnded", actor: command.actor },
+      eventCmdId: env.cmdId,
+      perceiverMapIds: unique([resolveMapId(writer.working, command.actor)]),
+      actorEntityId: command.actor,
+      source: env.source,
+      actor: env.actor,
+      authority,
+    });
+    if (queue.length === 0) {
+      return finalize(state, session, visibility);
+    }
+    const halt = runQueue(
+      session,
+      stampRoot({ actor: command.actor, rootSeq, causedBy: rootSeq }, env, authority),
+    );
+    return finishQueue(state, session, env, halt, visibility);
+  }
+  if (command.kind === "cancelAction") {
+    const pending = state.pending;
+    if (!pending) {
+      return reject("noPendingAction", "no pending action");
+    }
+    if (pending.rootSeq !== command.rootSeq) {
+      return reject("badDecision", "rootSeq does not match the pending action");
+    }
+    const writer = session.begin();
+    writer.set(["pending"], null);
+    session.commit(writer, {
+      type: "actionCancelled",
+      payload: { kind: "actionCancelled", rootSeq: command.rootSeq, why: "cancelAction" },
+      eventCmdId: env.cmdId,
+      perceiverMapIds: unique([resolveMapId(state, pending.actor)]),
+      actorEntityId: pending.actor,
+      source: env.source,
+      actor: env.actor,
+      authority,
+      causedBy: pending.rootSeq,
+    });
+    return finalize(state, session, visibility);
+  }
+  if (command.kind === "resolveDecision") {
+    return runResolve(state, session, env, command, authority, visibility);
+  }
+  return reject("schema", `unsupported engine action ${command.kind}`);
+}
+
+function runResolve(
+  state: WorldState,
+  session: Session,
+  env: CommandEnvelope,
+  command: Extract<Command, { kind: "resolveDecision" }>,
+  authority: Authority,
+  visibility: Visibility,
+): CommandResult {
+  const pending = state.pending;
+  if (!pending?.paused) {
+    return reject("noPendingAction", "no pending decision");
+  }
+  if (pending.rootSeq !== command.rootSeq || pending.paused.decision.id !== command.decisionId) {
+    return reject("badDecision", "decision does not match the pending action");
+  }
+  const decision = pending.paused.decision;
+  const next: PendingAction = JSON.parse(JSON.stringify(pending)) as PendingAction;
+  delete next.paused;
+  const context = decision.context as Record<string, unknown> | undefined;
+  const kind = context && typeof context["kind"] === "string" ? context["kind"] : undefined;
+  let optionId: string | undefined;
+  let atoms: StepAtom[] = [];
+  if ("optionId" in command.answer) {
+    optionId = command.answer.optionId;
+    const option = decision.options?.find((item) => item.id === optionId);
+    if (!option) {
+      return reject("badDecision", `unknown option ${optionId}`);
+    }
+    atoms = option.steps.map((step) => ({ kind: step.kind, params: step.params, ...(step.on ? { on: step.on } : {}) })) as StepAtom[];
+  } else {
+    for (const atom of command.answer.steps) {
+      const err = validateAtom(atom, decision.allowed, decision.bounds);
+      if (err) {
+        return reject("badDecision", err);
+      }
+    }
+    atoms = command.answer.steps;
+  }
+
+  const writer = session.begin();
+  if (kind === "hookOrder") {
+    const ids = Array.isArray(context?.["effectIds"]) ? (context["effectIds"] as string[]) : [];
+    next.reactionOrder = optionId === "order-1-0" ? [ids[1] ?? ids[0] ?? "", ids[0] ?? ""] : ids;
+  }
+  if (kind === "reaction") {
+    const effectId = String(context?.["effectId"] ?? "");
+    const bearerId = String(context?.["bearerId"] ?? "");
+    const stepId = String(context?.["stepId"] ?? "");
+    const reduceBy = Number(context?.["reduceBy"] ?? 0);
+    const amount = Number(context?.["amount"] ?? 0);
+    const damageType = typeof context?.["damageType"] === "string" ? context["damageType"] : "untyped";
+    const offer = Array.isArray(context?.["offer"]) ? (context["offer"] as StepAtom[]) : [];
+    next.consumedReactionEffects = [...(next.consumedReactionEffects ?? []), effectId];
+    next.answeredStepIds = [...(next.answeredStepIds ?? []), stepId];
+    if (optionId === "use") {
+      const bearer = creatureOf(writer.working, bearerId);
+      const still = bearer?.fields.effects.some((effect) => effect.id === effectId);
+      const hasReaction = bearer ? creatureActions(bearer).reaction : false;
+      if (!bearer || !still || !hasReaction) {
+        writer.warnings.push("reaction no longer valid; continuing without it");
+      } else {
+        writer.engineSet(
+          bearerId,
+          "fields.actions",
+          { left: creatureActions(bearer).left, reaction: false },
+          "actions pinned, reaction not spent",
+        );
+        const remaining = Math.max(0, amount - reduceBy);
+        const current = next.queue[0];
+        if (current && current.kind === "applyDamage") {
+          current.params["amount"] = remaining;
+          current.params["afterIwr"] = remaining;
+        }
+        const hydrated = hydrateAtoms(offer, (current?.depth ?? 0) + 1, "rx_");
+        const filled: Step[] = hydrated.map((step) => ({
+          ...step,
+          params: resolveParams(step.params, {
+            state: writer.working,
+            actor: pending.actor,
+            self: bearerId,
+            target: bearerId,
+            remaining,
+            damageType,
+            effect: bearer.fields.effects.find((effect) => effect.id === effectId),
+          }),
+        }));
+        next.queue = [...filled, ...next.queue];
+      }
+    }
+  } else if (atoms.length > 0 && kind !== "hookOrder") {
+    const hydrated = hydrateAtoms(atoms, 0, "ans_");
+    next.queue = [...hydrated, ...next.queue];
+  }
+
+  writer.set(["pending"], next.queue.length > 0 || next.paused ? next : null);
+  session.commit(writer, {
+    type: "decisionResolved",
+    payload: { kind: "decisionResolved", decisionId: command.decisionId, answer: command.answer },
+    eventCmdId: env.cmdId,
+    perceiverMapIds: unique([resolveMapId(writer.working, pending.actor)]),
+    actorEntityId: pending.actor,
+    source: env.source,
+    actor: env.actor,
+    authority,
+    causedBy: pending.rootSeq,
+  });
+  if (writer.working.pending === null) {
+    return finalize(state, session, visibility);
+  }
+  const halt = runQueue(
+    session,
+    stampRoot(
+      { actor: pending.actor, rootSeq: pending.rootSeq, causedBy: pending.rootSeq, cancelOnPreFail: true },
+      env,
+      authority,
+    ),
+  );
+  return finishQueue(state, session, env, halt, visibility);
+}
+
 function fireActionConsequences(session: Session, command: Command): void {
   if (command.kind === "killEntity") {
     // Only leave initiative if the kill actually landed (a pinned `fields.effects` skips it).
@@ -855,8 +1118,8 @@ export function execute(state: WorldState, input: CommandEnvelope | unknown): Co
     if (inner.kind === "override" || inner.kind === "undo" || inner.kind === "rewind") {
       return reject("schema", `cannot override ${inner.kind}`);
     }
-    if (isSenselessOverride(inner.kind)) {
-      return reject("schema", `overriding ${inner.kind} makes no sense`);
+    if (isSenselessOverride(inner.kind) || NOT_OVERRIDABLE.has(inner.kind)) {
+      return reject("schema", `overriding ${inner.kind} makes no sense; use setField/addEffect override`);
     }
     if (env.source === "ai" && isPlayerOnly(inner.kind)) {
       return reject("requiresOverride", "only a player can do that");
@@ -900,7 +1163,11 @@ export function execute(state: WorldState, input: CommandEnvelope | unknown): Co
   if (env.command.kind === "roll") {
     visibility = env.command.visibility ?? (env.source === "ai" ? "gm" : env.visibility);
   }
-  return runPlanned(state, env, env.command, false, authorityFor(env.source, false), visibility);
+  const authority = authorityFor(env.source, false);
+  if (ENGINE_QUEUE.has(env.command.kind)) {
+    return runEngineAction(state, env, env.command, authority, visibility);
+  }
+  return runPlanned(state, env, env.command, false, authority, visibility);
 }
 
 /**

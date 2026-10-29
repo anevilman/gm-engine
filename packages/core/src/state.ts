@@ -106,12 +106,107 @@ export const ModifierDefSchema = z
   .strict();
 
 /** M2: only the modifier hook kind. before/after/timing/reaction arrive in M3. */
-export const HookSchema = z
+export const StepKindSchema = z.enum([
+  "spendActions",
+  "check",
+  "rollDamage",
+  "applyDamage",
+  "heal",
+  "addEffect",
+  "removeEffect",
+  "adjustEffect",
+  "startDying",
+  "knockOut",
+  "die",
+  "reaction",
+  "needsDecision",
+]);
+
+export const HookWhenSchema = z
   .object({
-    kind: z.literal("modifier"),
-    mod: ModifierDefSchema,
+    self: z.enum(["actor", "target"]).optional(),
+    damageType: z.string().min(1).optional(),
+    trait: z.string().min(1).optional(),
+    degree: z.array(z.enum(["critFailure", "failure", "success", "critSuccess"])).optional(),
   })
   .strict();
+
+const IwrEntrySchema = z.object({ type: z.string().min(1), value: z.number().finite() }).strict();
+
+export const BeforeOpSchema = z.discriminatedUnion("op", [
+  z
+    .object({
+      op: z.literal("rollTwice"),
+      keep: z.enum(["higher", "lower"]),
+      tag: z.enum(["fortune", "misfortune"]),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("iwr"),
+      immunity: z.array(z.string().min(1)).optional(),
+      weakness: z.array(IwrEntrySchema).optional(),
+      resistance: z.array(IwrEntrySchema).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("reduceDamage"),
+      by: z.union([z.number().finite(), z.literal("$value")]),
+      type: z.string().min(1).optional(),
+    })
+    .strict(),
+]);
+
+export const StepAtomSchema: z.ZodType<{
+  kind: z.infer<typeof StepKindSchema>;
+  params: Record<string, unknown>;
+  on?: Partial<Record<"critFailure" | "failure" | "success" | "critSuccess" | "hit" | "miss" | "always", unknown[]>>;
+}> = z.lazy(() =>
+  z
+    .object({
+      kind: StepKindSchema,
+      params: z.record(z.string(), z.unknown()),
+      on: z.record(z.string(), z.array(StepAtomSchema)).optional(),
+    })
+    .strict(),
+);
+
+export const HookSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("modifier"), mod: ModifierDefSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("before"),
+      on: StepKindSchema,
+      when: HookWhenSchema.optional(),
+      op: BeforeOpSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("after"),
+      on: StepKindSchema,
+      when: HookWhenSchema.optional(),
+      push: z.array(StepAtomSchema),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("timing"),
+      at: z.enum(["turnStart", "turnEnd", "expire"]),
+      push: z.array(StepAtomSchema),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("reaction"),
+      on: StepKindSchema,
+      when: HookWhenSchema.optional(),
+      offer: z.array(StepAtomSchema),
+      label: z.string().min(1),
+    })
+    .strict(),
+]);
 
 export const DurationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unlimited") }).strict(),
@@ -157,6 +252,69 @@ export const EffectInstanceSchema = z
   .strict();
 
 export const EffectBodySchema = EffectInstanceSchema.omit({ id: true });
+
+const OutcomeKeySchema = z.enum(["critFailure", "failure", "success", "critSuccess", "hit", "miss", "always"]);
+
+export const StepSchema: z.ZodType<{
+  id: string;
+  kind: z.infer<typeof StepKindSchema>;
+  params: Record<string, unknown>;
+  depth: number;
+  on?: Partial<Record<z.infer<typeof OutcomeKeySchema>, unknown[]>>;
+}> = z.lazy(() =>
+  z
+    .object({
+      id: z.string().min(1),
+      kind: StepKindSchema,
+      params: z.record(z.string(), z.unknown()),
+      depth: z.number().int().nonnegative(),
+      on: z.record(OutcomeKeySchema, z.array(StepSchema)).optional(),
+    })
+    .strict(),
+);
+
+export const DecisionOptionSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    steps: z.array(StepSchema),
+  })
+  .strict();
+
+export const DecisionRequestSchema = z
+  .object({
+    id: z.string().min(1),
+    prompt: z.string().min(1),
+    rulesText: z.string().optional(),
+    context: z.unknown(),
+    allowed: z.array(StepKindSchema),
+    options: z.array(DecisionOptionSchema).optional(),
+    bounds: z.record(z.string(), z.unknown()).optional(),
+    decider: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("controller"), entity: z.string().min(1) }).strict(),
+      z.object({ kind: z.literal("gm") }).strict(),
+    ]),
+  })
+  .strict();
+
+export const PendingActionSchema = z
+  .object({
+    rootSeq: z.number().int().nonnegative(),
+    actor: z.string().min(1),
+    queue: z.array(StepSchema),
+    paused: z
+      .object({
+        stepId: z.string().min(1),
+        decision: DecisionRequestSchema,
+      })
+      .strict()
+      .optional(),
+    stepsRun: z.number().int().nonnegative(),
+    answeredStepIds: z.array(z.string().min(1)).optional(),
+    consumedReactionEffects: z.array(z.string().min(1)).optional(),
+    reactionOrder: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
 
 const StrikeSchema = z
   .object({
@@ -209,6 +367,27 @@ export const CreatureFieldsSchema = z
     gold: z.number().finite().optional(),
     inventory: z.unknown().optional(),
     rest: z.unknown().optional(),
+    actions: z
+      .object({
+        left: z.number().int(),
+        reaction: z.boolean(),
+      })
+      .strict()
+      .optional(),
+    spellcasting: z
+      .object({
+        attack: z.number().finite(),
+        dc: z.number().finite(),
+      })
+      .strict()
+      .optional(),
+    shield: z
+      .object({
+        hardness: z.number().finite(),
+        hp: z.object({ current: z.number().finite(), max: z.number().finite() }).strict(),
+      })
+      .strict()
+      .optional(),
   })
   .passthrough();
 
@@ -303,6 +482,9 @@ export function defaultCreatureFields(partial?: Partial<CreatureFields>): Creatu
     ...(partial?.gold !== undefined ? { gold: partial.gold } : {}),
     ...(partial?.inventory !== undefined ? { inventory: partial.inventory } : {}),
     ...(partial?.rest !== undefined ? { rest: partial.rest } : {}),
+    ...(partial?.actions !== undefined ? { actions: partial.actions } : {}),
+    ...(partial?.spellcasting !== undefined ? { spellcasting: partial.spellcasting } : {}),
+    ...(partial?.shield !== undefined ? { shield: partial.shield } : {}),
   };
 }
 
@@ -327,6 +509,7 @@ export function initialWorldState(campaignId: string, name: string): WorldState 
     maps: { [WORLD_MAP_ID]: world },
     entities: {},
     encounter: null,
+    pending: null,
   });
 }
 

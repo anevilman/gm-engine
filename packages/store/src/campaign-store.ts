@@ -201,6 +201,7 @@ export class CampaignStore {
             turn: JSON.parse(encounterRow.turn) as NonNullable<WorldState["encounter"]>["turn"],
           }
         : null,
+      pending: parsePending(campaign.pending),
     };
     return normalizeState(state);
   }
@@ -245,6 +246,9 @@ export class CampaignStore {
   }
 
   private undoTarget(): { ok: true; toSeq: number } | { ok: false; reason: "invariant"; detail: string } {
+    if (this.state.pending !== null) {
+      return { ok: true, toSeq: this.state.pending.rootSeq - 1 };
+    }
     const events = this.loadEvents(0);
     let top = -1;
     for (const event of events) {
@@ -346,12 +350,19 @@ export class CampaignStore {
     this.db.run("DELETE FROM maps");
     this.db.run("DELETE FROM encounters");
     this.db.run(
-      `INSERT INTO campaign (id, name, schema_version, rng_state) VALUES (?, ?, ?, ?)
+      `INSERT INTO campaign (id, name, schema_version, rng_state, pending) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schema_version = excluded.schema_version,
-         rng_state = excluded.rng_state`,
-      [state.campaignId, state.name, state.schemaVersion, JSON.stringify(state.rng)],
+         rng_state = excluded.rng_state,
+         pending = excluded.pending`,
+      [
+        state.campaignId,
+        state.name,
+        state.schemaVersion,
+        JSON.stringify(state.rng),
+        state.pending === null ? null : JSON.stringify(state.pending),
+      ],
     );
     const insertMap = this.db.query(
       "INSERT INTO maps (id, parent_id, name, kind, grid, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -450,9 +461,9 @@ export class CampaignStore {
     return row.n;
   }
 
-  private campaignRow(): { id: string; name: string; schema_version: number; rng_state: string } {
-    const row = this.db.query("SELECT id, name, schema_version, rng_state FROM campaign").get() as
-      | { id: string; name: string; schema_version: number; rng_state: string }
+  private campaignRow(): { id: string; name: string; schema_version: number; rng_state: string; pending: string | null } {
+    const row = this.db.query("SELECT id, name, schema_version, rng_state, pending FROM campaign").get() as
+      | { id: string; name: string; schema_version: number; rng_state: string; pending: string | null }
       | null;
     if (!row) {
       throw new Error("campaign row missing");
@@ -482,6 +493,17 @@ function framesAfter(start: WorldState, events: readonly GameEvent[]): WorldStat
 function assertId(id: string): void {
   if (!CAMPAIGN_ID.test(id)) {
     throw new Error(`invalid campaign id ${id}`);
+  }
+}
+
+function parsePending(raw: string | null | undefined): WorldState["pending"] {
+  if (raw === null || raw === undefined || raw === "") {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as WorldState["pending"];
+  } catch {
+    return null;
   }
 }
 

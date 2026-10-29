@@ -69,6 +69,55 @@ describe("parseSlash", () => {
       ok: true,
       command: { kind: "unpin", id: "ent_f", path: "fields.hp" },
     });
+    expect(parseSlash(state, "/cast fighter venom-bolt fighter")).toEqual({
+      ok: true,
+      command: { kind: "castSpell", actor: "ent_f", spell: "venom-bolt", target: "ent_f" },
+    });
+    expect(parseSlash(state, "/raise fighter")).toEqual({
+      ok: true,
+      command: { kind: "raiseShield", actor: "ent_f" },
+    });
+    expect(parseSlash(state, "/damage fighter 8 slashing")).toEqual({
+      ok: true,
+      command: { kind: "damage", target: "ent_f", type: "slashing", amount: 8 },
+    });
+    expect(parseSlash(state, "/damage fighter 2d6 poison nonlethal")).toEqual({
+      ok: true,
+      command: { kind: "damage", target: "ent_f", type: "poison", formula: "2d6", nonlethal: true },
+    });
+    expect(parseSlash(state, "/turnstart fighter")).toEqual({
+      ok: true,
+      command: { kind: "startTurn", actor: "ent_f" },
+    });
+    expect(parseSlash(state, "/turnend fighter")).toEqual({
+      ok: true,
+      command: { kind: "endTurn", actor: "ent_f" },
+    });
+    expect(parseSlash(state, "/cancel")).toEqual({
+      ok: true,
+      command: { kind: "cancelAction", rootSeq: 0 },
+    });
+    expect(parseSlash(state, "/accept")).toEqual({
+      ok: true,
+      command: { kind: "resolveDecision", rootSeq: 0, decisionId: "none", answer: { optionId: "use" } },
+    });
+    expect(parseSlash(state, "/decline")).toEqual({
+      ok: true,
+      command: { kind: "resolveDecision", rootSeq: 0, decisionId: "none", answer: { optionId: "decline" } },
+    });
+    expect(parseSlash(state, "/decide use")).toEqual({
+      ok: true,
+      command: { kind: "resolveDecision", rootSeq: 0, decisionId: "none", answer: { optionId: "use" } },
+    });
+    expect(parseSlash(state, `/answer [{"kind":"heal","params":{"target":"ent_f","amount":1}}]`)).toEqual({
+      ok: true,
+      command: {
+        kind: "resolveDecision",
+        rootSeq: 0,
+        decisionId: "none",
+        answer: { steps: [{ kind: "heal", params: { target: "ent_f", amount: 1 } }] },
+      },
+    });
   });
 
   test("rejects unknown verbs and unknown entities", () => {

@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS campaign (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
   schema_version INTEGER NOT NULL,
-  rng_state TEXT NOT NULL
+  rng_state TEXT NOT NULL,
+  pending TEXT
 );
 
 CREATE TABLE IF NOT EXISTS templates (
@@ -85,12 +86,7 @@ interface EntityCol {
   name: string;
 }
 
-/** Additive migration from M1 (schema_version 1) to 2: `entities.carried_by`. */
-export function migrateSchema(db: Database): void {
-  const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
-  if (!row) {
-    return;
-  }
+function migrateV1toV2(db: Database, schemaVersion: number): void {
   const cols = db.query("PRAGMA table_info(entities)").all() as EntityCol[];
   const hasCarried = cols.some((col) => col.name === "carried_by");
   if (!hasCarried) {
@@ -110,9 +106,34 @@ export function migrateSchema(db: Database): void {
       update.run(carried, entity.id);
     }
   }
-  if (row.schema_version < 2) {
+  if (schemaVersion < 2) {
     db.run("UPDATE campaign SET schema_version = 2");
   }
+}
+
+function migrateV2toV3(db: Database, schemaVersion: number): void {
+  const cols = db.query("PRAGMA table_info(campaign)").all() as EntityCol[];
+  const hasPending = cols.some((col) => col.name === "pending");
+  if (!hasPending) {
+    db.exec("ALTER TABLE campaign ADD COLUMN pending TEXT");
+  }
+  if (schemaVersion < 3) {
+    db.run("UPDATE campaign SET schema_version = 3");
+  }
+}
+
+/** Additive migrations. Wrapped in a transaction so a failure leaves the file unchanged. */
+export function migrateSchema(db: Database): void {
+  const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
+  if (!row) {
+    return;
+  }
+  const tx = db.transaction(() => {
+    migrateV1toV2(db, row.schema_version);
+    const after = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
+    migrateV2toV3(db, after.schema_version);
+  });
+  tx();
 }
 
 export function configureDatabase(db: Database): void {

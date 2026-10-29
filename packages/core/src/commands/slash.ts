@@ -159,6 +159,120 @@ export function parseSlash(state: WorldState, text: string): SlashResult {
     return { ok: true, command: { kind: "killEntity", id: who.entity.id } };
   }
 
+  if (verb === "cast") {
+    const casterTok = tokens[0];
+    const spell = tokens[1];
+    if (!casterTok || !spell) {
+      return fail("usage: /cast <caster> <spell> [target]");
+    }
+    const caster = resolveEntity(state, casterTok);
+    if (!caster.ok) {
+      return caster;
+    }
+    const command: Command = { kind: "castSpell", actor: caster.entity.id, spell };
+    const targetTok = tokens[2];
+    if (targetTok) {
+      const target = resolveEntity(state, targetTok);
+      if (!target.ok) {
+        return target;
+      }
+      command.target = target.entity.id;
+    }
+    return { ok: true, command };
+  }
+
+  if (verb === "raise") {
+    const entityTok = tokens[0];
+    if (!entityTok) {
+      return fail("usage: /raise <entity>");
+    }
+    const who = resolveEntity(state, entityTok);
+    if (!who.ok) {
+      return who;
+    }
+    return { ok: true, command: { kind: "raiseShield", actor: who.entity.id } };
+  }
+
+  if (verb === "damage") {
+    const targetTok = tokens[0];
+    const qty = tokens[1];
+    if (!targetTok || !qty) {
+      return fail("usage: /damage <target> <formula|N> [type] [nonlethal]");
+    }
+    const who = resolveEntity(state, targetTok);
+    if (!who.ok) {
+      return who;
+    }
+    const restToks = tokens.slice(2);
+    const nonlethal = restToks.some((tok) => tok.toLowerCase() === "nonlethal");
+    const typeTok = restToks.find((tok) => tok.toLowerCase() !== "nonlethal");
+    const type = typeTok ?? "untyped";
+    const asNumber = Number(qty);
+    const command: Command = { kind: "damage", target: who.entity.id, type };
+    if (nonlethal) {
+      command.nonlethal = true;
+    }
+    if (/^\d+(\.\d+)?$/.test(qty) && Number.isFinite(asNumber)) {
+      command.amount = asNumber;
+    } else {
+      const parsed = parseFormula(qty);
+      if (!parsed.ok) {
+        return fail(parsed.detail);
+      }
+      command.formula = qty;
+    }
+    return { ok: true, command };
+  }
+
+  if (verb === "turnstart" || verb === "turnend") {
+    const entityTok = tokens[0];
+    if (!entityTok) {
+      return fail(`usage: /${verb} <entity>`);
+    }
+    const who = resolveEntity(state, entityTok);
+    if (!who.ok) {
+      return who;
+    }
+    return { ok: true, command: { kind: verb === "turnstart" ? "startTurn" : "endTurn", actor: who.entity.id } };
+  }
+
+  if (verb === "decide" || verb === "accept" || verb === "decline" || verb === "answer" || verb === "cancel") {
+    const pending = state.pending;
+    const rootSeq = pending?.rootSeq ?? 0;
+    const decisionId = pending?.paused?.decision.id ?? "none"; // non-empty so execute answers noPendingAction, not a schema error
+    if (verb === "cancel") {
+      return { ok: true, command: { kind: "cancelAction", rootSeq } };
+    }
+    if (verb === "accept" || verb === "decline") {
+      return {
+        ok: true,
+        command: { kind: "resolveDecision", rootSeq, decisionId, answer: { optionId: verb === "accept" ? "use" : "decline" } },
+      };
+    }
+    if (verb === "decide") {
+      const optionId = tokens[0];
+      if (!optionId) {
+        return fail("usage: /decide <optionId>");
+      }
+      return { ok: true, command: { kind: "resolveDecision", rootSeq, decisionId, answer: { optionId } } };
+    }
+    const jsonText = rest;
+    if (!jsonText) {
+      return fail("usage: /answer <json step atoms>");
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonText) as unknown;
+    } catch {
+      return fail("answer must be JSON step atoms");
+    }
+    const steps = Array.isArray(parsed) ? parsed : [parsed];
+    return {
+      ok: true,
+      command: { kind: "resolveDecision", rootSeq, decisionId, answer: { steps: steps as never } },
+    };
+  }
+
   if (verb === "pin" || verb === "unpin") {
     const entityTok = tokens[0];
     const path = tokens[1];

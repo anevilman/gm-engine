@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { parseFormula } from "../rules/dice.ts";
-import { EffectBodySchema, GridSchema, LocationSchema, zodDetail } from "../state.ts";
+import { EffectBodySchema, GridSchema, LocationSchema, StepAtomSchema, zodDetail } from "../state.ts";
 import { MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
 
 const IdSchema = z.string().min(1);
@@ -211,6 +211,57 @@ export const UnpinCommandSchema = z
   })
   .strict();
 
+export const CastSpellCommandSchema = z
+  .object({
+    kind: z.literal("castSpell"),
+    actor: IdSchema,
+    spell: z.string().min(1).max(80),
+    target: IdSchema.optional(),
+  })
+  .strict();
+
+export const RaiseShieldCommandSchema = z
+  .object({
+    kind: z.literal("raiseShield"),
+    actor: IdSchema,
+  })
+  .strict();
+
+export const DamageCommandSchema = z
+  .object({
+    kind: z.literal("damage"),
+    target: IdSchema,
+    formula: z.string().min(1).max(100).optional(),
+    amount: z.number().finite().nonnegative().optional(),
+    type: z.string().min(1).max(40),
+    nonlethal: z.boolean().optional(),
+  })
+  .strict();
+
+export const StartTurnCommandSchema = z.object({ kind: z.literal("startTurn"), actor: IdSchema }).strict();
+export const EndTurnCommandSchema = z.object({ kind: z.literal("endTurn"), actor: IdSchema }).strict();
+
+const DecisionAnswerSchema = z.union([
+  z.object({ optionId: z.string().min(1) }).strict(),
+  z.object({ steps: z.array(StepAtomSchema).min(1) }).strict(),
+]);
+
+export const ResolveDecisionCommandSchema = z
+  .object({
+    kind: z.literal("resolveDecision"),
+    rootSeq: z.number().int().nonnegative(),
+    decisionId: z.string().min(1),
+    answer: DecisionAnswerSchema,
+  })
+  .strict();
+
+export const CancelActionCommandSchema = z
+  .object({
+    kind: z.literal("cancelAction"),
+    rootSeq: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -237,6 +288,13 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     KillEntityCommandSchema,
     AddEffectCommandSchema,
     RemoveEffectCommandSchema,
+    CastSpellCommandSchema,
+    RaiseShieldCommandSchema,
+    DamageCommandSchema,
+    StartTurnCommandSchema,
+    EndTurnCommandSchema,
+    ResolveDecisionCommandSchema,
+    CancelActionCommandSchema,
     z
       .object({
         kind: z.literal("override"),
@@ -327,6 +385,13 @@ const COMMAND_SCHEMAS = {
   killEntity: KillEntityCommandSchema,
   addEffect: AddEffectCommandSchema,
   removeEffect: RemoveEffectCommandSchema,
+  castSpell: CastSpellCommandSchema,
+  raiseShield: RaiseShieldCommandSchema,
+  damage: DamageCommandSchema,
+  startTurn: StartTurnCommandSchema,
+  endTurn: EndTurnCommandSchema,
+  resolveDecision: ResolveDecisionCommandSchema,
+  cancelAction: CancelActionCommandSchema,
   pin: PinCommandSchema,
   unpin: UnpinCommandSchema,
   undo: UndoCommandSchema,

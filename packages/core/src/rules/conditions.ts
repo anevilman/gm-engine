@@ -17,6 +17,11 @@ export const CONDITIONS: Record<ConditionSlug, ConditionDef> = {
     hooks: [
       { kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-checks", value: "-$value" } },
       { kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-dcs", value: "-$value" } },
+      {
+        kind: "timing",
+        at: "turnEnd",
+        push: [{ kind: "adjustEffect", params: { slug: "frightened", by: -1 } }],
+      },
     ],
   },
   "off-guard": {
@@ -53,7 +58,7 @@ export function isConditionSlug(slug: string): slug is ConditionSlug {
 }
 
 function copyHooks(hooks: readonly Hook[]): Hook[] {
-  return hooks.map((hook) => ({ kind: "modifier", mod: { ...hook.mod } }));
+  return JSON.parse(JSON.stringify(hooks)) as Hook[];
 }
 
 /** Fill a built-in condition instance. Ids are assigned by the caller. */

@@ -160,6 +160,9 @@ export function createApp(opts: HandlerOpts) {
         for (const stat of ["perception", "fortitude", "reflex", "will"]) {
           stats.push(`dc:${stat}`);
         }
+        if (entity.fields.spellcasting) {
+          stats.push("spell-attack", "dc:spell");
+        }
       }
       const breakdowns = Object.fromEntries(stats.map((stat) => [stat, effective(world, entityId, stat)]));
       return json({ entityId, stats: breakdowns });

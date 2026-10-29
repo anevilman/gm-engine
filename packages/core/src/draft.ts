@@ -90,3 +90,91 @@ export class DraftWriter {
     };
   }
 }
+
+/**
+ * Accumulates event drafts for one command. Consequence helpers and the step
+ * queue share this so every write goes through `engineSet`.
+ */
+export class Session {
+  working: WorldState;
+  drafts: EventDraft[] = [];
+  warnings: string[] = [];
+  private consequenceN = 0;
+  private stepN = 0;
+
+  constructor(
+    readonly cmdId: string,
+    state: WorldState,
+    readonly asOverride: boolean,
+  ) {
+    this.working = state;
+  }
+
+  begin(): DraftWriter {
+    return new DraftWriter(this.working, this.asOverride);
+  }
+
+  nextConsequenceId(): string {
+    this.consequenceN += 1;
+    return `${this.cmdId}:c${this.consequenceN}`;
+  }
+
+  nextStepEventId(): string {
+    this.stepN += 1;
+    return `${this.cmdId}:s${this.stepN}`;
+  }
+
+  nextDecisionId(): string {
+    this.stepN += 1;
+    return `${this.cmdId}:d${this.stepN}`;
+  }
+
+  commit(
+    writer: DraftWriter,
+    meta: {
+      type: string;
+      payload: unknown;
+      eventCmdId: string;
+      perceiverMapIds: string[];
+      actorEntityId?: string;
+      source?: Source;
+      actor?: Actor;
+      authority?: Authority;
+      causedBy?: number;
+    },
+  ): void {
+    this.working = writer.working;
+    this.warnings.push(...writer.warnings);
+    const snap = writer.snapshot();
+    const draft: EventDraft = {
+      type: meta.type,
+      payload: meta.payload,
+      patches: snap.patches,
+      inversePatches: snap.inversePatches,
+      source: meta.source ?? "engine",
+      actor: meta.actor ?? { kind: "engine" },
+      authority: meta.authority ?? "engine",
+      dice: snap.dice,
+      skipped: snap.skipped,
+      perceiverMapIds: uniqueIds(meta.perceiverMapIds),
+      eventCmdId: meta.eventCmdId,
+    };
+    if (meta.actorEntityId !== undefined) {
+      draft.actorEntityId = meta.actorEntityId;
+    }
+    if (meta.causedBy !== undefined) {
+      draft.causedBy = meta.causedBy;
+    }
+    this.drafts.push(draft);
+  }
+}
+
+function uniqueIds(ids: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const id of ids) {
+    if (id && !out.includes(id)) {
+      out.push(id);
+    }
+  }
+  return out;
+}

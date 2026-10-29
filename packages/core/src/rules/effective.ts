@@ -41,6 +41,12 @@ function selectorsFor(stat: string): { selectors: Set<string>; dc: boolean; inne
   } else if (inner.startsWith("attack:")) {
     selectors.add("attack-roll");
     selectors.add(dc ? "all-dcs" : "all-checks");
+  } else if (inner === "spell-attack") {
+    selectors.add("attack-roll");
+    selectors.add(dc ? "all-dcs" : "all-checks");
+  } else if (inner === "spell") {
+    // `dc:spell` uses the stored spell DC and all-dcs modifiers.
+    selectors.add("all-dcs");
   } else if (inner === "speed") {
     selectors.add("speed");
   } else {
@@ -71,6 +77,12 @@ function baseFor(entity: CreatureEntity, inner: string): number {
     const strikeId = inner.slice("attack:".length);
     const strike = entity.fields.strikes.find((item) => item.id === strikeId);
     return strike?.attackBonus ?? 0;
+  }
+  if (inner === "spell-attack") {
+    return entity.fields.spellcasting?.attack ?? 0;
+  }
+  if (inner === "spell") {
+    return entity.fields.spellcasting?.dc ?? 0;
   }
   return 0;
 }
@@ -185,6 +197,8 @@ export function effective(state: WorldState, id: EntityId, stat: string): Effect
   const base = baseFor(entity, inner);
   const { applied, ignored } = stack(collect(entity, selectors));
   const bonus = applied.reduce((sum, mod) => sum + mod.value, 0);
-  const value = (dc && inner !== "ac" ? 10 + base : base) + bonus;
-  return { stat, base: dc && inner !== "ac" ? 10 + base : base, value, applied, ignored };
+  // `dc:spell` stores the actual DC (e.g. 17), not a bonus that needs +10.
+  const addTen = dc && inner !== "ac" && inner !== "spell";
+  const value = (addTen ? 10 + base : base) + bonus;
+  return { stat, base: addTen ? 10 + base : base, value, applied, ignored };
 }

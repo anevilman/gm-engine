@@ -179,7 +179,9 @@ describe("schema v2 carried_by migration", () => {
       const indexes = opened.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'entities_carried_by'").all();
       expect(indexes.length).toBe(1);
       const version = opened.query("SELECT schema_version FROM campaign").get() as { schema_version: number };
-      expect(version.schema_version).toBe(2);
+      expect(version.schema_version).toBe(3);
+      const campCols = (opened.query("PRAGMA table_info(campaign)").all() as { name: string }[]).map((row) => row.name);
+      expect(campCols).toContain("pending");
       const carried = opened.query("SELECT id, carried_by FROM entities ORDER BY id").all() as { id: string; carried_by: string | null }[];
       expect(carried).toEqual([
         { id: "ent_ada", carried_by: null },

@@ -141,13 +141,20 @@ export function die(sink: ConsequenceSink, target: string): void {
   }
   const writer = sink.begin();
   const wrote = addDead(writer, target, `eff_${sink.cmdId}_dead`);
-  if (!wrote && writer.skipped.length === 0) {
+  if (!wrote) {
+    if (writer.skipped.length > 0) {
+      emit(
+        sink,
+        writer,
+        "stepSkipped",
+        { kind: "stepSkipped", why: "effects pinned, dead not added", target, skipped: writer.skipped },
+        target,
+      );
+    }
     return;
   }
   emit(sink, writer, "died", { kind: "died", target }, target);
-  if (wrote) {
-    removeFromInitiative(sink, target);
-  }
+  removeFromInitiative(sink, target);
 }
 
 export function knockOut(sink: ConsequenceSink, target: string): void {

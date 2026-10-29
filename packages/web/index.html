@@ -68,7 +68,7 @@
       </nav>
     </header>
     <main>
-      <p class="muted">M2 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
+      <p class="muted">M3 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
       <p id="status" class="muted">No campaign open.</p>
 
       <section>
@@ -131,6 +131,8 @@
           <label>X <input id="ent-x" type="number" placeholder="optional" /></label>
           <label>Y <input id="ent-y" type="number" placeholder="optional" /></label>
           <button id="ent-spawn" type="button">Spawn</button>
+          <button id="ent-preset-caster" type="button">Fill test caster JSON</button>
+          <button id="ent-preset-shield" type="button">Fill shield bearer JSON</button>
         </div>
         <div class="row">
           <label>Selected <select id="ent-selected"></select></label>
@@ -186,6 +188,44 @@
           <button id="stats-btn" type="button">Stats</button>
         </div>
         <pre id="stats-view" class="muted">stats: (none)</pre>
+        <p class="muted" id="ent-actions">Actions: (default 3 / reaction)</p>
+
+        <h2>Actions</h2>
+        <div class="row">
+          <label>Caster <select id="cast-actor"></select></label>
+          <label>Spell
+            <select id="cast-spell">
+              <option value="test-venom-bolt">test-venom-bolt</option>
+              <option value="test-ruling">test-ruling</option>
+            </select>
+          </label>
+          <label>Target <select id="cast-target"></select></label>
+          <button id="cast-btn" type="button">Cast</button>
+        </div>
+        <div class="row">
+          <button id="raise-btn" type="button">Raise a Shield</button>
+          <label>Damage target <select id="dmg-target"></select></label>
+          <label>Formula/amount <input id="dmg-qty" value="8" /></label>
+          <label>Type <input id="dmg-type" value="slashing" /></label>
+          <label><input id="dmg-nonlethal" type="checkbox" /> nonlethal</label>
+          <button id="dmg-btn" type="button">Damage</button>
+        </div>
+        <div class="row">
+          <button id="turnstart-btn" type="button">Start turn</button>
+          <button id="turnend-btn" type="button">End turn</button>
+        </div>
+
+        <h2>Pending action</h2>
+        <div id="pending-panel" class="muted">No pending action.</div>
+        <div class="row">
+          <button id="pending-use" type="button">Use / Accept</button>
+          <button id="pending-decline" type="button">Decline</button>
+          <button id="pending-cancel" type="button">Cancel action</button>
+        </div>
+        <label>Step atoms JSON</label>
+        <textarea id="pending-atoms" spellcheck="false">[]</textarea>
+        <button id="pending-answer" type="button">Answer with atoms</button>
+        <div id="pending-options"></div>
 
         <h2>Chat</h2>
         <div class="row">
@@ -361,7 +401,10 @@
           const button = document.createElement("button");
           button.type = "button";
           button.className = "link";
-          button.textContent = entity.name + " [" + entity.kind + "] " + locationLabel(entity);
+          const actions = entity.fields && entity.fields.actions
+            ? " act " + entity.fields.actions.left + (entity.fields.actions.reaction ? " R" : "")
+            : (entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature" ? " act 3 R" : "");
+          button.textContent = entity.name + " [" + entity.kind + "] " + locationLabel(entity) + actions;
           button.addEventListener("click", () => selectEntity(entity.id));
           li.appendChild(button);
           list.appendChild(li);
@@ -369,8 +412,43 @@
         fillSelect($("ent-selected"), entityOptions(), "(none)");
         if (selectedEntity && state.entities[selectedEntity]) $("ent-selected").value = selectedEntity;
         fillSelect($("ent-carrier"), entityOptions(), "(none)");
+        fillSelect($("cast-actor"), entityOptions(), "(none)");
+        fillSelect($("cast-target"), entityOptions(), "(none)");
+        fillSelect($("dmg-target"), entityOptions(), "(none)");
         const speakers = [{ value: "gm", label: "gm" }, ...entityOptions()];
         fillSelect($("say-speaker"), speakers);
+      }
+
+      function renderPending() {
+        const panel = $("pending-panel");
+        const optionsWrap = $("pending-options");
+        optionsWrap.replaceChildren();
+        const pending = state && state.pending;
+        if (!pending) {
+          panel.textContent = "No pending action.";
+          return;
+        }
+        const lines = [];
+        lines.push("root " + pending.rootSeq + " actor " + pending.actor + " stepsRun " + pending.stepsRun);
+        lines.push("queue: " + (pending.queue || []).map((step) => step.id + ":" + step.kind).join(", "));
+        if (pending.paused && pending.paused.decision) {
+          const d = pending.paused.decision;
+          lines.push("paused " + pending.paused.stepId + " " + d.prompt);
+          if (d.rulesText) lines.push(d.rulesText);
+          if (d.context) lines.push("context " + JSON.stringify(d.context));
+          for (const option of d.options || []) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = option.label + " (" + option.id + ")";
+            button.addEventListener("click", () => {
+              send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: d.id, answer: { optionId: option.id } })
+                .then(() => selectEntity(selectedEntity))
+                .catch((err) => setStatus(err.message, true));
+            });
+            optionsWrap.appendChild(button);
+          }
+        }
+        panel.textContent = lines.join("\n");
       }
 
       function renderLog() {
@@ -390,7 +468,8 @@
           const skipped = event.command && event.command.payload && event.command.payload.skipped
             ? event.command.payload.skipped.map((item) => item.note).join("; ")
             : "";
-          const cells = [String(event.seq), event.source + flag, actor, event.command.type + (skipped ? " ! " + skipped : ""), rollText(event), event.causedBy === undefined ? "" : String(event.causedBy)];
+          const indent = event.causedBy === undefined ? "" : "↳ ";
+          const cells = [String(event.seq), event.source + flag, actor, indent + event.command.type + (skipped ? " ! " + skipped : ""), rollText(event), event.causedBy === undefined ? "" : String(event.causedBy)];
           for (const text of cells) {
             const td = document.createElement("td");
             td.textContent = text;
@@ -413,6 +492,7 @@
         $("world").hidden = false;
         renderMaps();
         renderEntities();
+        renderPending();
         renderLog();
       }
 
@@ -454,6 +534,10 @@
         $("note-persona").value = entity.persona || "";
         $("ent-pins").textContent = "Pins: " + ((entity.pins && entity.pins.length) ? entity.pins.join(", ") : "(none)");
         fillEffects(entity);
+        const actions = entity.fields && entity.fields.actions;
+        $("ent-actions").textContent = actions
+          ? ("Actions left " + actions.left + " · reaction " + (actions.reaction ? "yes" : "no"))
+          : "Actions: default 3 / reaction available";
         renderEntities();
       }
 
@@ -616,7 +700,13 @@
         const at = { kind: "map", mapId: $("ent-map").value };
         const coords = optionalAt("ent-x", "ent-y");
         if (coords) at.at = coords;
-        await send({ kind: "spawnEntity", from: { freeform: { name: $("ent-name").value.trim(), kind: $("ent-kind").value } }, at });
+        const freeform = { name: $("ent-name").value.trim(), kind: $("ent-kind").value };
+        const rawFields = $("ent-fields").value.trim();
+        if (rawFields && rawFields !== "{}") {
+          try { freeform.fields = JSON.parse(rawFields); }
+          catch (err) { throw new Error("fields JSON: " + (err instanceof Error ? err.message : String(err))); }
+        }
+        await send({ kind: "spawnEntity", from: { freeform }, at });
       }));
       $("ent-selected").addEventListener("change", () => {
         if ($("ent-selected").value) selectEntity($("ent-selected").value);
@@ -712,6 +802,67 @@
       $("unpin-btn").addEventListener("click", guard(async () => {
         await send({ kind: "unpin", id: selectedEnt(), path: $("pin-path").value.trim() });
         selectEntity(selectedEnt());
+      }));
+      $("ent-preset-caster").addEventListener("click", () => {
+        $("ent-kind").value = "creature";
+        $("ent-name").value = "Caster";
+        $("ent-fields").value = JSON.stringify({
+          level: 1, size: "med", traits: [], ac: 16,
+          hp: { current: 20, temp: 0, max: 20 },
+          perception: 5, saves: { fortitude: 6, reflex: 5, will: 7 },
+          speed: 25, skills: {}, immunities: [], resistances: [], weaknesses: [],
+          strikes: [], effects: [],
+          spellcasting: { attack: 7, dc: 17 }
+        }, null, 2);
+      });
+      $("ent-preset-shield").addEventListener("click", () => {
+        $("ent-kind").value = "creature";
+        $("ent-name").value = "Bearer";
+        $("ent-fields").value = JSON.stringify({
+          level: 1, size: "med", traits: [], ac: 16,
+          hp: { current: 30, temp: 0, max: 30 },
+          perception: 4, saves: { fortitude: 7, reflex: 4, will: 5 },
+          speed: 25, skills: {}, immunities: [], resistances: [], weaknesses: [],
+          strikes: [], effects: [],
+          shield: { hardness: 5, hp: { current: 20, max: 20 } }
+        }, null, 2);
+      });
+      $("cast-btn").addEventListener("click", guard(async () => {
+        const command = { kind: "castSpell", actor: $("cast-actor").value, spell: $("cast-spell").value };
+        if ($("cast-target").value) command.target = $("cast-target").value;
+        await send(command);
+      }));
+      $("raise-btn").addEventListener("click", guard(() => send({ kind: "raiseShield", actor: selectedEnt() })));
+      $("dmg-btn").addEventListener("click", guard(async () => {
+        const qty = $("dmg-qty").value.trim();
+        const command = { kind: "damage", target: $("dmg-target").value || selectedEnt(), type: $("dmg-type").value.trim() || "untyped" };
+        if ($("dmg-nonlethal").checked) command.nonlethal = true;
+        if (/^\d+(\.\d+)?$/.test(qty)) command.amount = Number(qty);
+        else command.formula = qty;
+        await send(command);
+      }));
+      $("turnstart-btn").addEventListener("click", guard(() => send({ kind: "startTurn", actor: selectedEnt() })));
+      $("turnend-btn").addEventListener("click", guard(() => send({ kind: "endTurn", actor: selectedEnt() })));
+      $("pending-use").addEventListener("click", guard(async () => {
+        const pending = state && state.pending;
+        if (!pending || !pending.paused) throw new Error("no pending decision");
+        await send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: pending.paused.decision.id, answer: { optionId: "use" } });
+      }));
+      $("pending-decline").addEventListener("click", guard(async () => {
+        const pending = state && state.pending;
+        if (!pending || !pending.paused) throw new Error("no pending decision");
+        await send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: pending.paused.decision.id, answer: { optionId: "decline" } });
+      }));
+      $("pending-cancel").addEventListener("click", guard(async () => {
+        const pending = state && state.pending;
+        if (!pending) throw new Error("no pending action");
+        await send({ kind: "cancelAction", rootSeq: pending.rootSeq });
+      }));
+      $("pending-answer").addEventListener("click", guard(async () => {
+        const pending = state && state.pending;
+        if (!pending || !pending.paused) throw new Error("no pending decision");
+        const steps = JSON.parse($("pending-atoms").value);
+        await send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: pending.paused.decision.id, answer: { steps } });
       }));
       $("stats-btn").addEventListener("click", guard(async () => {
         const id = selectedEnt();

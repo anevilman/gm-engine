@@ -311,4 +311,63 @@ describe("campaign command API", () => {
     const perception = (stats["stats"] as { perception?: { value: number; applied: { from: string; value: number }[] } }).perception;
     expect(perception?.applied.some((mod) => mod.from === "frightened 2" && mod.value === -2)).toBe(true);
   });
+
+  test("paused action survives handler restart on the same data dir", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-restart-"));
+    const first = handlerFor(tmp);
+    const created = await bodyOf(
+      await first(new Request("http://127.0.0.1/api/campaigns", { method: "POST", body: JSON.stringify({ name: "R" }) })),
+    );
+    const id = created["id"] as string;
+    const spawn = await first(
+      new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
+        method: "POST",
+        body: JSON.stringify(
+          envelope(
+            {
+              kind: "spawnEntity",
+              from: {
+                freeform: {
+                  name: "Caster",
+                  kind: "creature",
+                  fields: { spellcasting: { attack: 7, dc: 17 }, shield: { hardness: 5, hp: { current: 20, max: 20 } } },
+                },
+              },
+              at: { kind: "map", mapId: "world" },
+            },
+            "c",
+          ),
+        ),
+      }),
+    );
+    expect(spawn.status).toBe(200);
+    const paused = await bodyOf(
+      await first(
+        new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
+          method: "POST",
+          body: JSON.stringify(envelope({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r")),
+        }),
+      ),
+    );
+    expect(paused["ok"]).toBe(true);
+    const pending = (paused["state"] as { pending: { rootSeq: number; paused: { decision: { id: string } } } }).pending;
+    expect(pending).toBeTruthy();
+    const second = handlerFor(tmp);
+    const state = await bodyOf(await second(new Request(`http://127.0.0.1/api/campaigns/${id}/state`)));
+    expect((state as { pending: { rootSeq: number } }).pending.rootSeq).toBe(pending.rootSeq);
+    const atoms = await bodyOf(
+      await second(
+        new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
+          method: "POST",
+          body: JSON.stringify({
+            text: `/answer [{"kind":"heal","params":{"target":"ent_c","amount":1}}]`,
+            playerId: "local",
+          }),
+        }),
+      ),
+    );
+    expect(atoms["ok"]).toBe(true);
+    const after = await bodyOf(await second(new Request(`http://127.0.0.1/api/campaigns/${id}/state`)));
+    expect((after as { pending: unknown }).pending).toBeNull();
+  });
 });

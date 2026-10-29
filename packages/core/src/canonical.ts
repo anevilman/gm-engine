@@ -1,5 +1,5 @@
 import { instantiateCondition, isConditionSlug } from "./rules/conditions.ts";
-import type { ConditionInstance, CreatureFields, Entity, WorldState } from "./types.ts";
+import { SCHEMA_VERSION, type ConditionInstance, type CreatureFields, type Entity, type WorldState } from "./types.ts";
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -62,5 +62,11 @@ function migrateLegacyState(state: WorldState): WorldState {
 }
 
 export function normalizeState(state: WorldState): WorldState {
-  return JSON.parse(canonicalJson(migrateLegacyState(state))) as WorldState;
+  const migrated = migrateLegacyState(state);
+  const withPending: WorldState = {
+    ...migrated,
+    schemaVersion: SCHEMA_VERSION,
+    pending: migrated.pending ?? null,
+  };
+  return JSON.parse(canonicalJson(withPending)) as WorldState;
 }

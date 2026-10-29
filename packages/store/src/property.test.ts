@@ -36,7 +36,7 @@ function step(state: WorldState, roll: number, n: number): unknown {
   const entities = Object.values(state.entities);
   const creatures = entities.filter((entity) => entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature");
   const map = maps[roll % maps.length];
-  const kind = roll % 16;
+  const kind = roll % 22;
   if (!map) {
     return { kind: "say", speaker: "gm", text: `n${n}` };
   }
@@ -142,6 +142,47 @@ function step(state: WorldState, roll: number, n: number): unknown {
     const paths = ["fields.hp", "fields.effects", "location", "notes.public"] as const;
     const path = paths[roll % paths.length] ?? "fields.hp";
     return { kind: roll % 2 === 0 ? "pin" : "unpin", id: entity.id, path };
+  }
+  if (kind === 14 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "dmg" };
+    }
+    return { kind: "damage", target: entity.id, amount: 1 + (roll % 4), type: roll % 2 === 0 ? "slashing" : "poison" };
+  }
+  if (kind === 15 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "st" };
+    }
+    return { kind: roll % 2 === 0 ? "startTurn" : "endTurn", actor: entity.id };
+  }
+  if (kind === 16 && creatures.length > 0) {
+    const entity = creatures[roll % creatures.length];
+    if (!entity) {
+      return { kind: "say", speaker: "gm", text: "rs" };
+    }
+    return { kind: "raiseShield", actor: entity.id };
+  }
+  if (kind === 17 && creatures.length > 1) {
+    const caster = creatures[roll % creatures.length];
+    const target = creatures[(roll + 1) % creatures.length];
+    if (!caster || !target) {
+      return { kind: "say", speaker: "gm", text: "cast" };
+    }
+    return { kind: "castSpell", actor: caster.id, spell: roll % 3 === 0 ? "test-ruling" : "test-venom-bolt", target: target.id };
+  }
+  if (kind === 18 && state.pending) {
+    return { kind: "cancelAction", rootSeq: state.pending.rootSeq };
+  }
+  if (kind === 19 && state.pending?.paused) {
+    const option = state.pending.paused.decision.options?.[0]?.id ?? "decline";
+    return {
+      kind: "resolveDecision",
+      rootSeq: state.pending.rootSeq,
+      decisionId: state.pending.paused.decision.id,
+      answer: { optionId: option },
+    };
   }
   if (kind === 13 && creatures.length > 0) {
     const entity = creatures[roll % creatures.length];

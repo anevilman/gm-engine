@@ -105,6 +105,12 @@ export function hardInvariants(state: WorldState): { ok: true } | HardFailure {
       if (entity.fields.hp.temp < 0) {
         return fail("invariant", `entity ${entity.id} hp.temp is below 0`);
       }
+      const actions = entity.fields.actions;
+      if (actions !== undefined) {
+        if (!Number.isInteger(actions.left) || actions.left < 0 || actions.left > 3) {
+          return fail("invariant", `entity ${entity.id} actions.left must be 0..3, got ${actions.left}`);
+        }
+      }
     }
   }
 

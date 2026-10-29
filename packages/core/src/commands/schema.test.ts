@@ -61,6 +61,31 @@ describe("command schemas", () => {
     expect(parseCommand({ kind: "rollCheck", entity: "ent_a", stat: "perception", dc: 15 }).ok).toBe(true);
     expect(parseCommand({ kind: "addEffect", target: "ent_a", effect: { slug: "frightened", value: 2 } }).ok).toBe(true);
     expect(parseCommand({ kind: "removeEffect", target: "ent_a", effectId: "eff_1" }).ok).toBe(true);
+    expect(parseCommand({ kind: "castSpell", actor: "ent_a", spell: "test-venom-bolt", target: "ent_b" }).ok).toBe(true);
+    expect(parseCommand({ kind: "raiseShield", actor: "ent_a" }).ok).toBe(true);
+    expect(parseCommand({ kind: "damage", target: "ent_a", amount: 8, type: "slashing" }).ok).toBe(true);
+    expect(parseCommand({ kind: "damage", target: "ent_a", formula: "2d6", type: "poison", nonlethal: true }).ok).toBe(true);
+    expect(parseCommand({ kind: "startTurn", actor: "ent_a" }).ok).toBe(true);
+    expect(parseCommand({ kind: "endTurn", actor: "ent_a" }).ok).toBe(true);
+    expect(
+      parseCommand({
+        kind: "resolveDecision",
+        rootSeq: 1,
+        decisionId: "d1",
+        answer: { optionId: "use" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseCommand({
+        kind: "resolveDecision",
+        rootSeq: 1,
+        decisionId: "d1",
+        answer: { steps: [{ kind: "heal", params: { target: "ent_a", amount: 1 } }] },
+      }).ok,
+    ).toBe(true);
+    expect(parseCommand({ kind: "cancelAction", rootSeq: 3 }).ok).toBe(true);
+    expect(parseCommand({ kind: "castSpell" }).ok).toBe(false);
+    expect(parseCommand({ kind: "damage", target: "ent_a", type: "fire" }).ok).toBe(true);
     expect(parseCommand({ kind: "roll", formula: "101d6" }).ok).toBe(false);
     expect(parseCommand({ kind: "setField", id: "ent_a", path: "hp", value: 1, extra: true }).ok).toBe(false);
     const missingValue = parseCommand({ kind: "editMap", mapId: "m", patch: [{ op: "set", path: ["name"] }] });

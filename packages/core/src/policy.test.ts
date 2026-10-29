@@ -177,6 +177,61 @@ describe("policy table", () => {
     expect(decide(fighting(base()), "ai", remove)).toEqual({ deny: "useEngineAction" });
   });
 
+  test("M3 engine actions: player allow; AI allow outside encounter, deny in encounter; engine n/a", () => {
+    const commands: Command[] = [
+      { kind: "castSpell", actor: "ent_pc", spell: "test-venom-bolt", target: "ent_bystander" },
+      { kind: "raiseShield", actor: "ent_pc" },
+      { kind: "damage", target: "ent_bystander", amount: 4, type: "slashing" },
+      { kind: "startTurn", actor: "ent_pc" },
+      { kind: "endTurn", actor: "ent_pc" },
+    ];
+    for (const command of commands) {
+      expect(decide(base(), "player", command)).toBe("allow");
+      expect(decide(base(), "ai", command)).toBe("allow");
+      expect(decide(fighting(base()), "ai", command)).toEqual({ deny: "useEngineAction" });
+      expect(decide(fighting(base()), "player", command)).toBe("allow");
+      expect(decide(base(), "engine", command)).toEqual({ deny: "useEngineAction" });
+    }
+  });
+
+  test("resolveDecision: player any; AI when decider is gm or gm-controlled; cancelAction player-only", () => {
+    const paused = base();
+    paused.pending = {
+      rootSeq: 1,
+      actor: "ent_pc",
+      queue: [],
+      stepsRun: 1,
+      paused: {
+        stepId: "x",
+        decision: {
+          id: "d1",
+          prompt: "?",
+          context: {},
+          allowed: ["heal"],
+          decider: { kind: "gm" },
+        },
+      },
+    };
+    const resolve: Command = { kind: "resolveDecision", rootSeq: 1, decisionId: "d1", answer: { optionId: "use" } };
+    const cancel: Command = { kind: "cancelAction", rootSeq: 1 };
+    expect(decide(paused, "player", resolve)).toBe("allow");
+    expect(decide(paused, "ai", resolve)).toBe("allow");
+    expect(decide(paused, "engine", resolve)).toEqual({ deny: "useEngineAction" });
+    expect(decide(paused, "player", cancel)).toBe("allow");
+    expect(decide(paused, "ai", cancel)).toEqual({ deny: "requiresOverride" });
+    const controller = JSON.parse(JSON.stringify(paused)) as WorldState;
+    controller.entities["ent_bystander"] = { ...controller.entities["ent_bystander"]!, controller: { kind: "gm" } };
+    controller.pending!.paused!.decision.decider = { kind: "controller", entity: "ent_bystander" };
+    expect(decide(controller, "ai", resolve)).toBe("allow");
+    const pcDecider = JSON.parse(JSON.stringify(paused)) as WorldState;
+    pcDecider.pending!.paused!.decision.decider = { kind: "controller", entity: "ent_pc" };
+    expect(decide(pcDecider, "ai", resolve)).toEqual({ deny: "useEngineAction" });
+    expect(decide(base(), "player", resolve)).toEqual({ deny: "noPendingAction" });
+    expect(decide(paused, "player", { kind: "damage", target: "ent_pc", amount: 1, type: "slashing" })).toEqual({
+      deny: "actionPending",
+    });
+  });
+
   test("a player's non-override moveEntity or editNotes to a pinned path is rejected", () => {
     const state = base();
     state.entities["ent_pc"] = pc("ent_pc", ["location", "notes.public"]);

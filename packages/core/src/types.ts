@@ -121,9 +121,121 @@ export type Duration =
   | { kind: "untilTurnStart" | "untilTurnEnd"; of: EntityId };
 
 /**
- * Only `modifier` exists in M2. before / after / timing / reaction arrive in M3.
+ * Closed step vocabulary (PLAN §7.3, §7.10 rule 2). A new kind needs two real
+ * uses in content; otherwise use a decision pause.
  */
-export type Hook = { kind: "modifier"; mod: ModifierDef };
+export const STEP_KINDS = [
+  "spendActions",
+  "check",
+  "rollDamage",
+  "applyDamage",
+  "heal",
+  "addEffect",
+  "removeEffect",
+  "adjustEffect",
+  "startDying",
+  "knockOut",
+  "die",
+  "reaction",
+  "needsDecision",
+] as const;
+export type StepKind = (typeof STEP_KINDS)[number];
+
+export type Outcome = Degree | "hit" | "miss" | "always";
+
+/**
+ * Closed placeholder set. Resolved by code, never evaluated as expressions:
+ *   $value              carrying effect's numeric value
+ *   -$value             negated $value
+ *   $casterSpellDC      effective(actor, "dc:spell")
+ *   $target             step target entity id
+ *   $self               hook-bearing entity id
+ *   $actor              action actor entity id
+ *   $remaining          applyDamage amount after hardness (reaction use)
+ *   $damageType         current applyDamage type
+ */
+export type Placeholder =
+  | "$value"
+  | "-$value"
+  | "$casterSpellDC"
+  | "$target"
+  | "$self"
+  | "$actor"
+  | "$remaining"
+  | "$damageType";
+
+export interface HookWhen {
+  self?: "actor" | "target";
+  /** Exact type, or "physical" (bludgeoning/piercing/slashing). */
+  damageType?: string;
+  trait?: string;
+  degree?: Degree[];
+}
+
+export type BeforeOp =
+  | { op: "rollTwice"; keep: "higher" | "lower"; tag: "fortune" | "misfortune" }
+  | {
+      op: "iwr";
+      immunity?: string[];
+      weakness?: { type: string; value: number }[];
+      resistance?: { type: string; value: number }[];
+    }
+  | { op: "reduceDamage"; by: number | "$value"; type?: string };
+
+export type Hook =
+  | { kind: "modifier"; mod: ModifierDef }
+  | { kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp }
+  | { kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] }
+  | { kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepAtom[] }
+  | { kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string };
+
+/** A Step without id/depth; the engine assigns them. */
+export interface StepAtom {
+  kind: StepKind;
+  params: Record<string, unknown>;
+  on?: Partial<Record<Outcome, StepAtom[]>>;
+}
+
+export type StepTemplate = StepAtom;
+
+export interface Step {
+  id: string;
+  kind: StepKind;
+  params: Record<string, unknown>;
+  on?: Partial<Record<Outcome, Step[]>>;
+  depth: number;
+}
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  steps: Step[];
+}
+
+export interface DecisionRequest {
+  id: string;
+  prompt: string;
+  rulesText?: string;
+  context: unknown;
+  allowed: StepKind[];
+  options?: DecisionOption[];
+  bounds?: Record<string, unknown>;
+  decider: { kind: "controller"; entity: EntityId } | { kind: "gm" };
+}
+
+export interface PendingAction {
+  rootSeq: number;
+  actor: EntityId;
+  queue: Step[];
+  paused?: { stepId: string; decision: DecisionRequest };
+  stepsRun: number;
+  /** Step ids whose reaction prompt was already answered this action. */
+  answeredStepIds?: string[];
+  /** Effect ids whose reaction was used or declined on the current step. */
+  consumedReactionEffects?: string[];
+  /** Preferred effect-id order when two reactions conflict. */
+  reactionOrder?: string[];
+}
 
 export type EffectKind = "condition" | "spell" | "feat" | "stance" | "rune" | "item" | "other";
 
@@ -177,6 +289,25 @@ export interface Hp {
   max: number;
 }
 
+/**
+ * Interim action economy (M3). M5 moves this onto the encounter turn.
+ * Absent means `{ left: 3, reaction: true }`.
+ */
+export interface CreatureActions {
+  left: number;
+  reaction: boolean;
+}
+
+export interface SpellcastingFields {
+  attack: number;
+  dc: number;
+}
+
+export interface ShieldFields {
+  hardness: number;
+  hp: { current: number; max: number };
+}
+
 export interface CreatureFields {
   level: number;
   size: Size;
@@ -195,6 +326,9 @@ export interface CreatureFields {
   gold?: number;
   inventory?: unknown;
   rest?: unknown;
+  actions?: CreatureActions;
+  spellcasting?: SpellcastingFields;
+  shield?: ShieldFields;
 }
 
 export interface StrikeTemplate {
@@ -265,6 +399,7 @@ export interface WorldState {
   maps: Record<string, MapNode>;
   entities: Record<string, Entity>;
   encounter: Encounter | null;
+  pending: PendingAction | null;
 }
 
 export interface Patch {
@@ -286,7 +421,11 @@ export type RejectReason =
   | "useEngineAction"
   | "requiresOverride"
   | "invariant"
-  | "backupFailed";
+  | "backupFailed"
+  | "actionPending"
+  | "noPendingAction"
+  | "badDecision"
+  | "depthLimit";
 
 export type PolicyDecision = "allow" | "requireOverride" | { deny: RejectReason };
 
@@ -348,6 +487,25 @@ export type Command =
   | { kind: "killEntity"; id: EntityId }
   | { kind: "addEffect"; target: EntityId; effect: AddEffectSpec }
   | { kind: "removeEffect"; target: EntityId; effectId: string }
+  | { kind: "castSpell"; actor: EntityId; spell: string; target?: EntityId }
+  | { kind: "raiseShield"; actor: EntityId }
+  | {
+      kind: "damage";
+      target: EntityId;
+      formula?: string;
+      amount?: number;
+      type: string;
+      nonlethal?: boolean;
+    }
+  | { kind: "startTurn"; actor: EntityId }
+  | { kind: "endTurn"; actor: EntityId }
+  | {
+      kind: "resolveDecision";
+      rootSeq: number;
+      decisionId: string;
+      answer: { optionId: string } | { steps: StepAtom[] };
+    }
+  | { kind: "cancelAction"; rootSeq: number }
   | { kind: "override"; inner: Command; pin?: boolean }
   | { kind: "pin"; id: EntityId; path: string }
   | { kind: "unpin"; id: EntityId; path: string }
@@ -372,7 +530,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const INITIAL_RNG: RngState = { algo: "pcg32", state: "0", inc: "1" };
 
 export const CONDITION_SLUGS = [
@@ -394,3 +552,5 @@ export const MAP_KINDS = ["region", "settlement", "site", "room", "battlemap"] a
 export const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"] as const;
 
 export const STANDARD_STATS = ["ac", "perception", "fortitude", "reflex", "will", "speed"] as const;
+
+export const PHYSICAL_DAMAGE_TYPES = ["bludgeoning", "piercing", "slashing"] as const;

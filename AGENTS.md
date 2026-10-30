@@ -62,6 +62,7 @@ Read `PLAN.md` (v5.2) before starting; §7 is the rules engine design and §7.13
    - Record the Foundry commit in generated files and keep `NOTICE` current.
    - Never put "Pathfinder" in the product name, package names, UI branding or domains.
    - Don't hand-edit generated content; fix the importer.
+   - Generated `*.activity.ts` / `*.step.ts` (M4, `content/generated/`) are first-class. **No overrides:** never shadow a generated kind with a hand-written file; any duplicate kind, generated or hand-written, fails the build.
 10. **Nothing from P2EVTT.** Don't copy code from `research/P2EVTT` or any other VTT. Write it fresh.
 11. **Memory is derived.**
    - Memories are a rebuildable projection of the log, stored in the campaign file with their source event seqs. When a rewind or undo deletes a source event, the memory is deleted in the same transaction.

@@ -1,4 +1,4 @@
-# AI GM for PF2e Remaster rules: Plan v5.2
+# AI GM for PF2e Remaster rules: Plan v5.3
 
 Date: 2026-10-26. Earlier versions (`PLAN.v1.md` to `PLAN.v4.md`) are kept in `/workspace/pf2e-gm/`, outside the repo. Research clones in `/workspace/pf2e-gm/research/` are read-only and not part of the product repo:
 
@@ -8,8 +8,15 @@ Date: 2026-10-26. Earlier versions (`PLAN.v1.md` to `PLAN.v4.md`) are kept in `/
 
 Working codename: **`gm-engine`**. The repo/package names must not contain "Pathfinder"/"PF2e" once public; the product name is an open question (§14).
 
+## What changed in v5.3 (2026-11-01)
+Agreed with Bradley on 2026-11-01; replaces parts of the v5.2 activities design (§7.13, M3.2):
+1. **No generators or `yield`.** `run(a, step)` is a plain function called with a step counter (first call is step 0). It returns `{ do: Step[], next }` or `{ do?, done: true }`. The runner queues the returned steps, stores `next` in `a.step`, and calls `run` again once those steps have resolved.
+2. **No replay.** Resume after a pause or restart reads `a.step` and the queue from state. The replay-on-resume rule and the replay determinism test are gone, and §14 Q10 is obsolete. A lighter purity lint stays (testability, undo/rebuild consistency).
+3. **Named outputs.** Each step's result is stored on the activity under the step's kind name (`a.attackRoll`, `a.rollDamage`, …), replacing `a.check`/`a.damage`. Repeated step kinds are §14 Q11 (open).
+4. **Several activities at once.** `campaign.pending` is one shared queue (per campaign). Reactions can start child activities whose steps go to the front of the queue while the parent waits. "One action in flight" becomes "one top-level activity per actor at a time". Nested child activities are part of M3.2 (§14 Q8).
+
 ## What changed in v5.2 (2026-10-29)
-Design agreed with Bradley on 2026-10-29: **activities** (§7.13, milestone M3.2). A game action (Strike, Power Attack, Cast a Spell, a monster ability) becomes an activity template file `<kind>.activity.ts` whose `run()` is a deterministic generator that yields steps. Starting one (`/activity`) creates a short-lived `activity` entity that holds the activity's state and replaces `PendingAction`. Branching moves out of the runner into activity code (the `on` branch map goes away), reactions can trigger on any step and write to the activity entity, and Shield Block becomes an ordinary reaction. A paused activity resumes by replaying `run()` against the logged step results. §7.3/§7.4 describe the M3 model that M3.2 replaces; §14 gains questions 8–10, all resolved by Bradley the same day (nested child activities `causedBy` the parent step; no overrides: generated activities and steps are first-class and any duplicate kind fails the build; a replay mismatch cancels with a note). M3.2 is inserted before M4 (§13).
+Design agreed with Bradley on 2026-10-29: **activities** (§7.13, milestone M3.2). A game action (Strike, Power Attack, Cast a Spell, a monster ability) becomes an activity template file `<kind>.activity.ts` whose `run()` is a deterministic generator that yields steps. Starting one (`/activity`) creates a short-lived `activity` entity that holds the activity's state and replaces `PendingAction`. Branching moves out of the runner into activity code (the `on` branch map goes away), reactions can trigger on any step and write to the activity entity, and Shield Block becomes an ordinary reaction. A paused activity resumes by replaying `run()` against the logged step results (replaced in v5.3: no replay). §7.3/§7.4 describe the M3 model that M3.2 replaces; §14 gains questions 8–10, all resolved by Bradley the same day (nested child activities `causedBy` the parent step; no overrides: generated activities and steps are first-class and any duplicate kind fails the build; a replay mismatch cancels with a note). M3.2 is inserted before M4 (§13).
 
 ## What changed in v5.1 (2026-10-27)
 Override is no longer player-only. **Any field can be pinned by a player at any time; a pinned field cannot be modified by the rules engine (steps, hooks, consequences); only an override-level command can modify it, whether a player or the AI sends it** (Bradley, 2026-10-27). `pin`/`unpin` stay player-only. AI overrides are logged with `source: ai`, flagged in the chat timeline, and players can undo them like anything else.
@@ -261,7 +268,7 @@ Every command has a Zod schema, a JSON-schema export (the future AI tool definit
 | Override | `override {inner: Command}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✓ (logged `source: ai`, flagged in chat, player-undoable) | ✓ (same; v5.1: AI override allowed anytime, but not `pin: true` or player-only inner commands) |
 | Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` | override | ✓ | ✗ | ✗ |
 
-Policy is a pure function `policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride`. It also rejects engine actions with `actionPending` while another action is paused (§7.3). In Phase 1 every source is a player, but the AI rows are written and tested now. A player calling `setField` gets a confirm-and-override prompt in the UI, which is the "you're changing the rules" moment.
+Policy is a pure function `policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride`. It also rejects engine actions with `actionPending` while another action is paused (§7.3; from M3.2, only when the same actor already has an unfinished top-level activity, §7.13). In Phase 1 every source is a player, but the AI rows are written and tested now. A player calling `setField` gets a confirm-and-override prompt in the UI, which is the "you're changing the rules" moment.
 
 ## 7. Rules engine design
 
@@ -300,7 +307,7 @@ The fix is the authority rules in §7.2 plus event-driven consequences: a rule f
 
 ### 7.3 Actions are step queues
 
-> **Superseded by §7.13 in M3.2.** This is the M3/M3.1 model as built. The step pipeline, one-event-per-step, whole-action undo, `actionPending` and loop limits carry over; `PendingAction` and the queue are replaced by the activity entity and a generator.
+> **Superseded by §7.13 in M3.2.** This is the M3/M3.1 model as built. The step pipeline, one-event-per-step, whole-action undo, and loop limits carry over. `PendingAction` is replaced by activity entities and a shared queue in `campaign.pending`, and "one action at a time" becomes one top-level activity per actor (§7.13 item 6).
 
 A game action (Strike, Cast a Spell, Raise a Shield…) expands into a queue of small resolution steps, e.g. `spendActions(2)`, `check(attack)`, `rollDamage(2d6 poison)`, `applyDamage`, `check(fortitude save)`, `addEffect(nauseated)`.
 
@@ -352,7 +359,7 @@ Rules:
 
 ### 7.4 Steps branch on outcomes
 
-> **Superseded by §7.13 in M3.2.** Branching moves into activity code; the `on` map and its `hit`/`miss`/`always` aliases are removed (migration note in §7.13). Degree rules below are unchanged.
+> **Superseded by §7.13 in M3.2.** Branching moves into the activity's step-indexed `run(a, step)`; the `on` map and its `hit`/`miss`/`always` aliases are removed (migration note in §7.13). Degree rules below are unchanged.
 
 A step's result selects its follow-ups, so the action is a small tree, not a fixed list: damage only on a hit, double damage on a crit, condition severity by save degree. Degrees come from the check rules: success at DC or above, crit success at DC+10, failure below DC, crit failure at DC−10 or lower; a natural 20 moves the degree one step up and a natural 1 one step down.
 
@@ -512,7 +519,7 @@ Implement only the kinds our ORC content actually uses.
 | hooks | modifier, before, after, timing, reaction; fortune/misfortune; fixed ordering | M3 | |
 | hook scope | effects on any entity or map; reach `self` / `carrier` / `map` / `aura`; scope walk (§7.12) | M3.1 | aura radius |
 | decisions | `needsDecision`, reaction prompts, `resolveDecision`, `cancelAction` | M3 | |
-| activities | `<kind>.activity.ts` templates, `/activity`, activity entity replaces `PendingAction`, generator runner with replay resume, reactions on any step, Shield Block as a reaction (§7.13) | M3.2 | Nested child activities (design resolved, §14 Q8; built when M5 needs AoO) |
+| activities | `<kind>.activity.ts` templates with step-indexed `run(a, step)`, `/activity`, activity entities replace `PendingAction`, shared queue in `campaign.pending`, several activities at once with child activities started by reactions, named outputs (`a.attackRoll`), resume from `a.step` + queue (no replay), reactions on any step, Shield Block as a reaction (§7.13) | M3.2 | **Activities** (§7.13): `defineActivity` + `<kind>.activity.ts` discovered by `gen:registry` (`ACTIVITY_KINDS`, duplicates fail); `startActivity` command / `/activity <kind> <actor> <targets...>` with legality and requirement checks; short-lived `activity` entities on the actor's map replace `PendingAction`; step-indexed `run(a, step)` returning `{do, next}` / `{do?, done}` (no generators; `Step.on` and the hit/miss alias table removed); `a.step` stored as an engine write; one shared per-campaign queue in `campaign.pending` of `{activityId, step, depth}`; several activities at once; child activities started by reactions go to the front of the queue, the parent waits and the child may write the parent's fields; one top-level activity per actor (`actionPending` now means the actor is busy); named outputs under the step kind (`a.attackRoll`, `a.rollDamage`, …); runner: before-hooks → handler → output onto the activity (engineSet, pins) → after-hooks incl. "after roll, before continue" reactions → next `run` call when the activity's steps are done; hooks/reactions on any step kind can write activity fields, same-field collisions pause for the reaction-order decision; Shield Block as a reaction (hard-coded math in `resolveDecision` and the `applyDamage` shield path removed); resume from `a.step` and the queue (no replay); purity lint on `*.activity.ts`; schema bump with legacy `pending` migration. M3 fixtures ported; Strike and Power Attack hand-written; a test-only reaction fixture starts a child activity (AoO content is M5). | `/activity strike fighter goblin` resolves end to end with one event per step, all `causedBy` the root, outputs at `a.spendActions` / `a.attackRoll` / `a.rollDamage` / `a.applyDamage`, and the activity entity is gone afterwards; the test spell and Raise a Shield work as activities; a Shield Block reaction pauses, survives a restart (resumes from `a.step` and the queue), reduces the damage, and resumes; a reaction starts a child activity that runs before the parent continues and cancels or redirects it; undo during the pause removes the whole activity tree including its entities | Scripted-dice scenarios per branch for Strike, Power Attack and the test spell; `run(a, step)` unit tests per index; output-name convention test (every step's output lands under its kind name, no `check`/`damage` keys; zod shape per kind); child activity test: a reaction starts a child whose steps go to the queue front, the parent's `run` waits, and the child's write to the parent's `cancelled` / `targets` is seen by the parent's next `run`; two activities from different actors interleave in queue order, and a second top-level activity for a busy actor is rejected `actionPending`; restart mid-activity (pause and between steps) resumes from `a.step` and the queue with no re-run and rebuild == live; a reaction that downgrades a crit / retargets / cancels is seen by the next `run`; two reactions writing the same field → order decision; pinned HP during an activity: write skipped and noted; purity lint rejects `Math.random`/`Date`/store access in `*.activity.ts`; registry duplicate/missing/unknown for activities; legacy-pending migration |
 | content | Goblin warrior, kobold warrior, skeleton guard (ORC Monster Core), conditions as effects with hooks, 1 hand-authored L1 fighter; rule-element mapping | M4 | PC builder, spells beyond test effects |
 | grid | 5-ft squares, alternating 5/10 diagonals, size span, reach, range increments (−2/increment, max 6) | M5 | Walls/LOS/cover, difficult terrain |
 | encounter | Participants, initiative (Perception; ties: verify Remaster wording), rounds, turn order, 3 actions + reaction, turn-start/end timing points, MAP (−5/−10, agile −4/−8) | M5 | Delay/Ready |
@@ -552,32 +559,36 @@ An entity that is carried off a map still resolves its map through the carrier c
 
 ### 7.13 Activities (M3.2)
 
-Agreed with Bradley on 2026-10-29. This replaces the step-queue model of §7.3/§7.4 (`PendingAction`, the `on` branch map) and removes the Shield Block special cases. The step pipeline (one event per step, `causedBy` the root, pins skip-and-note, hooks via the §7.12 scope walk) is unchanged.
+Agreed with Bradley on 2026-10-29; revised 2026-11-01 (v5.3: step-indexed `run`, a shared queue, several activities at once, named outputs). This replaces the step-queue model of §7.3/§7.4 (`PendingAction`, the `on` branch map) and removes the Shield Block special cases. The step pipeline (one event per step, `causedBy` the root, pins skip-and-note, hooks via the §7.12 scope walk) is unchanged.
 
-**1. Templates.** An activity (Strike, Power Attack, Cast a Spell, Raise a Shield, a monster ability, …) is one file `<kind>.activity.ts`, discovered by `scripts/gen-registry.ts` like the other registries (§7.12): registration is by the exported `kind`, folders only group, a duplicate kind fails the build, and a new `ACTIVITY_KINDS` const array matches the union.
+**1. Templates.** An activity (Strike, Power Attack, Cast a Spell, Raise a Shield, a monster ability, …) is one file `<kind>.activity.ts`, discovered by `scripts/gen-registry.ts` like the other registries (§7.12): registration is by the exported `kind`, folders only group, a duplicate kind fails the build, and a new `ACTIVITY_KINDS` const array matches the union. Besides `kind` and `run`, a template may declare `cost` (`{ actions: n }`, `{ reaction: true }`, free), `traits`, and `requirements` (a read-only legality check with no side effects, e.g. `(q) => q.wieldsWeapon()`).
+
+**No generators, no `yield`** (Bradley, 2026-11-01). `run(a, step)` is a plain function. The runner calls it with a step counter (the first call is step 0). It uses the index to pick where in its own logic to go, and returns either `{ do: Step[], next: number }` or `{ do?: Step[], done: true }`:
 
 ```ts
 export default defineActivity({
   kind: "strike",
-  cost: { actions: 1 },                     // or { reaction: true }, { actions: 2 }, free
-  traits: ["attack"],
-  requirements: (q) => q.wieldsWeapon(),     // read-only legality check, no side effects
-  *run(a) {
-    yield spendActions(a.actor, 1);
-    yield attackRoll(a.actor, a.target);     // writes a.check = { total, dc, degree }
-    if (a.cancelled) return;
-    if (a.check.degree === "success" || a.check.degree === "critSuccess") {
-      yield rollDamage(a.actor, a.weapon, { crit: a.check.degree === "critSuccess" });
-      yield applyDamage(a.target, a.damage);
+  run(a, step) {
+    switch (step) {
+      case 0: return { do: [spendActions(a.actor, 1)], next: 1 };
+      case 1: return { do: [attackRoll(a.actor, a.target)], next: 2 };
+      case 2:
+        if (a.cancelled) return { done: true };
+        if (a.attackRoll.degree === "success" || a.attackRoll.degree === "critSuccess")
+          return { do: [rollDamage(a.actor, a.weapon, { crit: a.attackRoll.degree === "critSuccess" })], next: 3 };
+        return { done: true };
+      case 3: return { do: [applyDamage(a.target, a.rollDamage.total)], done: true };
     }
   },
 });
 ```
 
-Step builders (`spendActions`, `attackRoll`, `rollDamage`, `applyDamage`, …) are typed helpers that return a step descriptor (`{kind, params}`); they do nothing until the runner executes the yielded descriptor.
+Step builders (`spendActions`, `attackRoll`, `rollDamage`, `applyDamage`, …) are typed helpers that return a step descriptor (`{ kind, params }`). They do nothing until the runner executes the descriptor. **A builder's function name is its step kind** (`attackRoll` builds a step of kind `attackRoll`). Branching lives in `run`; the runner does not know about outcomes. Shared sub-activities are plain helpers that return a `run` result for a range of step indexes (e.g. `basicSave(a, step, 4, { stat: "fortitude", dc, table })` handles steps 4–5 and returns `next: 6`).
 
-**2. Starting an activity.** One command, `startActivity`, slash form `/activity <kind> <actorEntityId> <targetEntityId...>`. It is also the tool the Phase 2 director and Jev call (M7/M8), so there is one entry point for players, CLI, UI and AI.
-- It checks legality: the kind exists, the actor can act, `cost` can be paid, `requirements` hold, targets resolve. A failure rejects the command and writes nothing.
+**2. Named outputs.** The result of each `do` step is persisted on the activity entity **under the step's kind name**: `a.attackRoll` (`{ total, dc, degree, dice, modifiers }`), `a.rollDamage` (`{ total, instances }`), `a.applyDamage` (`{ applied, skipped }`), `a.spendActions` (`{ spent, left }`), and so on. There is no `a.check` or `a.damage`. Each step kind declares its output shape with a zod schema. When the same step kind runs twice in one activity (Double Slice's two attack rolls), see §14 Q11 (open).
+
+**3. Starting an activity.** One command, `startActivity`, slash form `/activity <kind> <actorEntityId> <targetEntityId...>`. It is also the tool the Phase 2 director and Jev call (M7/M8), so there is one entry point for players, CLI, UI and AI.
+- It checks legality: the kind exists, the actor can act, `cost` can be paid, `requirements` hold, targets resolve, and the actor has no unfinished top-level activity (item 6). A failure rejects the command and writes nothing.
 - It then creates a short-lived **`activity` entity** on the actor's resolved map. It is a real entity in state (projection, fold, snapshots, undo cover it):
 
 ```ts
@@ -585,57 +596,68 @@ interface ActivityFields {
   kind: ActivityKind;
   actor: EntityId;
   targets: EntityId[];                       // a.target = targets[0]
-  status: "running" | "paused" | "done" | "cancelled";
+  parent?: EntityId;                         // set for a child activity (item 6)
+  step: number;                              // the index for the next run(a, step) call; starts at 0
+  done: boolean;                             // run returned done: true; removed once its steps resolve
   cancelled: boolean;
-  stepIndex: number;                         // number of yielded steps already resolved
-  paused?: { stepIndex: number; decision: DecisionRequest };
-  // step outputs, written by step handlers and hooks:
-  check?: { total: number; dc: number; degree: Degree };
-  damage?: DamageInstance[];
-  [output: string]: unknown;                 // per-step-kind outputs, zod-validated
+  status: "running" | "waiting" | "paused";  // waiting = a child activity is running
+  // named outputs (item 2), written by step handlers and hooks:
+  attackRoll?: { total: number; dc: number; degree: Degree; /* dice, modifiers */ };
+  rollDamage?: { total: number; instances: DamageInstance[] };
+  [stepKind: string]: unknown;               // one key per step kind used, zod-validated
 }
 ```
 
-- The `startActivity` command's event is the **root of the `causedBy` tree**. Every step event, hook event, decision answer and the entity's removal are `causedBy` it, so whole-action undo (§7.3) is unchanged.
-- The entity is **removed when `run()` returns or the activity is cancelled** (`cancelAction`, or `a.cancelled` set by a hook). The removal is an ordinary event; the history stays in the log.
-- It replaces and absorbs `PendingAction`: `campaign.pending` becomes a pointer to the in-flight activity entity (or null). **One activity in flight at a time**, as today: while one exists, other engine actions are rejected `actionPending` with the same allowed list (§7.3). Nested child activities are resolved in §14 Q8 (a reaction may start a child activity `causedBy` the parent's current step).
+- The `startActivity` command's event is the **root of the `causedBy` tree**. Every step event, hook event, decision answer, child activity and the entity's removal are `causedBy` it (a child's root is `causedBy` the parent step that triggered it), so whole-action undo (§7.3) still removes the activity with everything it caused.
+- The entity is **removed when it is finished**: `run` returned `done: true` and the steps it returned with that have resolved, or it was cancelled (item 5). The removal is an ordinary event; the history stays in the log.
 
-**3. Branching lives in activity code.** `run()` is a generator that yields steps. `if`/`else` on `a.check.degree` replaces the `on` map; the runner no longer knows outcomes. Sub-activities are plain generator helpers (`yield* basicSave(a, "fortitude", dc, table)`).
-
-*Migration note (M3 → M3.2):* `Step.on`, the `Outcome` type with its `hit`/`miss`/`always` alias table, and `PendingAction.queue` are removed. The M3 fixtures become activity files: the test spell (§7.4) → `test-venom-bolt.activity.ts`, Raise a Shield → `raise-a-shield.activity.ts`, `/cast` and `/raise` become aliases of `/activity`. `decision.options[].steps` and step atoms (§7.8) stay; an answer's steps are executed by the runner as if yielded at the paused point. A campaign file with a non-null legacy `pending` queue is migrated by cancelling it with a note (pre-release; no live campaigns depend on it). Schema bump in M3.2.
-
-**4. The runner** (`rules/runner.ts`) shrinks to a loop:
+**4. The runner** (`rules/runner.ts`). `campaign.pending` becomes **one shared queue** of entries `{ activityId, step: StepDescriptor, depth }` (front = next). The queue is **per campaign**, not per encounter or map: there is already exactly one `campaign.pending`, rules resolve one step at a time anyway, and a reaction on another map would otherwise need cross-queue ordering. Per-encounter queues can come later if needed.
 
 ```
-advance generator (feed it the previous step's result)
- → take the yielded step; if a.cancelled: finish
- → before-hooks (may alter params, cancel the activity, or pause for a decision)
- → run the step handler (dice from the seeded RNG)
- → write the step's outputs onto the activity entity (event-logged, pin-respecting
-   engineSet writes like any other) + built-in consequences
- → after-hooks, including the new "after roll, before the activity continues" moment:
-   reactions here can change a.check.degree, retarget, set a.cancelled, change a.damage
- → resume the generator
-until run() returns, the activity is cancelled, or a decision pauses it
+for the front activity that has no queued steps and is not done or waiting:
+  call run(a, a.step)
+  → push the returned `do` steps onto the queue (front for a child, see item 6)
+  → write a.step = next (or a.done = true): one engine event, event-logged, pins respected
+loop:
+  pop the front queue entry
+  → if its activity is cancelled: drop it (item 5)
+  → before-hooks (may alter params, cancel the activity, or pause for a decision)
+  → run the step handler (dice from the seeded RNG)
+  → write the output onto the activity entity under the step's kind name
+    (engineSet: event-logged, pin-respecting) + built-in consequences
+  → after-hooks and reactions, including the "after roll, before the activity
+    continues" moment: reactions here can change a.attackRoll.degree, retarget,
+    set a.cancelled, change a.rollDamage.total, or start a child activity
+  → when an activity has no queued steps left: call run(a, a.step) again,
+    or remove the entity if a.done
+until the queue is empty, or a decision pauses it
 ```
 
-Activity code **re-reads `a.*` after every `yield`**, never caching values across a yield, so a reaction's change (cancel, redirect target, downgrade a crit, reduce damage) is what the next line sees. The 200-step / depth-16 limits (§7.3) still apply per activity.
+- **No replay.** Resume after a pause or a restart reads `a.step`, the activity entities and the queue from state and continues. Nothing is re-run. Only the step that paused is re-validated (§7.3, override during a pause).
+- `run` is called only between steps, so it always sees what every hook and reaction wrote. Reading `a.*` inside `run` is always current: a reaction's change (cancel, redirect target, downgrade a crit, reduce damage) is what the next `run` call sees.
+- **One command, one transaction** as before: the command that starts an activity (or answers a decision) runs the queue until it is empty or paused. The 200-step limit applies per top-level activity tree (children included) and the depth limit of 16 counts child-activity nesting plus hook depth (§7.3).
 
-**5. Hooks and reactions on any step kind.** `before`, `after` and `reaction` hooks may name any step kind (M3 reactions only fired on `applyDamage`) and may write fields of the in-flight activity entity through the same `engineSet` path, so writes are logged and pins hold. Collected hooks keep the §7.12 scope order, which is deterministic. **Collision rule:** if two reactions want to write the same activity field at the same moment, the engine pauses with the existing reaction-order decision (§7.7 rule 4, §7.8). **Shield Block becomes a reaction** (on the Raise a Shield effect) that, after damage is rolled and before HP changes, reduces `a.damage` / the pending `applyDamage` amount by the shield's hardness and applies the remainder to the shield. The hard-coded math in `resolveDecision` and the shield path special-case in `applyDamage.step.ts` are removed.
+**5. Cancelling.** When `a.cancelled` becomes true, the runner drops that activity's remaining queued steps and calls `run(a, a.step)` once more, so the activity can return `done` (as `case 2` does) or return cleanup steps. Cancelling a parent cancels its unfinished children. A cancelled child does not cancel its parent. `cancelAction` (player-only) removes an activity without calling `run` again; the steps already resolved stay.
 
-**6. Determinism and resume.** Generators cannot be serialized. On a pause and after a restart, the engine **rebuilds the generator by re-running `run()` from the start**, feeding it the already-logged results of steps `0..stepIndex-1` (read from the activity entity and the step events) without re-executing them, until it reaches the paused step. So `run()` must be a deterministic function of the activity entity and the step results:
-- all dice and all state access go through yielded steps and the `a` object (the activity entity plus a read-only query view used by `requirements`);
-- no `Math.random`, `Date`, timers, I/O, module-level mutable state, or direct store/`WorldState` access in activity code;
-- enforced by an ESLint rule on `*.activity.ts` plus a test that replays every registered activity against recorded step results and checks it yields the same step sequence. A replay that yields a different step than the log is a `replayMismatch` error (the activity is cancelled with a note rather than guessing).
+**6. Several activities at once.** Many activity entities can exist at the same time, on one map or several, because one creature's activity can trigger another's (a reaction such as Attack of Opportunity starts its own activity).
+- **Child activities.** A reaction (or hook) may start a child activity. The child has `parent` set, its root event is `causedBy` the parent step that triggered it, and its steps go to the **front** of the queue, ahead of the parent's remaining steps. The parent's status is `waiting` and its `run` is not called until the child finishes. The child may write the parent's fields (`cancelled`, `targets`, a named output) through `engineSet` before the parent's next `run` call. Children nest up to the depth limit.
+- **Default concurrency rule: one top-level activity per actor at a time, until it finishes.** `startActivity` for an actor that already has an unfinished top-level activity is rejected with `actionPending` (the reason keeps its name; it now means "this actor is busy"). A different actor may start an activity at any time; its steps go to the **back** of the queue, so they wait while the queue is paused on a decision. Children started by reactions are not top-level and are not limited by this rule. Commands that are not engine actions (chat, notes, `override`, `pin`/`unpin`, `undo`, `rewind`, `resolveDecision`, `cancelAction`) are allowed at any time, as in §7.3.
+- **Undo** still rewinds to just before the root of the latest event's tree, so undoing a parent removes its children, and anything recorded after that root (another actor's activity started during a pause included) goes with it, as for any rewind (§5.4, §14 Q5).
 
-**7. Scaling to thousands of activities.**
+**7. Hooks and reactions on any step kind.** `before`, `after` and `reaction` hooks may name any step kind (M3 reactions only fired on `applyDamage`) and may write fields of any in-flight activity entity through the same `engineSet` path, so writes are logged and pins hold. Collected hooks keep the §7.12 scope order, which is deterministic. **Collision rule:** if two reactions want to write the same activity field at the same moment, the engine pauses with the existing reaction-order decision (§7.7 rule 4, §7.8). **Shield Block becomes a reaction** (on the Raise a Shield effect) that, after damage is rolled and before HP changes, reduces `a.rollDamage.total` (or the queued `applyDamage` amount) by the shield's hardness and applies the remainder to the shield. The hard-coded math in `resolveDecision` and the shield path special-case in `applyDamage.step.ts` are removed.
+
+**8. Purity lint.** Activity code must not use `Math.random`, `Date`, timers, I/O, module-level mutable state, or direct store/`WorldState` access. All dice and state go through steps and the activity entity (plus the read-only `requirements` view). An ESLint rule on `*.activity.ts` enforces it. With no replay, the reason is testability (a `run` call is a pure function of `a` and `step`, so it can be unit-tested per index) and undo/rebuild consistency (every effect of an activity is in the event log).
+
+**9. Scaling to thousands of activities.**
 - A **small, slowly growing set of step kinds** in code (estimate 50–100 at full coverage). §7.10 rule 2 still applies: a new step kind needs two real uses; a one-off is written in activity code from existing steps or becomes a decision pause.
 - **Shared helper sub-activities** (`basicAttack`, `basicSave`, `basicDamage`, `applyCondition`, …) so most activities are a few lines.
 - **Generated content:** the M4 ORC import generates **first-class** `*.activity.ts` and `*.step.ts` files into `content/generated/` (marked generated, never hand-edited, AGENTS.md rule 9). They have the same standing as hand-written files and are discovered by the same registry generator. **There are no overrides** (Bradley, 2026-10-29): any duplicate kind, generated or hand-written, fails the build. If imported content is wrong, fix the importer and regenerate; never shadow a generated file with a hand-written one.
 - Oddballs add a new step kind, which is then reusable by later content.
 - Hooks on effects stay **data** (§7.5). Activity templates are code modules compiled into the binary by the registry generator, not campaign data, so the "no code in content" rule still holds for anything stored in a campaign file.
 
-**8. Scope for M3.2.** Activity registry + `defineActivity`; `startActivity` / `/activity`; the activity entity replacing `PendingAction`; generator runner with replay-on-resume; hooks/reactions on any step kind writing activity fields; reaction-collision decision; Shield Block as a reaction; port the M3 fixtures (test spell, Raise a Shield) plus a hand-written Strike and Power Attack as the first real activities; the determinism lint and replay test. No new content beyond that (M4/M5).
+*Migration note (M3 → M3.2):* `Step.on`, the `Outcome` type with its `hit`/`miss`/`always` alias table, and `PendingAction` are removed. `campaign.pending` holds the shared queue instead. The M3 fixtures become activity files: the test spell (§7.4) → `test-venom-bolt.activity.ts`, Raise a Shield → `raise-a-shield.activity.ts`, and `/cast` and `/raise` become aliases of `/activity`. `decision.options[].steps` and step atoms (§7.8) stay; an answer's steps go to the front of the queue for the paused activity. A campaign file with a non-null legacy `pending` queue is migrated by cancelling it with a note (pre-release; no live campaigns depend on it). Schema bump in M3.2.
+
+**10. Scope for M3.2.** Activity registry + `defineActivity`; `startActivity` / `/activity`; the activity entity; step-indexed `run` and the runner; the shared queue in `campaign.pending`; several activities at once, child activities and the one-top-level-per-actor rule; named outputs; hooks/reactions on any step kind writing activity fields; reaction-collision decision; Shield Block as a reaction; port the M3 fixtures (test spell, Raise a Shield) plus a hand-written Strike and Power Attack as the first real activities; a test-only reaction fixture that starts a child activity; the purity lint. Attack of Opportunity content itself waits for M5.
 
 ## 8. Interfaces (draft)
 
@@ -1096,6 +1118,7 @@ Phase 1 exit check: one player can explore three nested maps, start the fight, p
 5. **Undo during a pause.** Undo removes the whole paused action and, with it, anything that happened after the action started (a chat line, an override made during the pause). Is that acceptable, or should undo during a pause only drop the action's own events (which means a rebuild with gaps instead of a simple rewind)? Implemented default (M3): rewind to just before `pending.rootSeq`, so chat/overrides during the pause are deleted with the action; still open for Bradley.
 6. **Who decides.** Reaction prompts go to the reacting creature's controller. For GM-side decisions in Phase 1 (rulings, hook order, monster reactions), is "any player" fine, or should there be a designated GM seat? Implemented default (M3): any player may answer any decision; AI may answer when decider is `gm` or a gm-controlled entity; still open for Bradley.
 7. **Damage at 0 HP.** Event-driven death fires when a damage step leaves a creature at 0 HP, including one an override left at 0. Should damage that deals 0 after resistance also count, or only damage that actually reduced HP? Implemented default (M3): only damage that reduced HP, or hit an entity already at 0 for at least 1; still open for Bradley.
-8. **Nested activities. Resolved (Bradley, 2026-10-29):** some reactions are themselves activities (Attack of Opportunity is a Strike). A reaction may start a **nested child activity** whose root event is `causedBy` the parent's current step; the parent waits until the child finishes, children nest to the depth limit, undo removes the parent with all children, and `actionPending` still blocks unrelated activities.
-9. **Generated vs hand-written activities. Resolved (Bradley, 2026-10-29): no overrides.** Generated `*.activity.ts` / `*.step.ts` files are first-class; any duplicate kind, generated or hand-written, fails the build. Wrong imported content is fixed in the importer and regenerated (§7.13 item 7).
-10. **Replay mismatch. Resolved (Bradley, 2026-10-29):** if a code change makes `run()` yield a different step sequence for an activity paused in an old campaign file, the engine cancels it with a note (`replayMismatch`, §7.13 item 6). No decision is offered.
+8. **Nested activities. Resolved (Bradley, 2026-10-29; part of the M3.2 core design since v5.3, 2026-11-01):** some reactions are themselves activities (Attack of Opportunity is a Strike). A reaction may start a **child activity** whose root event is `causedBy` the parent step that triggered it. Its steps go to the front of the shared queue, the parent waits until the child finishes, the child may write the parent's fields before the parent's next `run`, children nest to the depth limit, and undo removes the parent with all its children (§7.13 item 6). The AoO content itself is M5.
+9. **Generated vs hand-written activities. Resolved (Bradley, 2026-10-29): no overrides.** Generated `*.activity.ts` / `*.step.ts` files are first-class; any duplicate kind, generated or hand-written, fails the build. Wrong imported content is fixed in the importer and regenerated (§7.13 item 9).
+10. **Replay mismatch. Obsolete (superseded in v5.3, 2026-11-01):** activities no longer replay on resume; a paused or restarted activity continues from `a.step` and the queue in state (§7.13 item 4), so a replay mismatch cannot happen.
+11. **Same step kind twice in one activity. OPEN for Bradley.** Outputs are stored under the step kind name (§7.13 item 2), so Double Slice's two attack rolls would both write `a.attackRoll`. Proposed default: a builder takes an optional `as` name for the second call (`attackRoll(a.actor, a.target, { as: "attackRoll2" })`, stored at `a.attackRoll2`); without `as`, a repeated name overwrites and the earlier value stays in the event log.

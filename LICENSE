@@ -1,7 +1,7 @@
 gm-engine
 Copyright (c) 2026 the gm-engine contributors.
 
-The license for engine source code is to be determined (see PLAN.md §14).
+The license for engine source code is to be determined (see docs/plan/questions.md).
 Until a license is chosen, all rights are reserved.
 
 This file does not cover game-rules data. Generated rules content under

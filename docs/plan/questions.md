@@ -1,0 +1,11 @@
+# Open questions for Bradley
+
+Only open questions live here. When one is answered, fold the answer into the relevant design file and delete it here.
+
+1. **Product name / brand.** It needs its own name (no "Pathfinder"). Do you want a "compatible with" line at all, given it means checking Paizo's current compatibility terms? The code license for the engine (MIT/Apache vs closed) is part of this; until then all rights are reserved for the code (see LICENSE).
+2. **Player authority vs fairness in multiplayer.** Phase 1 gives every player full override and lets any player answer GM decision pauses. With several players, should overrides and GM rulings need the table owner or a vote, or is "anyone can, everything is logged" enough?
+3. **Theater-of-mind combat.** Phase 1 requires a gridded map for combat. With decision pauses, gridless combat could resolve targeting, reach and areas by asking. Do you want that eventually, or is "a fight always spawns a battlemap child node" fine?
+4. **Jev access, director model and voice runtime** (Phase 2). Do you have a TypeSafe Direct key? Which premium model? Local GPU for NPC voices, or a cheap hosted model? Acceptable latency per PC action?
+5. **Undo during a pause.** Undo removes the whole paused activity and with it anything that happened after it started (a chat line, an override made during the pause). Acceptable, or should undo during a pause drop only the activity's own events (a rebuild with gaps instead of a simple rewind)? *Implemented default:* rewind to just before `pending.rootSeq`, so chat and overrides during the pause are deleted with the activity.
+6. **Who decides.** Reaction prompts go to the reacting creature's controller. For GM-side decisions in Phase 1 (rulings, hook order, monster reactions), is "any player" fine, or should there be a designated GM seat? *Implemented default:* any player may answer any decision; the AI may answer when the decider is `gm` or a gm-controlled entity.
+7. **Damage at 0 HP.** Event-driven death fires when a damage step leaves a creature at 0 HP, including one an override left at 0. Should damage that deals 0 after resistance also count, or only damage that actually reduced HP? *Implemented default:* only damage that reduced HP, or hit an entity already at 0 for at least 1.

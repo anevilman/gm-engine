@@ -1,0 +1,66 @@
+# Commands
+
+Commands are the single API for players, CLI, UI and AI. Every command has a zod schema, a JSON-schema export (the future AI tool definition), a handler (`commands/<kind>.command.ts`, `defineCommand`), and a policy entry. The same object is a slash command, a UI button payload, a CLI line, and in Phase 2 an LLM tool / Jev option.
+
+```ts
+interface CommandEnvelope { cmdId: CmdId; source: Source; actor: Actor; expectedVersion: number; command: Command }
+type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: false; reason: RejectReason; detail: string };
+```
+`source` and `actor` travel in the envelope set by the transport, never inside the command payload. HTTP: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`; `POST /api/campaigns/:id/slash {text, playerId}` parses in core and executes as a player command. `RejectReason` is the closed list in `types.ts` (`schema`, `unknownRef`, `mapCycle`, `staleVersion`, `pinnedByPlayer`, `useEngineAction`, `requiresOverride`, `invariant`, `backupFailed`, `actionPending`, `noPendingAction`, `badDecision`, `depthLimit`, and the M5 turn/reach reasons). Opening an older campaign file is a store error, `unsupportedSchema`, not a command reject.
+
+## Command groups
+| Group | Commands | Kind | Player | AI in encounter (Phase 2) | AI outside encounter |
+|---|---|---|---|---|---|
+| Chat | `say`, `narrate`, `whisper` (planned) | narrative | ✓ | ✓ | ✓ |
+| Dice | `roll {formula, label?, visibility}` | engine | ✓ | ✓ (gm-visible by default) | ✓ |
+| Checks | `rollCheck {entity, stat, dc?}` | engine | ✓ | ✓ | ✓ |
+| Maps | `createMap`, `editMap` (grid, blocked squares), `moveMap` (reparent) | narrative | ✓ | ✓ | ✓ |
+| Entities | `spawnEntity {templateId or freeform}`, `removeEntity`, `moveEntity {to: Location}` | narrative | ✓ | ✗ for participants (use `stride`/`step` activities); ✓ others | ✓ |
+| Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✓ (not player-pinned notes) | ✓ |
+| Fields | `setField {entity, path, value}` | mechanical | ✓ (as override; no rules fire) | ✗ `useEngineAction` | ✓ limited allow-list (`gold`, `inventory`, healing via `rest`), validated |
+| Effects | `addEffect {target, effect}`, `removeEffect {target, effectId}` | engine (command-owned activity: hooks run) | ✓ | ✗ `useEngineAction` | ✓ validated |
+| Damage | `damage {target, formula or amount, type?, nonlethal?}` | engine (command-owned activity) | ✓ | ✗ | ✓ |
+| Decisions | `resolveDecision {rootSeq, decisionId, answer}`, `cancelAction {activityId}` | engine | ✓ (cancel is player-only) | ✓ `resolveDecision` for decisions it owns | ✓ |
+| Encounter | `startEncounter {mapId, participants}`, `endEncounter` (M5) | engine | ✓ | ✓ | ✓ |
+| Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, and in M5 `stride`, `step`, `stand`, `drop-prone` (+ stretch `demoralize`, `trip`) | engine | ✓ own PC / any as override | ✓ creatures it controls | n/a |
+| Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✓ (logged `source: ai`, flagged, player-undoable; not `pin: true` or player-only inner) | ✓ same |
+| Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` (M4) | override | ✓ | ✗ | ✗ |
+
+Activity kinds are not command kinds. There are no `castSpell`, `raiseShield`, `startTurn` or `endTurn` command kinds; such payloads are rejected `schema`.
+
+## Policy
+`policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride` is a pure function. It rejects `startActivity` with `actionPending` only when the same actor already has an unfinished top-level activity. In Phase 1 every source is a player, but the AI rows are written and tested now. A player `setField` gets a confirm-and-override prompt in the UI ("you're changing the rules"). Authority, pins and invariants: state.md.
+
+## Slash commands
+**One name per command:** the slash name is the command's registered kind, matched case-insensitively (`/spawnEntity`, `/startActivity`, `/STARTACTIVITY`, `/resolveDecision`, `/rollCheck`, …, every kind in `COMMAND_KINDS`). `buildRegistry` rejects two kinds that differ only by case. **There are no aliases** and no other slash names.
+
+**Parsing lives in the command file:**
+```ts
+export default defineCommand({
+  kind: "rollCheck",
+  slash: {
+    usage: "/rollCheck <entity> <stat> [dc N]",
+    parse: (tokens, state) => /* { ok: true, command } | { ok: false, detail } */,
+  },
+  run: (ctx) => { /* … */ },
+  // steps?: (a, step) => …   command-owned activity (activities.md)
+});
+```
+- **Default parser** (no `slash.parse`): derived from the zod schema. Positional tokens fill top-level fields in declaration order (excluding `kind`); entity/map id fields accept an id or a unique case-insensitive name; `key=value` sets a field by name; a token starting with `[` or `{` is parsed as JSON for that field. With no `slash.usage`, usage is generated from the schema (`/moveEntity <id> <to>`).
+- **JSON form:** `/<kind> {json}` (one JSON object as the whole argument) is always accepted: the payload without `kind`, validated by the same schema. Complex payloads (`/override`, freeform `/spawnEntity`) are always reachable.
+- **`commands/slash.ts`** only tokenizes (quotes kept), looks up the lowercase name in the registry, handles the JSON form, and calls the command's parser. An unknown name returns `unknown command /<name>` with the registered names; bad args return that command's usage. Nothing executes on failure.
+- **Reachability test:** for every kind in `COMMAND_KINDS`, `/<kind>` with changed case resolves to it and a sample payload round-trips through the JSON form.
+
+## Argument shapes
+- `/startActivity <activityKind> <actor> <targets...>`: `/startActivity strike fighter goblin`, `/startActivity raise-a-shield fighter`, `/startActivity end-turn fighter`.
+- `/resolveDecision <answer> [rootSeq=N] [decisionId=X]`: `<answer>` is an option id (`use`, `decline`, any `decision.options` id) or a JSON **array** of step atoms. `rootSeq`/`decisionId` default to the paused decision; a mismatch is rejected `badDecision` (stale prompt guard). A JSON object is always the full payload, so a single step atom must be wrapped in an array.
+- `/cancelAction [activityId]`, defaulting to the paused activity.
+- `/killEntity <entity>`.
+- `/rollCheck <entity> <stat> [dc N]`; `/addEffect <bearer> <slug> [value]`; `/removeEffect <bearer> <effectId|slug>`; bearers by id or unique name.
+- `/damage <target> <formula|N> [type] [nonlethal]`; `/roll <formula> [label]`; `/pin <entity> <path>`; `/unpin <entity> <path>`.
+
+## Clients
+The debug page, the CLI and server/API tests send canonical payloads (`startActivity`, `resolveDecision`, `cancelAction`) or canonical slash text, through the same registry parser.
+
+## Adding a command kind
+Add `commands/<kind>.command.ts` (handler, optional `slash`, optional `steps`), the schema in `commands/schemas.ts`, the kind in the `Command` union and `COMMAND_KINDS`, a policy entry, then `bun run gen:registry`.

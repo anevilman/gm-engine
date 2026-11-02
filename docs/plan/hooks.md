@@ -1,0 +1,89 @@
+# Effects and hooks
+
+## Effects are state
+- Spell effects, feats, runes, stances, items and the rules content behind attributes are **effect instances on a bearer**: a creature, item, feature, or any map (World included; `MapNode.effects`, default `[]`). They are added and removed by events, so they are logged and undoable. Entity effects live in the entity JSON; map effects in `maps.effects`.
+- **Hooks live on effects.** Adding an effect adds its hooks; removing it removes them. There is no global code hook registry.
+- **Hooks are data, never code.** A hook names a fixed hook kind and refers to built-in step kinds. Content never contains functions or expressions, so effects stay serializable, explainable in the log, and importable from Foundry data.
+
+```ts
+interface EffectInstance {
+  id: string;                         // unique per bearer: eff_<cmdId> (command applies it) or eff_<cmdId>_<stepId> (queue)
+  slug: string;                       // "raise-a-shield", a core rules slug
+  kind: "spell" | "feat" | "stance" | "rune" | "item" | "other";   // no "condition"
+  value?: number;
+  source?: { entity?: EntityId; rootSeq?: number };
+  duration: Duration;
+  hooks: Hook[];
+  templateRef?: { templateId: string; templateVersion: number };
+}
+type Duration =
+  | { kind: "unlimited" }
+  | { kind: "rounds"; n: number; endsAt: "turnStart" | "turnEnd"; of: EntityId }
+  | { kind: "untilTurnStart" | "untilTurnEnd"; of: EntityId };
+
+type Hook = (
+  | { kind: "modifier"; mod: ModifierDef }
+  | { kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp }
+  | { kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] }
+  | { kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepAtom[] }
+  | { kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string }
+) & { reach?: "self" | "carrier" | "map" | "aura" };
+
+type BeforeOp =
+  | { op: "rollTwice"; keep: "higher" | "lower"; tag: "fortune" | "misfortune" }
+  | { op: "iwr"; immunity?: string[]; weakness?: { type: string; value: number }[]; resistance?: { type: string; value: number }[] }
+  | { op: "reduceDamage"; by: number | "$value"; type?: string };   // Shield Block: shield hardness
+interface HookWhen {                  // closed set
+  self?: "actor" | "target"; damageType?: string; trait?: string; degree?: Degree[];
+  attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
+}
+```
+
+
+## The five hook kinds
+1. **modifier**: plain data read when stats are computed (rules-engine.md). Typed bonus/penalty with a selector; the value may be `$value`, `-$value` or `{attr: <slug>}`.
+2. **before**: changes a step before it resolves (IWR, fortune/misfortune roll twice, reduce damage). Fortune/misfortune apply to queue steps (`attackRoll`, `savingThrow`), not the standalone `rollCheck` command.
+3. **after**: pushes steps (persistent damage after a hit, drained lowering max HP, death at 0 HP).
+4. **timing**: `turnStart` / `turnEnd` (fire on the `turnStart` / `turnEnd` steps of the turn activities) and `expire`.
+5. **reaction**: pauses the queue with a use/decline decision (Attack of Opportunity, Shield Block). A reaction on an item or a map does not spend a reaction.
+
+## Exact step kinds
+Every `before` / `after` / `reaction` hook names an exact step kind (`attackRoll`, `savingThrow`, …). There is no `on: "check"` or other umbrella value. Code hooks are checked against `STEP_KINDS` by `buildRegistry`; an unknown or missing kind fails the build. `addEffect` and `setField` reject a stored effect whose hook `on` is not a registered step kind (`schema`).
+
+## Tolerant hooks
+Every hook checks its preconditions against current state and does nothing if they don't hold (frightened's decrement when an override already removed it; a recovery check on a PC an override made not dying). Hooks never "fix" overridden state.
+
+## Reach
+Optional on every hook; absent means `self`.
+- `self`: the bearer is the involved entity.
+- `carrier`: the bearer was reached because the involved entity carries it (depth ≤ `MAX_CARRY_DEPTH`). It does not also apply to the bearer; a sword that affects itself and its wielder uses two hooks.
+- `map`: an entity bearer applies to every entity on its resolved map (including itself and what is carried there). A map bearer applies to anything whose map is that map or a descendant. Core rules content sits on World with reach `map`, so it covers every creature.
+- `aura`: an entity bearer on the same resolved map as the involved entity, including the bearer. No radius yet; coordinates are not consulted.
+
+## Scope walk (`rules/scope.ts`: `scopeWalk`, `collectHooks`)
+Breadth-first; at each depth children are sorted by entity id; `MAX_CARRY_DEPTH = 4` (depth 4 reached, 5 not). For one involved entity E:
+1. E itself.
+2. What E carries, recursively, to depth N.
+3. Other entities located on E's resolved map (top-level, sorted by id, excluding E), each followed by what it carries.
+4. The map E is on.
+5. Each parent map up to World.
+
+- An entity carried off a map resolves its map through the carrier chain (`resolveMapId`); if none, steps 3–5 are skipped.
+- A bearer reached twice is kept once, keyed by bearer kind, bearer id, effect id and hook index; the first occurrence keeps its position. Several involved entities are walked in `involvedIds` order and concatenated.
+- `Collected` has `bearer: { kind: "entity" | "map", id }`, `entityId` (bearer id), `appliesTo` (first involved entity that reached it) and `appliesToAll` (all of them). `when.self` checks `appliesToAll`, so a map hook with `when.self: "target"` reached first from the actor still fires once for the target.
+- `effective()` uses the same collection for modifier hooks (labels in rules-engine.md).
+
+## Timing and expiry
+`turnStart` / `turnEnd` timing hooks fire for the actor whose turn it is: its own effects and, from M3.3, the World core-rules hooks that reach it with reach `map` (frightened's decrement). Duration expiry (`expireEffects` step) scans every entity and every map and matches `duration.of`. Creature-only rules (spending a reaction, dying) no-op on items and maps.
+
+## Ordering
+When several hooks apply to one step:
+1. **Fixed order by hook kind:** before-hooks, resolve, after-hooks, then reaction prompts. Timing hooks run at their timing step, in effect-add order.
+2. **PF2e rules where they exist:** fortune and misfortune cancel; several fortune effects still roll only twice; immunity, then weakness, then resistance; modifiers follow stacking.
+3. **Commutative ops** (declared per `BeforeOp` / step kind, e.g. extra damage dice) apply in effect-add order.
+4. **Otherwise a decision pause** asks which order (Phase 1: any player acting as GM). Two reactions writing the same activity field also pause for order.
+
+Collected hooks are otherwise in scope-walk order, which is deterministic.
+
+## Commands on effects
+`addEffect` / `removeEffect` take a bearer as an entity id or map id; the slash forms also resolve a unique case-insensitive name. An id or name that matches both an entity and a map is ambiguous.

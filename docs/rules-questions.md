@@ -8,7 +8,7 @@ Player Core, **Bonuses and Penalties**: you apply only the highest bonus of a gi
 
 ## Damage at 0 HP
 
-Event-driven death fires when a damage step leaves a creature at 0 HP, including one an override already left at 0. PLAN §14 q7 default (used here, implemented M3): only damage that actually reduced HP, or that hit an entity already at 0 for at least 1. Damage that is fully absorbed by temp HP, or reduced to 0 after other adjustments, does not fire the 0-HP consequence. A pinned HP write is skipped, so HP did not drop and the consequence does not fire. When a pin blocks adding `dead`, the follow-up is `stepSkipped` rather than a `died` event.
+Event-driven death fires when a damage step leaves a creature at 0 HP, including one an override already left at 0. docs/plan/questions.md Q7 default (used here, implemented M3): only damage that actually reduced HP, or that hit an entity already at 0 for at least 1. Damage that is fully absorbed by temp HP, or reduced to 0 after other adjustments, does not fire the 0-HP consequence. A pinned HP write is skipped, so HP did not drop and the consequence does not fire. When a pin blocks adding `dead`, the follow-up is `stepSkipped` rather than a `died` event.
 
 ## Crit doubling
 
@@ -48,11 +48,11 @@ Player Core, **Fortune and Misfortune**: if both apply to the same roll they can
 
 ## Undo during a pause
 
-Implemented PLAN §14 Q5 default: undo rewinds to just before `pending.rootSeq`, deleting everything after, including chat and overrides made during the pause.
+Implemented docs/plan/questions.md Q5 default: undo rewinds to just before `pending.rootSeq`, deleting everything after, including chat and overrides made during the pause.
 
 ## Who decides
 
-Implemented PLAN §14 Q6 default: any player may answer any decision in Phase 1. AI may answer when `decider` is `gm` or a gm-controlled entity. `cancelAction` is player-only.
+Implemented docs/plan/questions.md Q6 default: any player may answer any decision in Phase 1. AI may answer when `decider` is `gm` or a gm-controlled entity. `cancelAction` is player-only.
 
 ## test-nauseated
 
@@ -64,7 +64,7 @@ ORC-safe hand-written M3 fixture (`kind: "other"`), not a Paizo condition. Value
 
 ## Hook reach (M3.1)
 
-These are judgment calls for the scope walk. PLAN §7.12 is the spec that code follows.
+These are judgment calls for the scope walk. docs/plan/hooks.md is the spec that code follows.
 
 - **`carrier` excludes the bearer.** `reach: "carrier"` applies to whoever carries the item, at any depth ≤ `MAX_CARRY_DEPTH` (4), and not to the item itself. A sword that should also affect itself gets a second hook with `reach: "self"` (or no `reach`). One hook meaning both would hide which bearer a breakdown is talking about.
 - **Aura has no radius yet.** `reach: "aura"` means the same resolved map as the bearer, including the bearer and things carried on that map. Distance is future work. Coordinates stay optional and are not read.

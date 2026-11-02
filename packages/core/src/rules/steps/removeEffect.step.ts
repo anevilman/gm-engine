@@ -1,7 +1,7 @@
 import type { Step, WorldState } from "../../types.ts";
 import { bearerExists } from "../actors.ts";
 import { applyRemoveEffect } from "../effects.ts";
-import { defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
+import { DefaultStepOutput, defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
 
 function idOf(step: Step, actor: string): string {
   const target = typeof step.params["target"] === "string" ? step.params["target"] : undefined;
@@ -11,6 +11,7 @@ function idOf(step: Step, actor: string): string {
 
 export default defineStep({
   kind: "removeEffect",
+  output: DefaultStepOutput,
   preconditions: (state: WorldState, actor: string, step: Step) => {
     const id = idOf(step, actor);
     if (!bearerExists(state, id)) {
@@ -30,6 +31,7 @@ export default defineStep({
           ok: true,
           type: "stepSkipped",
           payload: { kind: "stepSkipped", step: ctx.step, why: removed.detail },
+          output: { ok: true as const },
           perceiverIds: [target],
           actorEntityId: target,
         };
@@ -40,6 +42,7 @@ export default defineStep({
       ok: true,
       type: removed.type,
       payload: removed.payload,
+      output: { ok: true as const },
       perceiverIds: [target],
       actorEntityId: target,
     };

@@ -1,13 +1,18 @@
 import type { DraftWriter, Session } from "../draft.ts";
 import type { FortuneMode } from "./hooks.ts";
 import type { RejectReason, Step, StepAtom, StepKind, WorldState } from "../types.ts";
-import type { z } from "zod";
+import { z } from "zod";
+
+export const DefaultStepOutput = z.object({ ok: z.literal(true) }).passthrough();
 
 export interface StepRunCtx {
   session: Session;
   writer: DraftWriter;
   actor: string;
   step: Step;
+  stepId: string;
+  activityId: string;
+  depth: number;
   rootSeq: number;
   fortune: FortuneMode;
 }
@@ -16,7 +21,7 @@ export interface ResolveOk {
   ok: true;
   type: string;
   payload: unknown;
-  outcome?: import("../types.ts").Degree;
+  output?: unknown;
   perceiverIds: string[];
   actorEntityId?: string;
   push?: Step[];
@@ -29,6 +34,7 @@ export type ResolveResult = ResolveOk | { ok: false; reason: RejectReason; detai
 export interface StepDef {
   kind: string;
   paramsSchema?: z.ZodType;
+  output: z.ZodType;
   validate?: (atom: StepAtom, bounds?: Record<string, unknown>) => string | null;
   preconditions?: (state: WorldState, actor: string, step: Step) => { ok: true } | { ok: false; why: string };
   run: (ctx: StepRunCtx) => ResolveResult;

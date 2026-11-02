@@ -1,7 +1,6 @@
-import { resolveMapId } from "../location.ts";
-import { damageSteps } from "../rules/test-content.ts";
-import { finishQueue, reject, runQueue, runQueueSession, stampRoot, unique } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
+import { launchActivity } from "./activity-command.ts";
+import { reject } from "../runtime.ts";
 
 export default defineCommand({
   kind: "damage",
@@ -15,31 +14,19 @@ export default defineCommand({
     if (hasFormula === hasAmount) {
       return reject("schema", "damage needs exactly one of formula or amount");
     }
-    const session = runQueueSession(ctx);
-    const halt = runQueue(
-      session,
-      stampRoot(
-        {
-          actor: command.target,
-          rootSeq: ctx.state.version + 1,
-          queue: damageSteps({
-            target: command.target,
-            formula: command.formula,
-            amount: command.amount,
-            type: command.type,
-            nonlethal: command.nonlethal,
-          }),
-          wrapRoot: {
-            type: "damage",
-            payload: command,
-            perceiverMapIds: unique([resolveMapId(ctx.state, command.target)]),
-            actorEntityId: command.target,
-          },
-        },
-        ctx.env,
-        ctx.authority,
-      ),
-    );
-    return finishQueue(ctx.state, session, halt, ctx.visibility);
+    return launchActivity(ctx, {
+      kind: "test-damage",
+      actor: command.target,
+      targets: [command.target],
+      params: {
+        ...(command.formula !== undefined ? { formula: command.formula } : {}),
+        ...(command.amount !== undefined ? { amount: command.amount } : {}),
+        damageType: command.type,
+        ...(command.nonlethal === true ? { nonlethal: true } : {}),
+      },
+      skipCanAct: true,
+      wrapType: "startActivity",
+      wrapPayload: { kind: "startActivity", activity: "test-damage", actor: command.target, targets: [command.target] },
+    });
   },
 });

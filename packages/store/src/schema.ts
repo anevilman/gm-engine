@@ -134,6 +134,12 @@ function migrateV3toV4(db: Database, schemaVersion: number): void {
   }
 }
 
+function migrateV4toV5(db: Database, schemaVersion: number): void {
+  if (schemaVersion < 5) {
+    db.run("UPDATE campaign SET schema_version = 5");
+  }
+}
+
 /** Additive migrations. Wrapped in a transaction so a failure leaves the file unchanged. */
 export function migrateSchema(db: Database): void {
   const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
@@ -146,6 +152,8 @@ export function migrateSchema(db: Database): void {
     migrateV2toV3(db, afterV2.schema_version);
     const afterV3 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
     migrateV3toV4(db, afterV3.schema_version);
+    const afterV4 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
+    migrateV4toV5(db, afterV4.schema_version);
   });
   tx();
 }

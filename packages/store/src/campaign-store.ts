@@ -8,6 +8,7 @@ import {
   execute,
   fold,
   initialWorldState,
+  isLegacyPending,
   normalizeState,
   seedRng,
   type CommandResult,
@@ -88,6 +89,7 @@ export class CampaignStore {
     configureDatabase(db);
     const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
     store.state = store.rebuild();
+    store.cancelLegacyPending();
     return store;
   }
 
@@ -242,26 +244,82 @@ export class CampaignStore {
     this.db.close();
   }
 
+  /**
+   * Pre-release: a v4 `campaign.pending` in the M3 `{rootSeq, actor, queue, stepsRun}`
+   * shape is cancelled with a note. rebuild() == live afterwards.
+   */
+  private cancelLegacyPending(): void {
+    const raw = this.campaignRow().pending;
+    if (!raw) {
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      return;
+    }
+    if (!isLegacyPending(parsed)) {
+      return;
+    }
+    const seq = this.maxSeq() + 1;
+    const event: GameEvent = {
+      seq,
+      campaignId: this.id,
+      ts: this.opts.now().toISOString(),
+      source: "engine",
+      actor: { kind: "engine" },
+      authority: "engine",
+      command: {
+        cmdId: `mig_m32_${seq}`,
+        type: "actionCancelled",
+        payload: { kind: "actionCancelled", why: "legacy pending action cancelled by M3.2 migration" },
+        visibility: "all",
+      },
+      patches: [{ op: "set", path: ["pending"], value: null }],
+      inversePatches: [{ op: "set", path: ["pending"], value: parsed }],
+      dice: null,
+      perceivers: [],
+    };
+    const next = normalizeState({ ...this.state, version: seq, pending: null });
+    const tx = this.db.transaction(() => {
+      this.insertEvents([event]);
+      this.writeProjection(next);
+    });
+    tx();
+    this.state = next;
+  }
+
   /** Exposed for schema tests that inspect pragmas and tables. */
   database(): Database {
     return this.db;
   }
 
   private undoTarget(): { ok: true; toSeq: number } | { ok: false; reason: "invariant"; detail: string } {
-    if (this.state.pending !== null) {
-      return { ok: true, toSeq: this.state.pending.rootSeq - 1 };
-    }
     const events = this.loadEvents(0);
-    let top = -1;
-    for (const event of events) {
-      if (event.causedBy === undefined && event.seq > top) {
-        top = event.seq;
-      }
-    }
-    if (top < 0) {
+    if (events.length === 0) {
       return { ok: false, reason: "invariant", detail: "nothing to undo" };
     }
-    return { ok: true, toSeq: top - 1 };
+    const bySeq = new Map(events.map((event) => [event.seq, event]));
+    let cursor = events[events.length - 1]!;
+    while (cursor.causedBy !== undefined) {
+      const parent = bySeq.get(cursor.causedBy);
+      if (!parent) {
+        break;
+      }
+      cursor = parent;
+    }
+    if (this.state.pending?.paused) {
+      const pausedId = this.state.pending.paused.activityId;
+      const activity = this.state.entities[pausedId];
+      if (activity && activity.kind === "activity") {
+        const rootSeq = activity.fields.rootSeq;
+        if (rootSeq <= cursor.seq) {
+          return { ok: true, toSeq: rootSeq - 1 };
+        }
+      }
+    }
+    return { ok: true, toSeq: cursor.seq - 1 };
   }
 
   private rewindTo(toSeq: number): ApplyResult {

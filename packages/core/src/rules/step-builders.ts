@@ -1,0 +1,229 @@
+import type { Degree, Step, StepKind } from "../types.ts";
+import type { ActivityView, RunResult } from "./activity-def.ts";
+
+function withAs(step: Step, extra?: { as?: string }): Step {
+  if (extra?.as) {
+    return { ...step, as: extra.as };
+  }
+  return step;
+}
+
+export function spendActions(who: string, n: number, extra?: { as?: string }): Step {
+  return withAs({ kind: "spendActions", params: { who, n } }, extra);
+}
+
+export function attackRoll(
+  who: string,
+  target: string,
+  extra?: { as?: string; stat?: string; dc?: "ac" | number },
+): Step {
+  const params: Record<string, unknown> = {
+    who,
+    stat: extra?.stat ?? "attack-roll",
+    vs: { target, dc: extra?.dc ?? "ac" },
+  };
+  return withAs({ kind: "attackRoll", params }, extra);
+}
+
+export function savingThrow(
+  who: string,
+  extra: { stat: string; dc: number | string; as?: string },
+): Step {
+  return withAs({ kind: "savingThrow", params: { who, stat: extra.stat, dc: extra.dc } }, extra);
+}
+
+export function rollDamage(
+  target: string,
+  formula: string,
+  extra?: { as?: string; type?: string; double?: boolean; nonlethal?: boolean; amount?: number },
+): Step {
+  const params: Record<string, unknown> = { target, formula };
+  if (extra?.type !== undefined) {
+    params["type"] = extra.type;
+  }
+  if (extra?.double === true) {
+    params["double"] = true;
+  }
+  if (extra?.nonlethal === true) {
+    params["nonlethal"] = true;
+  }
+  if (extra?.amount !== undefined) {
+    params["amount"] = extra.amount;
+  }
+  return withAs({ kind: "rollDamage", params }, extra);
+}
+
+export function applyDamage(
+  target: string,
+  amount: number | string,
+  extra?: { as?: string; type?: string; nonlethal?: boolean; crit?: boolean; path?: string },
+): Step {
+  const params: Record<string, unknown> = { target, amount };
+  if (extra?.type !== undefined) {
+    params["type"] = extra.type;
+  }
+  if (extra?.nonlethal === true) {
+    params["nonlethal"] = true;
+  }
+  if (extra?.crit === true) {
+    params["crit"] = true;
+  }
+  if (extra?.path !== undefined) {
+    params["path"] = extra.path;
+  }
+  return withAs({ kind: "applyDamage", params }, extra);
+}
+
+export function addEffect(
+  target: string,
+  effect: string | Record<string, unknown>,
+  extra?: { as?: string; value?: number },
+): Step {
+  const params: Record<string, unknown> = { target, effect };
+  if (extra?.value !== undefined) {
+    params["value"] = extra.value;
+  }
+  return withAs({ kind: "addEffect", params }, extra);
+}
+
+export function removeEffect(target: string, extra: { slug?: string; effectId?: string; as?: string }): Step {
+  const params: Record<string, unknown> = { target };
+  if (extra.slug !== undefined) {
+    params["slug"] = extra.slug;
+  }
+  if (extra.effectId !== undefined) {
+    params["effectId"] = extra.effectId;
+  }
+  return withAs({ kind: "removeEffect", params }, extra);
+}
+
+export function heal(target: string, amount: number, extra?: { as?: string }): Step {
+  return withAs({ kind: "heal", params: { target, amount } }, extra);
+}
+
+export function adjustActivity(
+  activity: "$activity" | "$parent" | string,
+  field: string,
+  op: "set" | "add" | "sub" | "min",
+  value: unknown,
+  extra?: { as?: string },
+): Step {
+  return withAs({ kind: "adjustActivity", params: { activity, field, op, value } }, extra);
+}
+
+export function startActivity(
+  kind: string,
+  extra?: { as?: string; actor?: string; targets?: string[]; parent?: string; params?: Record<string, unknown> },
+): Step {
+  const params: Record<string, unknown> = { kind };
+  if (extra?.actor !== undefined) {
+    params["actor"] = extra.actor;
+  }
+  if (extra?.targets !== undefined) {
+    params["targets"] = extra.targets;
+  }
+  if (extra?.parent !== undefined) {
+    params["parent"] = extra.parent;
+  }
+  if (extra?.params !== undefined) {
+    params["params"] = extra.params;
+  }
+  return withAs({ kind: "startActivity", params }, extra);
+}
+
+export function needsDecision(params: Record<string, unknown>, extra?: { as?: string }): Step {
+  return withAs({ kind: "needsDecision", params }, extra);
+}
+
+export function die(target: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "die", params: { target } }, extra);
+}
+
+export function knockOut(target: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "knockOut", params: { target } }, extra);
+}
+
+export function startDying(target: string, extra?: { as?: string; crit?: boolean }): Step {
+  const params: Record<string, unknown> = { target };
+  if (extra?.crit === true) {
+    params["crit"] = true;
+  }
+  return withAs({ kind: "startDying", params }, extra);
+}
+
+export function adjustEffect(target: string, extra: { slug?: string; effectId?: string; by: number; as?: string }): Step {
+  const params: Record<string, unknown> = { target, by: extra.by };
+  if (extra.slug !== undefined) {
+    params["slug"] = extra.slug;
+  }
+  if (extra.effectId !== undefined) {
+    params["effectId"] = extra.effectId;
+  }
+  return withAs({ kind: "adjustEffect", params }, extra);
+}
+
+export function reaction(params: Record<string, unknown>, extra?: { as?: string }): Step {
+  return withAs({ kind: "reaction", params }, extra);
+}
+
+const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
+  spendActions,
+  attackRoll,
+  savingThrow,
+  rollDamage,
+  applyDamage,
+  heal,
+  addEffect,
+  removeEffect,
+  adjustEffect,
+  adjustActivity,
+  startActivity,
+  startDying,
+  knockOut,
+  die,
+  reaction,
+  needsDecision,
+};
+void BUILDERS;
+
+/**
+ * Shared save: `from` is the savingThrow index; `from+1` applies `table` by degree.
+ * Returns `next: from+2` after the follow-up, or `done` when the table is empty.
+ */
+export function basicSave(
+  a: ActivityView,
+  step: number,
+  from: number,
+  opts: { who?: string; stat: string; dc: number | string; table: Partial<Record<Degree, Step[]>> },
+): RunResult | undefined {
+  const who = opts.who ?? a.target;
+  if (who === undefined) {
+    return { done: true };
+  }
+  if (step === from) {
+    return { do: [savingThrow(who, { stat: opts.stat, dc: opts.dc })], next: from + 1 };
+  }
+  if (step === from + 1) {
+    const save = a.savingThrow;
+    const degree = save?.degree as Degree | undefined;
+    const follow = degree ? (opts.table[degree] ?? []) : [];
+    if (follow.length > 0) {
+      return { do: follow, next: from + 2 };
+    }
+    return { done: true };
+  }
+  if (step === from + 2) {
+    return { done: true };
+  }
+  return undefined;
+}
+
+/** Extra weapon damage die (Remaster Power Attack): `1d8+4` → `2d8+4`. */
+export function extraWeaponDie(formula: string): string {
+  const match = formula.match(/^(\d*)d(\d+)(.*)$/i);
+  if (!match) {
+    return formula;
+  }
+  const n = match[1] === "" || match[1] === undefined ? 1 : Number(match[1]);
+  return `${n + 1}d${match[2]}${match[3] ?? ""}`;
+}

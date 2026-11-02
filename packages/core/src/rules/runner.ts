@@ -1,12 +1,13 @@
 import type { Session } from "../draft.ts";
 import { resolveMapId } from "../location.ts";
-import { getStepRegistry } from "../registry.ts";
+import { getActivityRegistry, getStepRegistry } from "../registry.ts";
 import {
   WORLD_MAP_ID,
+  type ActivityFields,
   type Actor,
   type Authority,
-  type Degree,
-  type PendingAction,
+  type CampaignPending,
+  type QueueEntry,
   type RejectReason,
   type Source,
   type Step,
@@ -14,6 +15,9 @@ import {
   type StepKind,
   type WorldState,
 } from "../types.ts";
+import type { ActivityDef, ActivityView, RunResult } from "./activity-def.ts";
+import { activityOf, activityView, childrenOf, rootActivityId } from "./activity-def.ts";
+import { makeActivityEntity, nextActivityId } from "./activity-spawn.ts";
 import { expandAfter } from "./hooks/after.hook.ts";
 import { applyBefore } from "./hooks/before.hook.ts";
 import { reactionDecision } from "./hooks/reaction.hook.ts";
@@ -22,6 +26,7 @@ import { resolveParams } from "./placeholders.ts";
 import { pauseFromNeedsDecision } from "./steps/needsDecision.step.ts";
 import { stepPlaceholderCtx } from "./step-ctx.ts";
 import { rejectHalt, type StepDef } from "./step-def.ts";
+import type { ActivityKind } from "../types.ts";
 
 export const MAX_STEPS_PER_ACTION = 200;
 export const MAX_STEP_DEPTH = 16;
@@ -31,11 +36,8 @@ export type QueueHalt = { ok: true; paused: boolean } | { ok: false; reason: Rej
 export interface QueueOpts {
   actor: string;
   rootSeq: number;
-  queue?: Step[];
   wrapRoot?: { type: string; payload: unknown; perceiverMapIds: string[]; actorEntityId?: string };
-  /** When set, every event of this command is causedBy this seq (resolveDecision / cancel). */
   causedBy?: number;
-  /** If the next step's preconditions fail, cancel the rest of the action. */
   cancelOnPreFail?: boolean;
   rootSource?: Source;
   rootActor?: Actor;
@@ -63,8 +65,19 @@ function mapsFor(state: WorldState, ids: readonly string[]): string[] {
   return unique(ids.map((id) => mapRef(state, id) ?? WORLD_MAP_ID));
 }
 
-function clonePending(pending: PendingAction): PendingAction {
-  return JSON.parse(JSON.stringify(pending)) as PendingAction;
+function clonePending(pending: CampaignPending): CampaignPending {
+  return JSON.parse(JSON.stringify(pending)) as CampaignPending;
+}
+
+function idlePending(pending: CampaignPending): CampaignPending | null {
+  if (pending.queue.length === 0 && pending.paused === undefined) {
+    return null;
+  }
+  return clonePending(pending);
+}
+
+function getPending(session: Session): CampaignPending {
+  return session.working.pending ?? { queue: [] };
 }
 
 export function validateAtom(atom: StepAtom, allowed: StepKind[], bounds?: Record<string, unknown>): string | null {
@@ -86,52 +99,11 @@ function preconditions(state: WorldState, actor: string, step: Step): { ok: true
   return def.preconditions(state, actor, step);
 }
 
-function selectFollowups(step: Step, outcome: Degree | undefined): Step[] {
-  const on = step.on;
-  if (!on) {
-    return [];
-  }
-  const out: Step[] = [];
-  if (outcome && on[outcome]) {
-    out.push(...on[outcome]);
-  }
-  if (outcome === "success" || outcome === "critSuccess") {
-    if (on.hit) {
-      out.push(...on.hit);
-    }
-  }
-  if (outcome === "failure" || outcome === "critFailure") {
-    if (on.miss) {
-      out.push(...on.miss);
-    }
-  }
-  if (on.always) {
-    out.push(...on.always);
-  }
-  return out;
-}
-
-function depthOk(steps: readonly Step[]): boolean {
-  for (const step of steps) {
-    if (step.depth > MAX_STEP_DEPTH) {
-      return false;
-    }
-    if (step.on) {
-      for (const kids of Object.values(step.on)) {
-        if (kids && !depthOk(kids)) {
-          return false;
-        }
-      }
-    }
-  }
-  return true;
-}
-
 function emit(
   session: Session,
   writer: ReturnType<Session["begin"]>,
   opts: QueueOpts,
-  pending: PendingAction | null,
+  pending: CampaignPending | null,
   meta: {
     type: string;
     payload: unknown;
@@ -152,25 +124,444 @@ function emit(
   });
 }
 
-export function runQueue(session: Session, opts: QueueOpts): QueueHalt {
-  let pending: PendingAction =
-    session.working.pending ??
-    ({
-      rootSeq: opts.rootSeq,
-      actor: opts.actor,
-      queue: opts.queue ? (JSON.parse(JSON.stringify(opts.queue)) as Step[]) : [],
-      stepsRun: 0,
-    } satisfies PendingAction);
-  if (opts.queue && session.working.pending === null) {
-    pending = {
-      rootSeq: opts.rootSeq,
-      actor: opts.actor,
-      queue: JSON.parse(JSON.stringify(opts.queue)) as Step[],
-      stepsRun: 0,
-    };
+let stepSeq = 0;
+
+function nextEntryId(session: Session, prefix: string): string {
+  stepSeq += 1;
+  return `${session.cmdId}_${prefix}${stepSeq}`;
+}
+
+/** `front` for a child, `back` for a new top-level activity, `resume` to stay ahead of actors waiting behind. */
+function enqueue(
+  pending: CampaignPending,
+  activityId: string,
+  steps: readonly Step[],
+  depth: number,
+  where: "front" | "back" | "resume",
+  session: Session,
+): void {
+  const entries: QueueEntry[] = steps.map((step) => ({
+    activityId,
+    step,
+    depth,
+    id: nextEntryId(session, "q"),
+  }));
+  if (where === "front") {
+    pending.queue = [...entries, ...pending.queue];
+    return;
+  }
+  if (where === "back") {
+    pending.queue.push(...entries);
+    return;
+  }
+  const split = pending.queue.findIndex((entry) => entry.activityId !== activityId);
+  if (split === -1) {
+    pending.queue.push(...entries);
+    return;
+  }
+  pending.queue = [...pending.queue.slice(0, split), ...entries, ...pending.queue.slice(split)];
+}
+
+function writeFields(writer: ReturnType<Session["begin"]>, activityId: string, patch: Record<string, unknown>, note: string): void {
+  const entity = activityOf(writer.working, activityId);
+  if (!entity) {
+    return;
+  }
+  writer.engineSet(activityId, "fields", { ...entity.fields, ...patch }, note);
+}
+
+function writeOutput(writer: ReturnType<Session["begin"]>, activityId: string, step: Step, output: unknown, def: StepDef | undefined): void {
+  const key = step.as ?? step.kind;
+  let value = output ?? { ok: true };
+  if (def?.output) {
+    const parsed = def.output.safeParse(value);
+    if (parsed.success) {
+      value = parsed.data;
+    }
+  }
+  writer.engineSet(activityId, `fields.${key}`, value, `${key} pinned, output not stored`);
+}
+
+function removeEntity(writer: ReturnType<Session["begin"]>, id: string): void {
+  writer.del(["entities", id]);
+}
+
+function dropActivitySteps(pending: CampaignPending, activityId: string): void {
+  pending.queue = pending.queue.filter((entry) => entry.activityId !== activityId);
+}
+
+function descendantIds(state: WorldState, parentId: string): string[] {
+  const out: string[] = [];
+  const walk = (id: string): void => {
+    for (const child of childrenOf(state, id)) {
+      out.push(child.id);
+      walk(child.id);
+    }
+  };
+  walk(parentId);
+  return out;
+}
+
+function restoreParent(writer: ReturnType<Session["begin"]>, parentId: string | undefined): void {
+  if (!parentId) {
+    return;
+  }
+  const parent = activityOf(writer.working, parentId);
+  if (!parent || parent.fields.status !== "waiting") {
+    return;
+  }
+  const leftover = childrenOf(writer.working, parentId).filter((child) => child.fields.done !== true && !child.fields.cancelled);
+  if (leftover.length === 0) {
+    writeFields(writer, parentId, { status: "running" }, "activity pinned, status not restored");
+  }
+}
+
+function applyRunResult(
+  session: Session,
+  writer: ReturnType<Session["begin"]>,
+  pending: CampaignPending,
+  activityId: string,
+  result: RunResult,
+  depth: number,
+  place?: "front" | "back" | "resume",
+): void {
+  const entity = activityOf(writer.working, activityId);
+  if (!entity) {
+    return;
+  }
+  const where = place ?? (entity.fields.parent !== undefined ? "front" : "resume");
+  if (result.do && result.do.length > 0) {
+    enqueue(pending, activityId, result.do, depth, where, session);
+  }
+  if ("done" in result && result.done) {
+    writeFields(writer, activityId, { done: true, status: "running" }, "activity pinned, done not set");
+  } else if ("next" in result) {
+    writeFields(writer, activityId, { step: result.next }, "activity pinned, step not advanced");
+  }
+}
+
+function callRun(_entityId: string, view: ActivityView, step: number): RunResult {
+  const def = getActivityRegistry<ActivityDef>().get(view.kind);
+  if (!def) {
+    return { done: true };
+  }
+  const result = def.run(view, step);
+  return result ?? { done: true };
+}
+
+function fillOne(
+  session: Session,
+  writer: ReturnType<Session["begin"]>,
+  pending: CampaignPending,
+  activityId: string,
+  depth: number,
+  place?: "front" | "back" | "resume",
+): void {
+  const entity = activityOf(writer.working, activityId);
+  if (!entity) {
+    return;
+  }
+  if (entity.fields.status === "waiting" || entity.fields.status === "paused") {
+    return;
+  }
+  const hasQueued = pending.queue.some((entry) => entry.activityId === activityId);
+  if (hasQueued) {
+    return;
+  }
+  if (entity.fields.done) {
+    const parent = entity.fields.parent;
+    removeEntity(writer, activityId);
+    restoreParent(writer, parent);
+    return;
+  }
+  const view = activityView(activityOf(writer.working, activityId)!);
+  const result = callRun(activityId, view, view.step);
+  applyRunResult(session, writer, pending, activityId, result, depth, place);
+  const after = activityOf(writer.working, activityId);
+  if (after?.fields.done && !pending.queue.some((entry) => entry.activityId === activityId)) {
+    const parent = after.fields.parent;
+    removeEntity(writer, activityId);
+    restoreParent(writer, parent);
+  }
+}
+
+function fillIdle(session: Session, writer: ReturnType<Session["begin"]>, pending: CampaignPending): void {
+  const ids = Object.keys(session.working.entities)
+    .filter((id) => activityOf(session.working, id))
+    .sort();
+  for (const id of ids) {
+    const entity = activityOf(writer.working, id);
+    if (!entity) {
+      continue;
+    }
+    const nesting = nestingDepth(writer.working, id);
+    fillOne(session, writer, pending, id, nesting);
+  }
+}
+
+function nestingDepth(state: WorldState, activityId: string): number {
+  let depth = 0;
+  let current = activityOf(state, activityId);
+  const seen = new Set<string>();
+  while (current?.fields.parent) {
+    if (seen.has(current.id)) {
+      break;
+    }
+    seen.add(current.id);
+    depth += 1;
+    current = activityOf(state, current.fields.parent);
+  }
+  return depth;
+}
+
+function bumpStepsRun(writer: ReturnType<Session["begin"]>, state: WorldState, activityId: string): number {
+  const rootId = rootActivityId(state, activityId);
+  const root = activityOf(writer.working, rootId);
+  const next = (typeof root?.fields.stepsRun === "number" ? root.fields.stepsRun : 0) + 1;
+  if (root) {
+    writeFields(writer, rootId, { stepsRun: next }, "activity pinned, stepsRun not updated");
+  }
+  return next;
+}
+
+function cancelTree(session: Session, opts: QueueOpts, pending: CampaignPending, activityId: string, why: string, callRunOnce: boolean): void {
+  const writer = session.begin();
+  const ids = [activityId, ...descendantIds(writer.working, activityId)];
+  if (pending.paused && ids.includes(pending.paused.activityId)) {
+    delete pending.paused;
+  }
+  for (const id of ids) {
+    dropActivitySteps(pending, id);
+    const entity = activityOf(writer.working, id);
+    if (!entity) {
+      continue;
+    }
+    writeFields(writer, id, { cancelled: true }, "activity pinned, cancel skipped");
+  }
+  if (callRunOnce) {
+    const entity = activityOf(writer.working, activityId);
+    if (entity) {
+      const view = activityView(entity);
+      const result = callRun(activityId, view, view.step);
+      applyRunResult(session, writer, pending, activityId, result, nestingDepth(writer.working, activityId));
+    }
+  }
+  for (const id of ids) {
+    const entity = activityOf(writer.working, id);
+    if (!entity) {
+      continue;
+    }
+    const parent = entity.fields.parent;
+    if (!pending.queue.some((entry) => entry.activityId === id)) {
+      removeEntity(writer, id);
+      restoreParent(writer, parent);
+    }
+  }
+  emit(session, writer, opts, idlePending(pending), {
+    type: "actionCancelled",
+    payload: { kind: "actionCancelled", activityId, why },
+    eventCmdId: session.nextStepEventId(),
+    perceiverMapIds: mapsFor(session.working, [opts.actor]),
+    actorEntityId: opts.actor,
+  });
+}
+
+function processEntry(session: Session, opts: QueueOpts, pending: CampaignPending): QueueHalt {
+  const entry = pending.queue[0];
+  if (!entry) {
+    return { ok: true, paused: false };
+  }
+  const activity = activityOf(session.working, entry.activityId);
+  if (!activity || activity.fields.cancelled) {
+    pending.queue.shift();
+    const writer = session.begin();
+    emit(session, writer, opts, idlePending(pending), {
+      type: "stepSkipped",
+      payload: { kind: "stepSkipped", why: "activity cancelled", step: entry.step },
+      eventCmdId: session.nextStepEventId(),
+      perceiverMapIds: mapsFor(session.working, [opts.actor]),
+      actorEntityId: opts.actor,
+    });
+    return { ok: true, paused: false };
+  }
+  if (entry.depth > MAX_STEP_DEPTH) {
+    return rejectHalt("depthLimit", `step depth exceeds ${MAX_STEP_DEPTH}`);
+  }
+  const rootId = rootActivityId(session.working, entry.activityId);
+  const root = activityOf(session.working, rootId);
+  const already = typeof root?.fields.stepsRun === "number" ? root.fields.stepsRun : 0;
+  if (already >= MAX_STEPS_PER_ACTION) {
+    return rejectHalt("depthLimit", `more than ${MAX_STEPS_PER_ACTION} steps`);
   }
 
-  if (opts.wrapRoot) {
+  const parentId = activity.fields.parent;
+  const resolved: Step = {
+    ...entry.step,
+    params: resolveParams(
+      entry.step.params,
+      stepPlaceholderCtx(session.working, activity.fields.actor, entry.step, {
+        activityId: entry.activityId,
+        parentId,
+        target: activity.fields.targets[0],
+      }),
+    ),
+  };
+  const alreadyResolved = (pending.resolvedStepIds ?? []).includes(entry.id);
+
+  if (!alreadyResolved) {
+    const pre = preconditions(session.working, activity.fields.actor, resolved);
+    if (!pre.ok) {
+      if (opts.cancelOnPreFail) {
+        cancelTree(session, opts, pending, entry.activityId, pre.why, true);
+        return { ok: true, paused: false };
+      }
+      pending.queue.shift();
+      const writer = session.begin();
+      bumpStepsRun(writer, session.working, entry.activityId);
+      emit(session, writer, opts, idlePending(pending), {
+        type: "stepSkipped",
+        payload: { kind: "stepSkipped", step: resolved, why: pre.why },
+        eventCmdId: session.nextStepEventId(),
+        perceiverMapIds: mapsFor(session.working, [activity.fields.actor]),
+        actorEntityId: activity.fields.actor,
+      });
+      return { ok: true, paused: false };
+    }
+    if (resolved.kind === "needsDecision") {
+      pending.queue.shift();
+      pending.paused = pauseFromNeedsDecision(session, resolved, entry.id, entry.activityId);
+      const writer = session.begin();
+      writeFields(writer, entry.activityId, { status: "paused" }, "activity pinned, pause not set");
+      emit(session, writer, opts, clonePending(pending), {
+        type: "decisionRequested",
+        payload: { kind: "decisionRequested", decision: pending.paused.decision },
+        eventCmdId: session.nextStepEventId(),
+        perceiverMapIds: mapsFor(session.working, [activity.fields.actor]),
+        actorEntityId: activity.fields.actor,
+      });
+      return { ok: true, paused: true };
+    }
+  }
+
+  const skipIwr = alreadyResolved && resolved.params["afterIwr"] !== undefined;
+  const before = applyBefore(session, activity.fields.actor, resolved, skipIwr);
+  pending.queue[0] = { ...entry, step: { ...entry.step, params: resolved.params } };
+
+  if (!alreadyResolved) {
+    const writer = session.begin();
+    const def = getStepRegistry<StepDef>().get(resolved.kind);
+    const result = def
+      ? def.run({
+          session,
+          writer,
+          actor: activity.fields.actor,
+          step: resolved,
+          stepId: entry.id,
+          activityId: entry.activityId,
+          depth: entry.depth,
+          rootSeq: opts.rootSeq,
+          fortune: before.fortune,
+        })
+      : rejectHalt("schema", `unsupported step ${resolved.kind}`);
+    if (!result.ok) {
+      return result;
+    }
+    writeOutput(writer, entry.activityId, resolved, result.output, def);
+    const ran = bumpStepsRun(writer, writer.working, entry.activityId);
+    if (ran > MAX_STEPS_PER_ACTION) {
+      return rejectHalt("depthLimit", `more than ${MAX_STEPS_PER_ACTION} steps`);
+    }
+    pending.resolvedStepIds = [...(pending.resolvedStepIds ?? []), entry.id];
+    pending.consumedReactionEffects = [];
+    if (!result.emitted) {
+      emit(session, writer, opts, clonePending(pending), {
+        type: result.type,
+        payload: result.payload,
+        eventCmdId: session.drafts.length === 0 ? session.cmdId : session.nextStepEventId(),
+        perceiverMapIds: mapsFor(writer.working, result.perceiverIds),
+        actorEntityId: result.actorEntityId,
+      });
+    } else {
+      writer.set(["pending"], clonePending(pending));
+      session.commit(writer, {
+        type: "stepResolved",
+        payload: { kind: "stepResolved", step: resolved },
+        eventCmdId: session.nextStepEventId(),
+        perceiverMapIds: mapsFor(session.working, [activity.fields.actor]),
+        actorEntityId: activity.fields.actor,
+        causedBy: opts.causedBy ?? opts.rootSeq,
+      });
+    }
+    result.afterCommit?.();
+  }
+
+  const latest = activityOf(session.working, entry.activityId);
+  if (latest?.fields.cancelled) {
+    cancelTree(session, opts, pending, entry.activityId, "cancelled", true);
+    return { ok: true, paused: false };
+  }
+
+  const reaction = reactionDecision(session, activity.fields.actor, resolved, pending, { ...entry, step: resolved });
+  if (reaction && "order" in reaction) {
+    pending.paused = reaction.paused;
+    const writer = session.begin();
+    writeFields(writer, entry.activityId, { status: "paused" }, "activity pinned, pause not set");
+    emit(session, writer, opts, clonePending(pending), {
+      type: "decisionRequested",
+      payload: { kind: "decisionRequested", decision: reaction.paused.decision },
+      eventCmdId: session.nextStepEventId(),
+      perceiverMapIds: mapsFor(session.working, [activity.fields.actor]),
+      actorEntityId: activity.fields.actor,
+    });
+    return { ok: true, paused: true };
+  }
+  if (reaction) {
+    pending.paused = reaction;
+    const writer = session.begin();
+    writeFields(writer, entry.activityId, { status: "paused" }, "activity pinned, pause not set");
+    emit(session, writer, opts, clonePending(pending), {
+      type: "decisionRequested",
+      payload: { kind: "decisionRequested", decision: reaction.decision },
+      eventCmdId: session.nextStepEventId(),
+      perceiverMapIds: mapsFor(session.working, [activity.fields.actor]),
+      actorEntityId: activity.fields.actor,
+    });
+    return { ok: true, paused: true };
+  }
+
+  pending.queue.shift();
+  pending.resolvedStepIds = (pending.resolvedStepIds ?? []).filter((id) => id !== entry.id);
+  pending.answeredStepIds = (pending.answeredStepIds ?? []).filter((id) => id !== entry.id);
+  pending.consumedReactionEffects = [];
+  const afterSteps = expandAfter(session.working, activity.fields.actor, resolved, {
+    activityId: entry.activityId,
+    parentId,
+  });
+  if (afterSteps.length > 0) {
+    enqueue(pending, entry.activityId, afterSteps, entry.depth + 1, "front", session);
+  }
+  const rootAfter = activityOf(session.working, rootId);
+  const ran = typeof rootAfter?.fields.stepsRun === "number" ? rootAfter.fields.stepsRun : 0;
+  if (pending.queue.length + ran > MAX_STEPS_PER_ACTION) {
+    return rejectHalt("depthLimit", `more than ${MAX_STEPS_PER_ACTION} steps`);
+  }
+
+  const writer = session.begin();
+  fillIdle(session, writer, pending);
+  emit(session, writer, opts, idlePending(pending), {
+    type: "activityAdvanced",
+    payload: { kind: "activityAdvanced", activityId: entry.activityId },
+    eventCmdId: session.nextStepEventId(),
+    perceiverMapIds: mapsFor(session.working, [activity.fields.actor]),
+    actorEntityId: activity.fields.actor,
+  });
+  return { ok: true, paused: false };
+}
+
+export function runQueue(session: Session, opts: QueueOpts): QueueHalt {
+  stepSeq = 0;
+  if (opts.wrapRoot && session.drafts.length === 0) {
+    const pending = getPending(session);
     const writer = session.begin();
     emit(session, writer, opts, clonePending(pending), {
       type: opts.wrapRoot.type,
@@ -181,156 +572,55 @@ export function runQueue(session: Session, opts: QueueOpts): QueueHalt {
     });
   }
 
-  let cancelOnPreFail = opts.cancelOnPreFail === true;
-  while (pending.queue.length > 0) {
-    if (pending.stepsRun >= MAX_STEPS_PER_ACTION) {
-      return rejectHalt("depthLimit", `more than ${MAX_STEPS_PER_ACTION} steps`);
+  let guard = 0;
+  while (guard < MAX_STEPS_PER_ACTION + 8) {
+    guard += 1;
+    const pending = clonePending(getPending(session));
+    if (pending.paused) {
+      return { ok: true, paused: true };
     }
-    const step = pending.queue[0];
-    if (!step) {
-      break;
-    }
-    if (step.depth > MAX_STEP_DEPTH || !depthOk([step])) {
-      return rejectHalt("depthLimit", `step depth exceeds ${MAX_STEP_DEPTH}`);
-    }
-
-    const resolved: Step = {
-      ...step,
-      params: resolveParams(step.params, stepPlaceholderCtx(session.working, pending.actor, step)),
-    };
-
-    const pre = preconditions(session.working, pending.actor, resolved);
-    if (!pre.ok) {
-      if (cancelOnPreFail) {
-        cancelRest(session, opts, pre.why);
-        return { ok: true, paused: false };
-      }
-      pending.queue.shift();
-      pending.stepsRun += 1;
-      const writer = session.begin();
-      const rest = pending.queue.length === 0 ? null : clonePending(pending);
-      emit(session, writer, opts, rest, {
-        type: "stepSkipped",
-        payload: { kind: "stepSkipped", step: resolved, why: pre.why },
-        eventCmdId: session.nextStepEventId(),
-        perceiverMapIds: mapsFor(session.working, [pending.actor]),
-        actorEntityId: pending.actor,
+    const filler = session.begin();
+    fillIdle(session, filler, pending);
+    if (filler.patches.length > 0) {
+      emit(session, filler, opts, idlePending(pending), {
+        type: "activityAdvanced",
+        payload: { kind: "activityAdvanced" },
+        eventCmdId: session.drafts.length === 0 ? session.cmdId : session.nextStepEventId(),
+        perceiverMapIds: mapsFor(session.working, [opts.actor]),
+        actorEntityId: opts.actor,
       });
-      if (rest === null) {
-        pending = { ...pending, queue: [] };
-      }
       continue;
     }
-
-    cancelOnPreFail = false;
-    if (resolved.kind === "needsDecision") {
-      pending.queue.shift();
-      pending.paused = pauseFromNeedsDecision(session, resolved);
-      const writer = session.begin();
-      emit(session, writer, opts, clonePending(pending), {
-        type: "decisionRequested",
-        payload: { kind: "decisionRequested", decision: pending.paused.decision },
-        eventCmdId: session.nextStepEventId(),
-        perceiverMapIds: mapsFor(session.working, [pending.actor]),
-        actorEntityId: pending.actor,
-      });
-      return { ok: true, paused: true };
-    }
-
-    const skipIwr = (pending.answeredStepIds ?? []).includes(step.id) && resolved.params["afterIwr"] !== undefined;
-    const before = applyBefore(session, pending.actor, resolved, skipIwr);
-    pending.queue[0] = { ...step, params: resolved.params };
-    const reaction = reactionDecision(session, pending.actor, resolved, pending);
-    if (reaction && "order" in reaction) {
-      pending.paused = reaction.paused;
-      const writer = session.begin();
-      emit(session, writer, opts, clonePending(pending), {
-        type: "decisionRequested",
-        payload: { kind: "decisionRequested", decision: reaction.paused.decision },
-        eventCmdId: session.nextStepEventId(),
-        perceiverMapIds: mapsFor(session.working, [pending.actor]),
-        actorEntityId: pending.actor,
-      });
-      return { ok: true, paused: true };
-    }
-    if (reaction) {
-      pending.paused = reaction;
-      const writer = session.begin();
-      emit(session, writer, opts, clonePending(pending), {
-        type: "decisionRequested",
-        payload: { kind: "decisionRequested", decision: reaction.decision },
-        eventCmdId: session.nextStepEventId(),
-        perceiverMapIds: mapsFor(session.working, [pending.actor]),
-        actorEntityId: pending.actor,
-      });
-      return { ok: true, paused: true };
-    }
-
-    const writer = session.begin();
-    const def = getStepRegistry<StepDef>().get(resolved.kind);
-    const result = def
-      ? def.run({ session, writer, actor: pending.actor, step: resolved, rootSeq: opts.rootSeq, fortune: before.fortune })
-      : rejectHalt("schema", `unsupported step ${resolved.kind}`);
-    if (!result.ok) {
-      return result;
-    }
-
-    pending.queue.shift();
-    pending.stepsRun += 1;
-    const follow = selectFollowups(step, result.outcome);
-    const afterSteps = expandAfter(writer.working, pending.actor, resolved);
-    const pushed = [...(result.push ?? []), ...follow];
-    pending.queue = [...afterSteps, ...pushed, ...pending.queue];
-    if (pending.queue.length + pending.stepsRun > MAX_STEPS_PER_ACTION) {
-      return rejectHalt("depthLimit", `more than ${MAX_STEPS_PER_ACTION} steps`);
-    }
-    if (!depthOk(pending.queue)) {
-      return rejectHalt("depthLimit", `step depth exceeds ${MAX_STEP_DEPTH}`);
-    }
-
-    const nextPending = pending.queue.length === 0 ? null : clonePending(pending);
-    if (!result.emitted) {
-      emit(session, writer, opts, nextPending, {
-        type: result.type,
-        payload: result.payload,
-        eventCmdId: session.drafts.length === 0 ? session.cmdId : session.nextStepEventId(),
-        perceiverMapIds: mapsFor(writer.working, result.perceiverIds),
-        actorEntityId: result.actorEntityId,
-      });
-    } else if (nextPending === null || session.working.pending !== nextPending) {
-      const extra = session.begin();
-      extra.set(["pending"], nextPending);
-      session.commit(extra, {
-        type: "stepResolved",
-        payload: { kind: "stepResolved", step: resolved },
-        eventCmdId: session.nextStepEventId(),
-        perceiverMapIds: mapsFor(session.working, [pending.actor]),
-        actorEntityId: pending.actor,
-        causedBy: opts.causedBy ?? opts.rootSeq,
-      });
-    }
-    result.afterCommit?.();
-    if (nextPending === null) {
+    if (pending.queue.length === 0) {
+      if (session.working.pending !== null) {
+        const writer = session.begin();
+        writer.set(["pending"], null);
+        session.commit(writer, {
+          type: "stepResolved",
+          payload: { kind: "stepResolved", why: "queue empty" },
+          eventCmdId: session.nextStepEventId(),
+          perceiverMapIds: mapsFor(session.working, [opts.actor]),
+          actorEntityId: opts.actor,
+          causedBy: opts.causedBy ?? opts.rootSeq,
+        });
+      }
       return { ok: true, paused: false };
     }
+    const halt = processEntry(session, opts, pending);
+    if (!halt.ok || halt.paused) {
+      return halt;
+    }
   }
-
-  if (session.working.pending !== null) {
-    const writer = session.begin();
-    writer.set(["pending"], null);
-    session.commit(writer, {
-      type: "stepResolved",
-      payload: { kind: "stepResolved", why: "queue empty" },
-      eventCmdId: session.nextStepEventId(),
-      perceiverMapIds: mapsFor(session.working, [opts.actor]),
-      actorEntityId: opts.actor,
-      causedBy: opts.causedBy ?? opts.rootSeq,
-    });
-  }
-  return { ok: true, paused: false };
+  return rejectHalt("depthLimit", `more than ${MAX_STEPS_PER_ACTION} steps`);
 }
 
 export function cancelRest(session: Session, opts: QueueOpts, why: string): void {
+  const pending = getPending(session);
+  const front = pending.queue[0] ?? (pending.paused ? { activityId: pending.paused.activityId } : undefined);
+  if (front) {
+    cancelTree(session, opts, pending, front.activityId, why, false);
+    return;
+  }
   const writer = session.begin();
   writer.set(["pending"], null);
   session.commit(writer, {
@@ -341,6 +631,82 @@ export function cancelRest(session: Session, opts: QueueOpts, why: string): void
     actorEntityId: opts.actor,
     causedBy: opts.rootSeq,
   });
+}
+
+export function removeActivityTree(session: Session, opts: QueueOpts, activityId: string, why: string): void {
+  const pending = getPending(session);
+  cancelTree(session, opts, pending, activityId, why, false);
+}
+
+export interface BeginActivityArgs {
+  kind: ActivityKind;
+  actor: string;
+  targets: string[];
+  params?: Record<string, unknown>;
+  parent?: string;
+  prepared?: Step[];
+  preparedDone?: boolean;
+}
+
+export function beginActivity(session: Session, opts: QueueOpts, args: BeginActivityArgs): { ok: true; activityId: string } | { ok: false; reason: RejectReason; detail: string } {
+  const def = getActivityRegistry<ActivityDef>().get(args.kind);
+  if (!def && args.kind !== "engine-steps") {
+    return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
+  }
+  const writer = session.begin();
+  const activityId = nextActivityId(writer, session.cmdId);
+  const mapId = writer.working.maps[args.actor] && !writer.working.entities[args.actor]
+    ? args.actor
+    : (resolveMapId(writer.working, args.actor) ?? WORLD_MAP_ID);
+  const entity = makeActivityEntity({
+    id: activityId,
+    kind: args.kind,
+    actor: args.actor,
+    targets: args.targets,
+    parent: args.parent,
+    rootSeq: opts.rootSeq,
+    mapId,
+    params: args.params,
+  });
+  if (args.preparedDone) {
+    (entity.fields as ActivityFields).done = true;
+  }
+  writer.set(["entities", activityId], entity);
+  const pending = getPending(session);
+  if (args.prepared && args.prepared.length > 0) {
+    enqueue(
+      pending,
+      activityId,
+      args.prepared,
+      args.parent ? nestingDepth(writer.working, args.parent) + 1 : 0,
+      args.parent ? "front" : "back",
+      session,
+    );
+  } else {
+    fillOne(session, writer, pending, activityId, args.parent ? nestingDepth(writer.working, args.parent) + 1 : 0, args.parent ? "resume" : "back");
+  }
+  if (args.parent) {
+    writeFields(writer, args.parent, { status: "waiting" }, "activity pinned, waiting not set");
+  }
+  writer.set(["pending"], clonePending(pending));
+  if (opts.wrapRoot) {
+    emit(session, writer, opts, clonePending(pending), {
+      type: opts.wrapRoot.type,
+      payload: opts.wrapRoot.payload,
+      eventCmdId: session.cmdId,
+      perceiverMapIds: opts.wrapRoot.perceiverMapIds,
+      actorEntityId: opts.wrapRoot.actorEntityId,
+    });
+  } else {
+    emit(session, writer, opts, clonePending(pending), {
+      type: "activityStarted",
+      payload: { kind: "activityStarted", activityId, activity: args.kind, actor: args.actor, targets: args.targets },
+      eventCmdId: session.drafts.length === 0 ? session.cmdId : session.nextStepEventId(),
+      perceiverMapIds: mapsFor(writer.working, [args.actor, ...args.targets]),
+      actorEntityId: args.actor,
+    });
+  }
+  return { ok: true, activityId };
 }
 
 export { hydrateAtoms };

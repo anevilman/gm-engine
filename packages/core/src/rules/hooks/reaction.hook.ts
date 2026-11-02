@@ -1,12 +1,25 @@
 import type { Session } from "../../draft.ts";
-import type { PendingAction, Step } from "../../types.ts";
+import type { CampaignPending, QueueEntry, Step } from "../../types.ts";
+import { activityOf } from "../activity-def.ts";
 import { creatureOf } from "../actors.ts";
 import { creatureActions } from "../effects.ts";
 import { defineHook } from "../hook-def.ts";
 import { collectEffects, involvedIds, matchingHooks } from "../hooks.ts";
 
+function rollTotal(session: Session, activityId: string, step: Step): number {
+  if (typeof step.params["amount"] === "number") {
+    return Number(step.params["amount"]);
+  }
+  const activity = activityOf(session.working, activityId);
+  const rolled = activity?.fields["rollDamage"] as { total?: number } | undefined;
+  if (typeof rolled?.total === "number") {
+    return rolled.total;
+  }
+  return 0;
+}
+
 /**
- * Offer the next reaction on applyDamage, or a GM order question when two
+ * Offer the next reaction on this step, or a GM order question when two
  * are live and no order has been chosen. Bearers without a creature reaction
  * (items, maps) are skipped.
  */
@@ -14,12 +27,10 @@ export function reactionDecision(
   session: Session,
   actor: string,
   step: Step,
-  pending: PendingAction,
-): PendingAction["paused"] | { order: true; paused: NonNullable<PendingAction["paused"]> } | null {
-  if (step.kind !== "applyDamage" || typeof step.params["path"] === "string") {
-    return null;
-  }
-  if ((pending.answeredStepIds ?? []).includes(step.id)) {
+  pending: CampaignPending,
+  entry: QueueEntry,
+): CampaignPending["paused"] | { order: true; paused: NonNullable<CampaignPending["paused"]> } | null {
+  if ((pending.answeredStepIds ?? []).includes(entry.id)) {
     return null;
   }
   const collected = collectEffects(session.working, involvedIds(step, actor));
@@ -49,7 +60,8 @@ export function reactionDecision(
     return {
       order: true,
       paused: {
-        stepId: step.id,
+        activityId: entry.activityId,
+        stepId: entry.id,
         decision: {
           id: session.nextDecisionId(),
           prompt: "Two reactions apply. Which order?",
@@ -65,10 +77,11 @@ export function reactionDecision(
   if (!item) {
     return null;
   }
-  const amount = Number(step.params["amount"] ?? 0);
+  const amount = rollTotal(session, entry.activityId, step);
   const reduceBy = item.effect.value ?? 0;
   return {
-    stepId: step.id,
+    activityId: entry.activityId,
+    stepId: entry.id,
     decision: {
       id: session.nextDecisionId(),
       prompt: item.hook.label,
@@ -77,13 +90,15 @@ export function reactionDecision(
         kind: "reaction",
         effectId: item.effect.id,
         bearerId: item.entityId,
-        stepId: step.id,
+        stepId: entry.id,
+        activityId: entry.activityId,
         reduceBy,
         amount,
+        remaining: Math.max(0, amount - reduceBy),
         damageType: step.params["type"],
         offer: item.hook.offer,
       },
-      allowed: ["applyDamage", "removeEffect", "heal", "addEffect"],
+      allowed: ["applyDamage", "removeEffect", "heal", "addEffect", "adjustActivity", "startActivity"],
       options: [
         { id: "use", label: item.hook.label, steps: [] },
         { id: "decline", label: "Decline", steps: [] },

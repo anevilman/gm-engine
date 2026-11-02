@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { effective, isCreature, parseEnvelope, parseSlash, STANDARD_STATS } from "@gm-engine/core";
+import { ACTIVITY_KINDS, effective, isCreature, parseEnvelope, parseSlash, STANDARD_STATS } from "@gm-engine/core";
 import type { ServerWebSocket } from "bun";
 import { createHub, type WsData } from "./hub.ts";
 import { renderHomepage } from "./html.ts";
@@ -84,6 +84,9 @@ export function createApp(opts: HandlerOpts) {
     }
     if (req.method === "GET" && url.pathname === "/api/campaigns") {
       return json({ campaigns: registry.list() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/activities") {
+      return json({ kinds: [...ACTIVITY_KINDS] });
     }
     if (req.method === "POST" && url.pathname === "/api/campaigns") {
       const body = await readOptionalObject(req);

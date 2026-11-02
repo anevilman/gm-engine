@@ -1,0 +1,65 @@
+import { z } from "zod";
+import { ACTIVITY_KINDS, type ActivityKind } from "../../types.ts";
+import { activityOf } from "../activity-def.ts";
+import { spawnChildActivity } from "../activity-spawn.ts";
+import { defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
+
+export const StartActivityOutput = z
+  .object({
+    activityId: z.string(),
+    kind: z.string(),
+  })
+  .passthrough();
+
+export default defineStep({
+  kind: "startActivity",
+  output: StartActivityOutput,
+  preconditions: (state, _actor, step) => {
+    const kind = step.params["kind"];
+    if (typeof kind !== "string" || !(ACTIVITY_KINDS as readonly string[]).includes(kind)) {
+      return { ok: false, why: `unknown activity ${String(kind)}` };
+    }
+    const actor = typeof step.params["actor"] === "string" ? step.params["actor"] : undefined;
+    if (actor && !state.entities[actor]) {
+      return { ok: false, why: `unknown actor ${actor}` };
+    }
+    return { ok: true };
+  },
+  run: (ctx: StepRunCtx) => {
+    const kind = ctx.step.params["kind"] as ActivityKind;
+    const actor = typeof ctx.step.params["actor"] === "string" ? ctx.step.params["actor"] : ctx.actor;
+    const rawTargets = ctx.step.params["targets"];
+    const targets = Array.isArray(rawTargets) ? rawTargets.map(String) : [];
+    const rawParent = typeof ctx.step.params["parent"] === "string" ? ctx.step.params["parent"] : "";
+    const parent =
+      rawParent && rawParent !== "$activity" && rawParent !== "$parent" && activityOf(ctx.writer.working, rawParent)
+        ? rawParent
+        : rawParent === "$parent"
+          ? (activityOf(ctx.writer.working, ctx.activityId)?.fields.parent ?? ctx.activityId)
+          : ctx.activityId;
+    const params =
+      ctx.step.params["params"] && typeof ctx.step.params["params"] === "object"
+        ? (ctx.step.params["params"] as Record<string, unknown>)
+        : undefined;
+    const spawned = spawnChildActivity(ctx, {
+      kind,
+      actor,
+      targets,
+      parent,
+      params,
+      depth: ctx.depth + 1,
+    });
+    if (!spawned.ok) {
+      return rejectHalt(spawned.reason, spawned.detail);
+    }
+    const output = { activityId: spawned.activityId, kind };
+    return {
+      ok: true,
+      type: "activityStarted",
+      payload: { type: "activityStarted", activityId: spawned.activityId, activity: kind, parent },
+      output,
+      perceiverIds: [actor],
+      actorEntityId: actor,
+    };
+  },
+});

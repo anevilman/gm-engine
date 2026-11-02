@@ -123,18 +123,21 @@ export type Duration =
   | { kind: "untilTurnStart" | "untilTurnEnd"; of: EntityId };
 
 /**
- * Closed step vocabulary (PLAN §7.3, §7.10 rule 2). A new kind needs two real
+ * Closed step vocabulary (PLAN §7.10 rule 2, §7.13). A new kind needs two real
  * uses in content; otherwise use a decision pause.
  */
 export const STEP_KINDS = [
   "spendActions",
-  "check",
+  "attackRoll",
+  "savingThrow",
   "rollDamage",
   "applyDamage",
   "heal",
   "addEffect",
   "removeEffect",
   "adjustEffect",
+  "adjustActivity",
+  "startActivity",
   "startDying",
   "knockOut",
   "die",
@@ -143,7 +146,31 @@ export const STEP_KINDS = [
 ] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
-export type Outcome = Degree | "hit" | "miss" | "always";
+/** Stored hooks may still say `on: "check"`; matching treats it as attackRoll+savingThrow. */
+export type HookStepKind = StepKind | "check";
+
+export const ACTIVITY_KINDS = [
+  "strike",
+  "power-attack",
+  "raise-a-shield",
+  "test-venom-bolt",
+  "test-ruling",
+  "test-damage",
+  "test-child",
+  "test-limit",
+  "engine-steps",
+] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+
+type MissingActivityKind = Exclude<ActivityKind, (typeof ACTIVITY_KINDS)[number]>;
+type ExtraActivityKind = Exclude<(typeof ACTIVITY_KINDS)[number], ActivityKind>;
+type _ActivityKindsExact = (MissingActivityKind | ExtraActivityKind) extends never ? true : never;
+const _activityKindsExact: _ActivityKindsExact = true;
+void _activityKindsExact;
+
+export type ActivityStatus = "running" | "waiting" | "paused";
+
+export type ActivityCost = { actions: number } | { reaction: true } | { free: true };
 
 /**
  * Closed placeholder set. Resolved by code, never evaluated as expressions:
@@ -164,7 +191,9 @@ export type Placeholder =
   | "$self"
   | "$actor"
   | "$remaining"
-  | "$damageType";
+  | "$damageType"
+  | "$activity"
+  | "$parent";
 
 export interface HookWhen {
   self?: "actor" | "target";
@@ -204,26 +233,28 @@ type HookReachField = { reach?: HookReach };
 
 export type Hook =
   | ({ kind: "modifier"; mod: ModifierDef } & HookReachField)
-  | ({ kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
-  | ({ kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
+  | ({ kind: "before"; on: HookStepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
+  | ({ kind: "after"; on: HookStepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
   | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepAtom[] } & HookReachField)
-  | ({ kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField);
+  | ({ kind: "reaction"; on: HookStepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField);
 
-/** A Step without id/depth; the engine assigns them. */
+/** A Step without runner bookkeeping. Optional `as` names the output field. */
 export interface StepAtom {
   kind: StepKind;
   params: Record<string, unknown>;
-  on?: Partial<Record<Outcome, StepAtom[]>>;
+  as?: string;
 }
 
 export type StepTemplate = StepAtom;
 
+/**
+ * Step object returned by builders and stored on the queue as `entry.step`.
+ * Runner bookkeeping (id, depth, activityId) lives on the queue entry.
+ */
 export interface Step {
-  id: string;
   kind: StepKind;
   params: Record<string, unknown>;
-  on?: Partial<Record<Outcome, Step[]>>;
-  depth: number;
+  as?: string;
 }
 
 export interface DecisionOption {
@@ -243,19 +274,44 @@ export interface DecisionRequest {
   decider: { kind: "controller"; entity: EntityId } | { kind: "gm" };
 }
 
-export interface PendingAction {
-  rootSeq: number;
-  actor: EntityId;
-  queue: Step[];
-  paused?: { stepId: string; decision: DecisionRequest };
-  stepsRun: number;
-  /** Step ids whose reaction prompt was already answered this action. */
+/** One queued step. `id` is assigned by the runner for reaction answering. */
+export interface QueueEntry {
+  activityId: EntityId;
+  step: Step;
+  depth: number;
+  id: string;
+}
+
+/**
+ * Shared per-campaign step queue (PLAN §7.13). `null` means idle.
+ * Front of `queue` is next. `paused` is the decision for the front entry.
+ */
+export interface CampaignPending {
+  queue: QueueEntry[];
+  paused?: { activityId: EntityId; stepId: string; decision: DecisionRequest };
+  /** Step ids whose handler already ran (reaction pause after the roll). */
+  resolvedStepIds?: string[];
+  /** Step ids whose reaction prompt was already answered this tree. */
   answeredStepIds?: string[];
   /** Effect ids whose reaction was used or declined on the current step. */
   consumedReactionEffects?: string[];
   /** Preferred effect-id order when two reactions conflict. */
   reactionOrder?: string[];
 }
+
+/** @deprecated M3 shape. Fold/open tolerate it and M3.2 migrates it to null. */
+export interface LegacyPendingAction {
+  rootSeq: number;
+  actor: EntityId;
+  queue: unknown[];
+  paused?: { stepId: string; decision: DecisionRequest };
+  stepsRun: number;
+  answeredStepIds?: string[];
+  consumedReactionEffects?: string[];
+  reactionOrder?: string[];
+}
+
+export type PendingAction = CampaignPending;
 
 export type EffectKind = "condition" | "spell" | "feat" | "stance" | "rune" | "item" | "other";
 
@@ -400,14 +456,35 @@ interface EntityBase {
   templateVersion?: number;
 }
 
+/**
+ * Short-lived activity entity (PLAN §7.13). Named step outputs live as extra
+ * keys on `fields` (`attackRoll`, `rollDamage`, `as` names, …).
+ */
+export interface ActivityFields {
+  kind: ActivityKind;
+  actor: EntityId;
+  targets: EntityId[];
+  parent?: EntityId;
+  step: number;
+  done: boolean;
+  cancelled: boolean;
+  status: ActivityStatus;
+  rootSeq: number;
+  /** Steps executed in this top-level tree (root counts children). */
+  stepsRun?: number;
+  [outputName: string]: unknown;
+}
+
 export type Entity =
   | (EntityBase & { kind: "pc" | "npc" | "creature"; fields: CreatureFields; persona?: string })
   | (EntityBase & { kind: "item"; fields: ItemFields })
-  | (EntityBase & { kind: "feature"; fields: FeatureFields });
+  | (EntityBase & { kind: "feature"; fields: FeatureFields })
+  | (EntityBase & { kind: "activity"; fields: ActivityFields });
 
 export type EntityKind = Entity["kind"];
 
 export type CreatureEntity = Extract<Entity, { kind: "pc" | "npc" | "creature" }>;
+export type ActivityEntity = Extract<Entity, { kind: "activity" }>;
 
 export interface Encounter {
   mapId: MapId;
@@ -436,7 +513,8 @@ export interface WorldState {
   maps: Record<string, MapNode>;
   entities: Record<string, Entity>;
   encounter: Encounter | null;
-  pending: PendingAction | null;
+  /** Shared queue. `null` when idle. Shape: `{ queue, paused? }` plus reaction bookkeeping. */
+  pending: CampaignPending | null;
 }
 
 export interface Patch {
@@ -524,6 +602,7 @@ export type Command =
   | { kind: "killEntity"; id: EntityId }
   | { kind: "addEffect"; target: EntityId | MapId; effect: AddEffectSpec }
   | { kind: "removeEffect"; target: EntityId | MapId; effectId: string }
+  | { kind: "startActivity"; activity: ActivityKind; actor: EntityId; targets: EntityId[]; params?: Record<string, unknown> }
   | { kind: "castSpell"; actor: EntityId; spell: string; target?: EntityId }
   | { kind: "raiseShield"; actor: EntityId }
   | {
@@ -542,7 +621,7 @@ export type Command =
       decisionId: string;
       answer: { optionId: string } | { steps: StepAtom[] };
     }
-  | { kind: "cancelAction"; rootSeq: number }
+  | { kind: "cancelAction"; activityId?: EntityId; rootSeq?: number }
   | { kind: "override"; inner: Command; pin?: boolean }
   | { kind: "pin"; id: EntityId; path: string }
   | { kind: "unpin"; id: EntityId; path: string }
@@ -567,7 +646,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -586,6 +665,7 @@ export const COMMAND_KINDS = [
   "killEntity",
   "addEffect",
   "removeEffect",
+  "startActivity",
   "castSpell",
   "raiseShield",
   "damage",
@@ -615,6 +695,8 @@ export const PLACEHOLDER_NAMES = [
   "$actor",
   "$remaining",
   "$damageType",
+  "$activity",
+  "$parent",
 ] as const satisfies readonly Placeholder[];
 
 type MissingPlaceholder = Exclude<Placeholder, (typeof PLACEHOLDER_NAMES)[number]>;

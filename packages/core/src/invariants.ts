@@ -98,7 +98,7 @@ export function hardInvariants(state: WorldState): { ok: true } | HardFailure {
         return fail("unknownRef", `entity ${entity.id} is carried by unknown entity ${entity.location.by}`);
       }
     }
-    if (entity.kind !== "item" && entity.kind !== "feature") {
+    if (entity.kind !== "item" && entity.kind !== "feature" && entity.kind !== "activity") {
       if (entity.fields.hp.current < 0) {
         return fail("invariant", `entity ${entity.id} hp.current is below 0`);
       }

@@ -60,11 +60,11 @@ describe("legacy conditions", () => {
     expect(wolf).toBeDefined();
     expect(hasEffect(wolf!, "dead")).toBe(true);
     expect(hasEffect(wolf!, "frightened")).toBe(true);
-    expect(wolf && wolf.kind !== "item" && wolf.kind !== "feature" && "conditions" in wolf.fields).toBe(false);
-    const dead = wolf && wolf.kind !== "item" && wolf.kind !== "feature" ? wolf.fields.effects.find((e) => e.slug === "dead") : undefined;
+    expect(wolf && wolf.kind !== "item" && wolf.kind !== "feature" && wolf.kind !== "activity" && "conditions" in wolf.fields).toBe(false);
+    const dead = wolf && wolf.kind !== "item" && wolf.kind !== "feature" && wolf.kind !== "activity" ? wolf.fields.effects.find((e) => e.slug === "dead") : undefined;
     expect(dead?.id).toBe("eff_legacy_dead");
     expect(dead?.hooks).toEqual([]);
-    const frightened = wolf && wolf.kind !== "item" && wolf.kind !== "feature" ? wolf.fields.effects.find((e) => e.slug === "frightened") : undefined;
+    const frightened = wolf && wolf.kind !== "item" && wolf.kind !== "feature" && wolf.kind !== "activity" ? wolf.fields.effects.find((e) => e.slug === "frightened") : undefined;
     expect(frightened?.hooks.length).toBeGreaterThan(0);
     const undone = normalizeState(applyInverseHistory(live, [spawn], 0));
     expect(canonicalJson(undone)).toBe(canonicalJson(initial));

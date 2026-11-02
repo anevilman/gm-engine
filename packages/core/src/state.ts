@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { normalizeState } from "./canonical.ts";
 import {
+  ACTIVITY_KINDS,
   CONDITION_SLUGS,
   EFFECT_KINDS,
   INITIAL_RNG,
@@ -8,6 +9,7 @@ import {
   MODIFIER_TYPES,
   SCHEMA_VERSION,
   SIZES,
+  STEP_KINDS,
   WORLD_MAP_ID,
   type CreatureFields,
   type Entity,
@@ -105,22 +107,9 @@ export const ModifierDefSchema = z
   })
   .strict();
 
-/** M2: only the modifier hook kind. before/after/timing/reaction arrive in M3. */
-export const StepKindSchema = z.enum([
-  "spendActions",
-  "check",
-  "rollDamage",
-  "applyDamage",
-  "heal",
-  "addEffect",
-  "removeEffect",
-  "adjustEffect",
-  "startDying",
-  "knockOut",
-  "die",
-  "reaction",
-  "needsDecision",
-]);
+export const StepKindSchema = z.enum(STEP_KINDS);
+/** Hooks may still name the retired `check` kind; matching expands it. */
+export const HookStepKindSchema = z.enum([...STEP_KINDS, "check"]);
 
 export const HookWhenSchema = z
   .object({
@@ -161,16 +150,14 @@ export const BeforeOpSchema = z.discriminatedUnion("op", [
 export const StepAtomSchema: z.ZodType<{
   kind: z.infer<typeof StepKindSchema>;
   params: Record<string, unknown>;
-  on?: Partial<Record<"critFailure" | "failure" | "success" | "critSuccess" | "hit" | "miss" | "always", unknown[]>>;
-}> = z.lazy(() =>
-  z
-    .object({
-      kind: StepKindSchema,
-      params: z.record(z.string(), z.unknown()),
-      on: z.record(z.string(), z.array(StepAtomSchema)).optional(),
-    })
-    .strict(),
-);
+  as?: string;
+}> = z
+  .object({
+    kind: StepKindSchema,
+    params: z.record(z.string(), z.unknown()),
+    as: z.string().min(1).optional(),
+  })
+  .strict();
 
 const HookReachSchema = z.enum(["self", "carrier", "map", "aura"]).optional();
 
@@ -179,7 +166,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("before"),
-      on: StepKindSchema,
+      on: HookStepKindSchema,
       when: HookWhenSchema.optional(),
       op: BeforeOpSchema,
       reach: HookReachSchema,
@@ -188,7 +175,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("after"),
-      on: StepKindSchema,
+      on: HookStepKindSchema,
       when: HookWhenSchema.optional(),
       push: z.array(StepAtomSchema),
       reach: HookReachSchema,
@@ -205,7 +192,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("reaction"),
-      on: StepKindSchema,
+      on: HookStepKindSchema,
       when: HookWhenSchema.optional(),
       offer: z.array(StepAtomSchema),
       label: z.string().min(1),
@@ -259,25 +246,7 @@ export const EffectInstanceSchema = z
 
 export const EffectBodySchema = EffectInstanceSchema.omit({ id: true });
 
-const OutcomeKeySchema = z.enum(["critFailure", "failure", "success", "critSuccess", "hit", "miss", "always"]);
-
-export const StepSchema: z.ZodType<{
-  id: string;
-  kind: z.infer<typeof StepKindSchema>;
-  params: Record<string, unknown>;
-  depth: number;
-  on?: Partial<Record<z.infer<typeof OutcomeKeySchema>, unknown[]>>;
-}> = z.lazy(() =>
-  z
-    .object({
-      id: z.string().min(1),
-      kind: StepKindSchema,
-      params: z.record(z.string(), z.unknown()),
-      depth: z.number().int().nonnegative(),
-      on: z.record(OutcomeKeySchema, z.array(StepSchema)).optional(),
-    })
-    .strict(),
-);
+export const StepSchema = StepAtomSchema;
 
 export const DecisionOptionSchema = z
   .object({
@@ -303,24 +272,56 @@ export const DecisionRequestSchema = z
   })
   .strict();
 
-export const PendingActionSchema = z
+export const QueueEntrySchema = z
   .object({
-    rootSeq: z.number().int().nonnegative(),
-    actor: z.string().min(1),
-    queue: z.array(StepSchema),
+    activityId: z.string().min(1),
+    step: StepAtomSchema,
+    depth: z.number().int().nonnegative(),
+    id: z.string().min(1),
+  })
+  .strict();
+
+export const CampaignPendingSchema = z
+  .object({
+    queue: z.array(QueueEntrySchema),
     paused: z
       .object({
+        activityId: z.string().min(1),
         stepId: z.string().min(1),
         decision: DecisionRequestSchema,
       })
       .strict()
       .optional(),
-    stepsRun: z.number().int().nonnegative(),
+    resolvedStepIds: z.array(z.string().min(1)).optional(),
     answeredStepIds: z.array(z.string().min(1)).optional(),
     consumedReactionEffects: z.array(z.string().min(1)).optional(),
     reactionOrder: z.array(z.string().min(1)).optional(),
   })
   .strict();
+
+/** M3 pending. Recognized so open/fold can cancel it. */
+export const LegacyPendingActionSchema = z
+  .object({
+    rootSeq: z.number().int().nonnegative(),
+    actor: z.string().min(1),
+    queue: z.array(z.unknown()),
+    paused: z.unknown().optional(),
+    stepsRun: z.number().int().nonnegative(),
+    answeredStepIds: z.array(z.string()).optional(),
+    consumedReactionEffects: z.array(z.string()).optional(),
+    reactionOrder: z.array(z.string()).optional(),
+  })
+  .strict();
+
+export const PendingActionSchema = CampaignPendingSchema;
+
+export function isLegacyPending(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return typeof record["rootSeq"] === "number" && typeof record["actor"] === "string" && Array.isArray(record["queue"]);
+}
 
 const StrikeSchema = z
   .object({
@@ -414,6 +415,21 @@ export const FeatureFieldsSchema = z
   })
   .passthrough();
 
+export const ActivityFieldsSchema = z
+  .object({
+    kind: z.enum(ACTIVITY_KINDS),
+    actor: z.string().min(1),
+    targets: z.array(z.string()),
+    parent: z.string().min(1).optional(),
+    step: z.number().int().nonnegative(),
+    done: z.boolean(),
+    cancelled: z.boolean(),
+    status: z.enum(["running", "waiting", "paused"]),
+    rootSeq: z.number().int().nonnegative(),
+    stepsRun: z.number().int().nonnegative().optional(),
+  })
+  .passthrough();
+
 const ControllerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("gm") }).strict(),
@@ -451,6 +467,13 @@ export const EntitySchema = z.discriminatedUnion("kind", [
       ...EntityCommon,
       kind: z.literal("feature"),
       fields: FeatureFieldsSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...EntityCommon,
+      kind: z.literal("activity"),
+      fields: ActivityFieldsSchema,
     })
     .strict(),
 ]);
@@ -524,6 +547,11 @@ export function initialWorldState(campaignId: string, name: string): WorldState 
 }
 
 const CREATURE_KINDS = new Set<EntityKind>(["pc", "npc", "creature"]);
+const ACTIVITY_ENTITY_KIND: EntityKind = "activity";
+
+export function isActivityKind(kind: EntityKind): kind is "activity" {
+  return kind === ACTIVITY_ENTITY_KIND;
+}
 
 export function isCreatureKind(kind: EntityKind): kind is "pc" | "npc" | "creature" {
   return CREATURE_KINDS.has(kind);

@@ -1,10 +1,11 @@
 import type { Step, WorldState } from "../../types.ts";
 import { bearerExists } from "../actors.ts";
 import { applyAdjustEffect } from "../effects.ts";
-import { defineStep, type StepRunCtx } from "../step-def.ts";
+import { DefaultStepOutput, defineStep, type StepRunCtx } from "../step-def.ts";
 
 export default defineStep({
   kind: "adjustEffect",
+  output: DefaultStepOutput,
   preconditions: (state: WorldState, actor: string, step: Step) => {
     const target = typeof step.params["target"] === "string" ? step.params["target"] : undefined;
     if (!target) {
@@ -29,6 +30,7 @@ export default defineStep({
         ok: true,
         type: "stepSkipped",
         payload: { kind: "stepSkipped", step: ctx.step, why: adjusted.detail },
+        output: { ok: true as const },
         perceiverIds: [who],
         actorEntityId: who,
       };
@@ -37,6 +39,7 @@ export default defineStep({
       ok: true,
       type: adjusted.type,
       payload: adjusted.payload,
+      output: { ok: true as const },
       perceiverIds: [who],
       actorEntityId: who,
     };

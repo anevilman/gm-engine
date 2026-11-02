@@ -179,6 +179,7 @@ describe("policy table", () => {
 
   test("M3 engine actions: player allow; AI allow outside encounter, deny in encounter; engine n/a", () => {
     const commands: Command[] = [
+      { kind: "startActivity", activity: "strike", actor: "ent_pc", targets: ["ent_bystander"] },
       { kind: "castSpell", actor: "ent_pc", spell: "test-venom-bolt", target: "ent_bystander" },
       { kind: "raiseShield", actor: "ent_pc" },
       { kind: "damage", target: "ent_bystander", amount: 4, type: "slashing" },
@@ -197,11 +198,9 @@ describe("policy table", () => {
   test("resolveDecision: player any; AI when decider is gm or gm-controlled; cancelAction player-only", () => {
     const paused = base();
     paused.pending = {
-      rootSeq: 1,
-      actor: "ent_pc",
       queue: [],
-      stepsRun: 1,
       paused: {
+        activityId: "act_x",
         stepId: "x",
         decision: {
           id: "d1",
@@ -227,9 +226,8 @@ describe("policy table", () => {
     pcDecider.pending!.paused!.decision.decider = { kind: "controller", entity: "ent_pc" };
     expect(decide(pcDecider, "ai", resolve)).toEqual({ deny: "useEngineAction" });
     expect(decide(base(), "player", resolve)).toEqual({ deny: "noPendingAction" });
-    expect(decide(paused, "player", { kind: "damage", target: "ent_pc", amount: 1, type: "slashing" })).toEqual({
-      deny: "actionPending",
-    });
+    expect(decide(paused, "player", { kind: "damage", target: "ent_pc", amount: 1, type: "slashing" })).toBe("allow");
+    expect(decide(paused, "player", { kind: "startActivity", activity: "strike", actor: "ent_pc", targets: ["ent_bystander"] })).toBe("allow");
   });
 
   test("a player's non-override moveEntity or editNotes to a pinned path is rejected", () => {

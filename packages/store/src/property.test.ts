@@ -162,7 +162,7 @@ function step(state: WorldState, roll: number, n: number): unknown {
     if (!entity) {
       return { kind: "say", speaker: "gm", text: "rs" };
     }
-    return { kind: "raiseShield", actor: entity.id };
+    return { kind: "startActivity", activity: "raise-a-shield", actor: entity.id, targets: [] };
   }
   if (kind === 17 && creatures.length > 1) {
     const caster = creatures[roll % creatures.length];
@@ -170,10 +170,13 @@ function step(state: WorldState, roll: number, n: number): unknown {
     if (!caster || !target) {
       return { kind: "say", speaker: "gm", text: "cast" };
     }
+    if (roll % 5 === 0) {
+      return { kind: "startActivity", activity: "strike", actor: caster.id, targets: [target.id] };
+    }
     return { kind: "castSpell", actor: caster.id, spell: roll % 3 === 0 ? "test-ruling" : "test-venom-bolt", target: target.id };
   }
-  if (kind === 18 && state.pending) {
-    return { kind: "cancelAction", rootSeq: state.pending.rootSeq };
+  if (kind === 18 && (state.pending || Object.values(state.entities).some((entity) => entity.kind === "activity"))) {
+    return { kind: "cancelAction" };
   }
   if (kind === 20) {
     return {
@@ -222,9 +225,11 @@ function step(state: WorldState, roll: number, n: number): unknown {
   }
   if (kind === 19 && state.pending?.paused) {
     const option = state.pending.paused.decision.options?.[0]?.id ?? "decline";
+    const activity = state.entities[state.pending.paused.activityId];
+    const rootSeq = activity && activity.kind === "activity" ? activity.fields.rootSeq : 0;
     return {
       kind: "resolveDecision",
-      rootSeq: state.pending.rootSeq,
+      rootSeq,
       decisionId: state.pending.paused.decision.id,
       answer: { optionId: option },
     };

@@ -8,6 +8,8 @@ export interface PlaceholderCtx {
   target?: string;
   remaining?: number;
   damageType?: string;
+  activityId?: string;
+  parentId?: string;
 }
 
 export interface PlaceholderDef {

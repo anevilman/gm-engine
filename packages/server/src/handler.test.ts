@@ -18,6 +18,15 @@ function handlerFor(tmp: string) {
 }
 
 describe("http handler", () => {
+  test("GET /api/activities lists kinds", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(new Request("http://127.0.0.1/api/activities"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { kinds: string[] };
+    expect(body.kinds).toContain("strike");
+    expect(body.kinds).toContain("test-venom-bolt");
+  });
+
   test("GET /health", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
     const res = await handlerFor(tmp)(new Request("http://127.0.0.1/health"));

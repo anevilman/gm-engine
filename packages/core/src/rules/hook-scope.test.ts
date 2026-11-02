@@ -249,12 +249,12 @@ describe("hook scope", () => {
       hooks: [{ kind: "modifier" as const, reach: "carrier" as const, mod: { slug: "ring-ward", type: "item" as const, selector: "ac" as const, value: 1 } }],
     };
     const addedItem = must(execute(state, env({ kind: "addEffect", target: "ent_sp", effect }, "ai")));
-    expect(addedItem.events[0]?.command.type).toBe("addEffect");
-    expect(addedItem.events[0]?.command.payload).toMatchObject({ kind: "effectAdded", target: "ent_sp" });
+    expect(addedItem.events.some((event) => event.command.type === "addEffect")).toBe(true);
     const ring = addedItem.state.entities["ent_sp"];
     expect(ring && ring.kind === "item" && ring.fields.effects).toHaveLength(1);
-    const removedItem = must(execute(addedItem.state, env({ kind: "removeEffect", target: "ent_sp", effectId: "eff_ai_add" }, "ri")));
-    expect(removedItem.events[0]?.command.type).toBe("removeEffect");
+    const itemEffectId = ring && ring.kind === "item" ? ring.fields.effects[0]?.id : undefined;
+    const removedItem = must(execute(addedItem.state, env({ kind: "removeEffect", target: "ent_sp", effectId: itemEffectId }, "ri")));
+    expect(removedItem.events.some((event) => event.command.type === "removeEffect")).toBe(true);
     const itemEvents = [...addedItem.events, ...removedItem.events];
     const foldedItem = fold(state, itemEvents);
     const foldedRing = foldedItem.entities["ent_sp"];
@@ -272,7 +272,8 @@ describe("hook scope", () => {
     };
     const addedMap = must(execute(state, env({ kind: "addEffect", target: "world", effect: mapEffect }, "am")));
     expect(addedMap.state.maps["world"]?.effects.map((entry) => entry.slug)).toEqual(["blessed"]);
-    const removedMap = must(execute(addedMap.state, env({ kind: "removeEffect", target: "world", effectId: "eff_am_add" }, "rm")));
+    const mapEffectId = addedMap.state.maps["world"]?.effects[0]?.id;
+    const removedMap = must(execute(addedMap.state, env({ kind: "removeEffect", target: "world", effectId: mapEffectId }, "rm")));
     expect(removedMap.state.maps["world"]?.effects).toEqual([]);
     const events = [...addedMap.events, ...removedMap.events];
     expect(fold(state, events).maps["world"]?.effects).toEqual([]);

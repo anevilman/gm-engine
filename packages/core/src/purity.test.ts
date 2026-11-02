@@ -23,6 +23,9 @@ describe("core purity", () => {
   test("non-test sources do not do I/O, Math.random, or Date.now", () => {
     const hits: string[] = [];
     for (const file of sources(import.meta.dir)) {
+      if (file.includes("__fixtures__")) {
+        continue;
+      }
       const text = readFileSync(file, "utf8");
       for (const pattern of BANNED) {
         if (pattern.test(text)) {
@@ -31,5 +34,35 @@ describe("core purity", () => {
       }
     }
     expect(hits).toEqual([]);
+  });
+
+  test("activity files do not use Math.random, Date, or store access", () => {
+    const hits: string[] = [];
+    const extra = [/Math\.random/, /\bDate\b/, /setTimeout/, /setInterval/, /from ["']bun:/, /from ["']node:/];
+    for (const file of sources(join(import.meta.dir, "rules/activities"))) {
+      const text = readFileSync(file, "utf8");
+      for (const pattern of extra) {
+        if (pattern.test(text)) {
+          hits.push(`${file} ${pattern.source}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  test("eslint reports purity errors on a bad activity fixture", async () => {
+    const proc = Bun.spawn(["bunx", "eslint", "packages/core/src/__fixtures__/purity/bad.activity.ts", "--no-ignore"], {
+      cwd: join(import.meta.dir, "../../.."),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const out = await new Response(proc.stdout).text();
+    const err = await new Response(proc.stderr).text();
+    await proc.exited;
+    const text = out + err;
+    expect(proc.exitCode).not.toBe(0);
+    expect(text).toMatch(/module-level let/);
+    expect(text).toMatch(/activity code is pure/);
+    expect(text).toMatch(/must not import the store or server/);
   });
 });

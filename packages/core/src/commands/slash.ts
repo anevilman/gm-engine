@@ -1,5 +1,7 @@
 import { parseFormula } from "../rules/dice.ts";
-import type { Command, Entity, WorldState } from "../types.ts";
+import { activityOf } from "../rules/activity-def.ts";
+import { normalizeSpellId } from "../rules/test-content.ts";
+import { ACTIVITY_KINDS, type ActivityKind, type Command, type Entity, type WorldState } from "../types.ts";
 
 export type SlashResult = { ok: true; command: Command } | { ok: false; detail: string };
 
@@ -51,6 +53,9 @@ function resolveBearer(state: WorldState, token: string): { ok: true; id: string
 function effectsOf(state: WorldState, id: string): { id: string; slug: string }[] {
   const entity = state.entities[id];
   if (entity) {
+    if (entity.kind === "activity") {
+      return [];
+    }
     return entity.fields.effects ?? [];
   }
   return state.maps[id]?.effects ?? [];
@@ -201,38 +206,67 @@ export function parseSlash(state: WorldState, text: string): SlashResult {
     return { ok: true, command: { kind: "killEntity", id: who.entity.id } };
   }
 
-  if (verb === "cast") {
-    const casterTok = tokens[0];
-    const spell = tokens[1];
-    if (!casterTok || !spell) {
-      return fail("usage: /cast <caster> <spell> [target]");
+  if (verb === "activity" || verb === "cast" || verb === "raise") {
+    if (verb === "raise") {
+      const entityTok = tokens[0];
+      if (!entityTok) {
+        return fail("usage: /raise <entity>");
+      }
+      const who = resolveEntity(state, entityTok);
+      if (!who.ok) {
+        return who;
+      }
+      return {
+        ok: true,
+        command: { kind: "startActivity", activity: "raise-a-shield", actor: who.entity.id, targets: [] },
+      };
     }
-    const caster = resolveEntity(state, casterTok);
-    if (!caster.ok) {
-      return caster;
+    if (verb === "cast") {
+      const casterTok = tokens[0];
+      const spell = tokens[1];
+      if (!casterTok || !spell) {
+        return fail("usage: /cast <caster> <spell> [target]");
+      }
+      const caster = resolveEntity(state, casterTok);
+      if (!caster.ok) {
+        return caster;
+      }
+      const kind = normalizeSpellId(spell);
+      if (!kind) {
+        return fail(`unknown test spell ${spell}`);
+      }
+      const targets: string[] = [];
+      const targetTok = tokens[2];
+      if (targetTok) {
+        const target = resolveEntity(state, targetTok);
+        if (!target.ok) {
+          return target;
+        }
+        targets.push(target.entity.id);
+      }
+      return { ok: true, command: { kind: "startActivity", activity: kind as ActivityKind, actor: caster.entity.id, targets } };
     }
-    const command: Command = { kind: "castSpell", actor: caster.entity.id, spell };
-    const targetTok = tokens[2];
-    if (targetTok) {
-      const target = resolveEntity(state, targetTok);
+    const kindTok = tokens[0];
+    const actorTok = tokens[1];
+    if (!kindTok || !actorTok) {
+      return fail("usage: /activity <kind> <actor> <targets...>");
+    }
+    if (!(ACTIVITY_KINDS as readonly string[]).includes(kindTok)) {
+      return fail(`unknown activity ${kindTok}`);
+    }
+    const actor = resolveEntity(state, actorTok);
+    if (!actor.ok) {
+      return actor;
+    }
+    const targets: string[] = [];
+    for (const tok of tokens.slice(2)) {
+      const target = resolveEntity(state, tok);
       if (!target.ok) {
         return target;
       }
-      command.target = target.entity.id;
+      targets.push(target.entity.id);
     }
-    return { ok: true, command };
-  }
-
-  if (verb === "raise") {
-    const entityTok = tokens[0];
-    if (!entityTok) {
-      return fail("usage: /raise <entity>");
-    }
-    const who = resolveEntity(state, entityTok);
-    if (!who.ok) {
-      return who;
-    }
-    return { ok: true, command: { kind: "raiseShield", actor: who.entity.id } };
+    return { ok: true, command: { kind: "startActivity", activity: kindTok as ActivityKind, actor: actor.entity.id, targets } };
   }
 
   if (verb === "damage") {
@@ -280,10 +314,12 @@ export function parseSlash(state: WorldState, text: string): SlashResult {
 
   if (verb === "decide" || verb === "accept" || verb === "decline" || verb === "answer" || verb === "cancel") {
     const pending = state.pending;
-    const rootSeq = pending?.rootSeq ?? 0;
-    const decisionId = pending?.paused?.decision.id ?? "none"; // non-empty so execute answers noPendingAction, not a schema error
+    const pausedId = pending?.paused?.activityId;
+    const pausedActivity = pausedId ? activityOf(state, pausedId) : undefined;
+    const rootSeq = pausedActivity?.fields.rootSeq ?? 0;
+    const decisionId = pending?.paused?.decision.id ?? "none";
     if (verb === "cancel") {
-      return { ok: true, command: { kind: "cancelAction", rootSeq } };
+      return { ok: true, command: { kind: "cancelAction", ...(pausedId ? { activityId: pausedId } : {}), rootSeq } };
     }
     if (verb === "accept" || verb === "decline") {
       return {

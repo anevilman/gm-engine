@@ -1,6 +1,6 @@
 import type { Step, StepAtom, WorldState } from "../../types.ts";
 import { creatureOf, requireCreature } from "../actors.ts";
-import { defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
+import { DefaultStepOutput, defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
 
 function idOf(step: Step, actor: string): string {
   const target = typeof step.params["target"] === "string" ? step.params["target"] : undefined;
@@ -10,6 +10,7 @@ function idOf(step: Step, actor: string): string {
 
 export default defineStep({
   kind: "heal",
+  output: DefaultStepOutput,
   validate: (atom: StepAtom, bounds?: Record<string, unknown>) => {
     const maxHeal = bounds?.["maxHeal"];
     const amount = atom.params["amount"];
@@ -33,6 +34,7 @@ export default defineStep({
       ok: true,
       type: "stepResolved",
       payload: { kind: "stepResolved", step: ctx.step, healed: current - hp.current },
+      output: { ok: true as const, healed: current - hp.current },
       perceiverIds: [target],
       actorEntityId: target,
     };

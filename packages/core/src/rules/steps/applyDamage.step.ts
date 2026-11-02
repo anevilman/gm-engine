@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Step, WorldState } from "../../types.ts";
 import { creatureOf, requireCreature } from "../actors.ts";
 import { afterDamage } from "../consequences.ts";
@@ -10,8 +11,27 @@ function idOf(step: Step, actor: string): string {
   return target ?? who;
 }
 
+export const ApplyDamageOutput = z
+  .object({
+    applied: z.number(),
+    skipped: z.boolean(),
+  })
+  .passthrough();
+
+function hpAt(value: unknown): { current: number; max: number } | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record["current"] !== "number" || typeof record["max"] !== "number") {
+    return null;
+  }
+  return { current: record["current"], max: record["max"] };
+}
+
 export default defineStep({
   kind: "applyDamage",
+  output: ApplyDamageOutput,
   preconditions: (state: WorldState, actor: string, step: Step) => requireCreature(state, idOf(step, actor)),
   run: (ctx: StepRunCtx) => {
     const target = typeof ctx.step.params["target"] === "string" ? ctx.step.params["target"] : ctx.actor;
@@ -22,29 +42,44 @@ export default defineStep({
     const crit = ctx.step.params["crit"] === true;
     const raw = typeof ctx.step.params["raw"] === "number" ? ctx.step.params["raw"] : amount;
     const afterIwr = typeof ctx.step.params["afterIwr"] === "number" ? ctx.step.params["afterIwr"] : amount;
-    if (path === "fields.shield.hp") {
+    if (path !== undefined) {
       const entity = creatureOf(ctx.writer.working, target);
-      if (!entity?.fields.shield) {
+      if (!entity) {
+        return rejectHalt("unknownRef", `unknown entity ${target}`);
+      }
+      const parts = path.split(".");
+      let cursor: unknown = entity;
+      for (const part of parts) {
+        if (cursor === null || typeof cursor !== "object") {
+          cursor = undefined;
+          break;
+        }
+        cursor = (cursor as Record<string, unknown>)[part];
+      }
+      const hp = hpAt(cursor);
+      if (!hp) {
+        const output = { applied: 0, skipped: true };
         return {
           ok: true,
           type: "stepSkipped",
-          payload: { kind: "stepSkipped", step: ctx.step, why: "no shield" },
+          payload: { kind: "stepSkipped", step: ctx.step, why: `no hp at ${path}`, output },
+          output,
           perceiverIds: [target],
           actorEntityId: target,
         };
       }
-      const hp = entity.fields.shield.hp;
       const current = Math.max(0, hp.current - Math.max(0, amount));
-      const next = { hardness: entity.fields.shield.hardness, hp: { current, max: hp.max } };
-      ctx.writer.engineSet(target, "fields.shield", next, "shield pinned, damage not applied");
       const notes: string[] = [];
       if (current === 0 && hp.current > 0) {
-        notes.push("shield destroyed");
+        notes.push(path.includes("shield") ? "shield destroyed" : `${path} reduced to 0`);
       }
+      ctx.writer.engineSet(target, path, { current, max: hp.max }, `${path} pinned, damage not applied`);
+      const output = { applied: hp.current - current, skipped: false };
       return {
         ok: true,
         type: "damageDealt",
-        payload: { kind: "damageDealt", target, raw, afterIwr: amount, type, path, notes, crit: false },
+        payload: { kind: "damageDealt", target, raw, afterIwr: amount, type, path, notes, crit: false, output },
+        output,
         perceiverIds: [target],
         actorEntityId: target,
       };
@@ -53,6 +88,8 @@ export default defineStep({
     if ("ok" in applied) {
       return rejectHalt("unknownRef", applied.detail);
     }
+    const skipped = ctx.writer.skipped.some((item) => item.path.includes("hp"));
+    const output = { applied: applied.amount, skipped };
     const payload: Record<string, unknown> = {
       kind: "damageDealt",
       target,
@@ -60,6 +97,7 @@ export default defineStep({
       afterIwr,
       crit,
       amount: applied.amount,
+      output,
     };
     if (type !== undefined) {
       payload["type"] = type;
@@ -71,6 +109,7 @@ export default defineStep({
       ok: true,
       type: "damageDealt",
       payload,
+      output,
       perceiverIds: [target],
       actorEntityId: target,
       afterCommit: () => {

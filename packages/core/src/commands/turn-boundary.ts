@@ -1,8 +1,9 @@
 import { Session } from "../draft.ts";
 import { resolveMapId } from "../location.ts";
 import { collectTurnWork, turnTimingSteps } from "../rules/turn.ts";
-import { creatureOf, finishQueue, reject, runQueue, stampRoot, unique } from "../runtime.ts";
-import type { Command, CommandResult, PendingAction } from "../types.ts";
+import { beginActivity, runQueue } from "../rules/runner.ts";
+import { creatureOf, finishQueue, reject, stampRoot, unique } from "../runtime.ts";
+import type { Command, CommandResult } from "../types.ts";
 import type { CommandRunCtx } from "./command-def.ts";
 
 type TurnCommand = Extract<Command, { kind: "startTurn" | "endTurn" }>;
@@ -35,8 +36,6 @@ export function runTurn(ctx: CommandRunCtx & { command: TurnCommand }): CommandR
     }
   }
   const queue = turnTimingSteps(writer.working, command.actor, point, work);
-  const pending: PendingAction = { rootSeq, actor: command.actor, queue, stepsRun: 0 };
-  writer.set(["pending"], queue.length > 0 ? pending : null);
   session.commit(writer, {
     type: command.kind === "startTurn" ? "turnStarted" : "turnEnded",
     payload: { kind: command.kind === "startTurn" ? "turnStarted" : "turnEnded", actor: command.actor },
@@ -49,6 +48,20 @@ export function runTurn(ctx: CommandRunCtx & { command: TurnCommand }): CommandR
   });
   if (queue.length === 0) {
     return finishQueue(ctx.state, session, { ok: true, paused: false }, ctx.visibility);
+  }
+  const begun = beginActivity(
+    session,
+    stampRoot({ actor: command.actor, rootSeq, causedBy: rootSeq }, ctx.env, ctx.authority),
+    {
+      kind: "engine-steps",
+      actor: command.actor,
+      targets: [command.actor],
+      prepared: queue,
+      preparedDone: true,
+    },
+  );
+  if (!begun.ok) {
+    return reject(begun.reason, begun.detail);
   }
   const halt = runQueue(session, stampRoot({ actor: command.actor, rootSeq, causedBy: rootSeq }, ctx.env, ctx.authority));
   return finishQueue(ctx.state, session, halt, ctx.visibility);

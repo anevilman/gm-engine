@@ -15,20 +15,8 @@ const PLAYER_ONLY = new Set<Command["kind"]>([
   "cancelAction",
 ]);
 
-const ALLOWED_WHILE_PENDING = new Set<Command["kind"]>([
-  "say",
-  "narrate",
-  "editNotes",
-  "override",
-  "pin",
-  "unpin",
-  "undo",
-  "rewind",
-  "resolveDecision",
-  "cancelAction",
-]);
-
 const ENGINE_ACTIONS = new Set<Command["kind"]>([
+  "startActivity",
   "castSpell",
   "raiseShield",
   "damage",
@@ -86,6 +74,10 @@ export function isSenselessOverride(kind: Command["kind"]): boolean {
  * `pinnedByPlayer` and `useEngineAction`. Callers that need that behaviour
  * must not send the inner command through this function as-is.
  */
+function hasActivity(state: WorldState): boolean {
+  return Object.values(state.entities).some((entity) => entity.kind === "activity");
+}
+
 function aiOwnsDecider(state: WorldState, _cmd: Extract<Command, { kind: "resolveDecision" }>): boolean {
   const decider = state.pending?.paused?.decision.decider;
   if (!decider) {
@@ -99,11 +91,11 @@ function aiOwnsDecider(state: WorldState, _cmd: Extract<Command, { kind: "resolv
 }
 
 export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Command): PolicyDecision {
-  if ((cmd.kind === "resolveDecision" || cmd.kind === "cancelAction") && state.pending === null) {
+  if (cmd.kind === "resolveDecision" && !state.pending?.paused) {
     return { deny: "noPendingAction" };
   }
-  if (state.pending !== null && !ALLOWED_WHILE_PENDING.has(cmd.kind)) {
-    return { deny: "actionPending" };
+  if (cmd.kind === "cancelAction" && state.pending === null && !hasActivity(state)) {
+    return { deny: "noPendingAction" };
   }
 
   if (cmd.kind === "override") {

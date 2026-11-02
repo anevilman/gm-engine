@@ -2,7 +2,7 @@ import type { Step, StepAtom, WorldState } from "../../types.ts";
 import { bearerExists, creatureOf } from "../actors.ts";
 import { afterDeadAdded, afterDyingChanged } from "../consequences.ts";
 import { applyAddEffect } from "../effects.ts";
-import { defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
+import { DefaultStepOutput, defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
 
 function idOf(step: Step, actor: string): string {
   const target = typeof step.params["target"] === "string" ? step.params["target"] : undefined;
@@ -12,6 +12,7 @@ function idOf(step: Step, actor: string): string {
 
 export default defineStep({
   kind: "addEffect",
+  output: DefaultStepOutput,
   validate: (atom: StepAtom, bounds?: Record<string, unknown>) => {
     const allowedSlugs = bounds?.["effectSlugs"];
     const raw = atom.params["effect"];
@@ -37,7 +38,7 @@ export default defineStep({
     const target = typeof ctx.step.params["target"] === "string" ? ctx.step.params["target"] : ctx.actor;
     const spec = (ctx.step.params["effect"] as never) ?? { slug: String(ctx.step.params["slug"] ?? "") };
     const value = typeof ctx.step.params["value"] === "number" ? ctx.step.params["value"] : undefined;
-    const added = applyAddEffect(ctx.writer, target, spec, `eff_${ctx.session.cmdId}_${ctx.step.id}`, value);
+    const added = applyAddEffect(ctx.writer, target, spec, `eff_${ctx.session.cmdId}_${ctx.stepId}`, value);
     if (!added.ok) {
       return rejectHalt(added.reason ?? "schema", added.detail);
     }
@@ -45,6 +46,7 @@ export default defineStep({
       ok: true,
       type: added.type,
       payload: added.payload,
+      output: { ok: true as const },
       perceiverIds: [target],
       actorEntityId: target,
       afterCommit: () => {

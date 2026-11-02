@@ -24,6 +24,9 @@ function bearerOf(state: WorldState, id: string): Bearer | undefined {
     if (isCreature(entity)) {
       return { kind: "entity", id, effects: entity.fields.effects };
     }
+    if (entity.kind === "activity") {
+      return { kind: "entity", id, effects: [] };
+    }
     return { kind: "entity", id, effects: entity.fields.effects ?? [] };
   }
   const map = state.maps[id];

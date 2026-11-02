@@ -24,6 +24,7 @@ export {
   SayCommandSchema,
   SetFieldCommandSchema,
   SpawnEntityCommandSchema,
+  StartActivityCommandSchema,
   StartTurnCommandSchema,
   UndoCommandSchema,
   UnpinCommandSchema,

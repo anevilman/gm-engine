@@ -5,15 +5,28 @@ import { collectEffects, involvedIds, matchingHooks } from "../hooks.ts";
 import { resolveParams } from "../placeholders.ts";
 import { stepPlaceholderCtx } from "../step-ctx.ts";
 
-/** After-hooks push steps in collected order, hydrated one level deeper. */
-export function expandAfter(state: WorldState, actor: string, step: Step): Step[] {
+/** After-hooks push steps in collected order. */
+export function expandAfter(
+  state: WorldState,
+  actor: string,
+  step: Step,
+  extra?: { self?: string; activityId?: string; parentId?: string },
+): Step[] {
   const matched = matchingHooks(collectEffects(state, involvedIds(step, actor)), "after", step, actor);
   const out: Step[] = [];
   for (const item of matched) {
-    const hydrated = hydrateAtoms(item.hook.push, step.depth + 1, `${step.id}_after_`);
+    const hydrated = hydrateAtoms(item.hook.push);
     const withParams = hydrated.map((child) => ({
       ...child,
-      params: resolveParams(child.params, stepPlaceholderCtx(state, actor, child, { self: item.entityId, effect: item.effect })),
+      params: resolveParams(
+        child.params,
+        stepPlaceholderCtx(state, actor, child, {
+          self: extra?.self ?? item.entityId,
+          effect: item.effect,
+          activityId: extra?.activityId,
+          parentId: extra?.parentId,
+        }),
+      ),
     }));
     out.push(...withParams);
   }

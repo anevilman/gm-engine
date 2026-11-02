@@ -84,6 +84,8 @@ describe("command schemas", () => {
       }).ok,
     ).toBe(true);
     expect(parseCommand({ kind: "cancelAction", rootSeq: 3 }).ok).toBe(true);
+    expect(parseCommand({ kind: "cancelAction" }).ok).toBe(true);
+    expect(parseCommand({ kind: "startActivity", activity: "strike", actor: "ent_a", targets: ["ent_b"] }).ok).toBe(true);
     expect(parseCommand({ kind: "castSpell" }).ok).toBe(false);
     expect(parseCommand({ kind: "damage", target: "ent_a", type: "fire" }).ok).toBe(true);
     expect(parseCommand({ kind: "roll", formula: "101d6" }).ok).toBe(false);

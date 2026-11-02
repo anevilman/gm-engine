@@ -1,5 +1,6 @@
 import { applyAddEffect } from "../rules/effects.ts";
-import { finishQueue, reject, runPatches, runQueue, runQueueSession, stampRoot, targetPerceivers } from "../runtime.ts";
+import { beginActivity, runQueue } from "../rules/runner.ts";
+import { finishQueue, reject, runPatches, runQueueSession, stampRoot, targetPerceivers } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
 
 export default defineCommand({
@@ -9,18 +10,34 @@ export default defineCommand({
     if (!ctx.asOverride) {
       const session = runQueueSession(ctx);
       const rootSeq = ctx.state.version + 1;
-      const halt = runQueue(
+      const begun = beginActivity(
         session,
         stampRoot(
           {
             actor: command.target,
             rootSeq,
-            queue: [{ id: "add", kind: "addEffect", depth: 0, params: { target: command.target, effect: command.effect } }],
+            wrapRoot: {
+              type: "addEffect",
+              payload: command,
+              perceiverMapIds: targetPerceivers(ctx.state, command.target),
+              actorEntityId: command.target,
+            },
           },
           ctx.env,
           ctx.authority,
         ),
+        {
+          kind: "engine-steps",
+          actor: command.target,
+          targets: [command.target],
+          prepared: [{ kind: "addEffect", params: { target: command.target, effect: command.effect } }],
+          preparedDone: true,
+        },
       );
+      if (!begun.ok) {
+        return reject(begun.reason, begun.detail);
+      }
+      const halt = runQueue(session, stampRoot({ actor: command.target, rootSeq, causedBy: rootSeq }, ctx.env, ctx.authority));
       return finishQueue(ctx.state, session, halt, ctx.visibility);
     }
     return runPatches(ctx, (writer) => {

@@ -350,11 +350,11 @@ describe("campaign command API", () => {
       ),
     );
     expect(paused["ok"]).toBe(true);
-    const pending = (paused["state"] as { pending: { rootSeq: number; paused: { decision: { id: string } } } }).pending;
+    const pending = (paused["state"] as { pending: { paused: { activityId: string; decision: { id: string } } } }).pending;
     expect(pending).toBeTruthy();
     const second = handlerFor(tmp);
     const state = await bodyOf(await second(new Request(`http://127.0.0.1/api/campaigns/${id}/state`)));
-    expect((state as { pending: { rootSeq: number } }).pending.rootSeq).toBe(pending.rootSeq);
+    expect((state as { pending: { paused: { activityId: string } } }).pending.paused.activityId).toBe(pending.paused.activityId);
     const atoms = await bodyOf(
       await second(
         new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {

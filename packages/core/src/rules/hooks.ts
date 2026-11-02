@@ -46,7 +46,13 @@ export function whenMatches(
     return false;
   }
   if (when.self === "target") {
-    const target = typeof args.step.params["target"] === "string" ? args.step.params["target"] : undefined;
+    const direct = typeof args.step.params["target"] === "string" ? args.step.params["target"] : undefined;
+    const vs = args.step.params["vs"];
+    const vsTarget =
+      vs && typeof vs === "object" && vs !== null && "target" in vs && typeof (vs as { target: unknown }).target === "string"
+        ? (vs as { target: string }).target
+        : undefined;
+    const target = direct ?? vsTarget;
     if (target === undefined || !reached.includes(target)) {
       return false;
     }
@@ -72,6 +78,14 @@ export function whenMatches(
   return true;
 }
 
+/** Stored `on: "check"` matches both attackRoll and savingThrow (M3.2 migration). */
+export function hookMatchesStep(on: string, stepKind: string): boolean {
+  if (on === stepKind) {
+    return true;
+  }
+  return on === "check" && (stepKind === "attackRoll" || stepKind === "savingThrow");
+}
+
 export function matchingHooks<K extends Hook["kind"]>(
   collected: readonly Collected[],
   kind: K,
@@ -84,7 +98,7 @@ export function matchingHooks<K extends Hook["kind"]>(
       continue;
     }
     const hook = item.hook as Extract<Hook, { kind: K }>;
-    if ("on" in hook && hook.on !== step.kind) {
+    if ("on" in hook && !hookMatchesStep(hook.on, step.kind)) {
       continue;
     }
     const when = "when" in hook ? hook.when : undefined;

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { parseFormula } from "../rules/dice.ts";
 import { EffectBodySchema, GridSchema, LocationSchema, StepAtomSchema, zodDetail } from "../state.ts";
-import { MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
+import { ACTIVITY_KINDS, MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
 
 const IdSchema = z.string().min(1);
 
@@ -211,6 +211,16 @@ export const UnpinCommandSchema = z
   })
   .strict();
 
+export const StartActivityCommandSchema = z
+  .object({
+    kind: z.literal("startActivity"),
+    activity: z.enum(ACTIVITY_KINDS),
+    actor: IdSchema,
+    targets: z.array(IdSchema),
+    params: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
 export const CastSpellCommandSchema = z
   .object({
     kind: z.literal("castSpell"),
@@ -258,7 +268,8 @@ export const ResolveDecisionCommandSchema = z
 export const CancelActionCommandSchema = z
   .object({
     kind: z.literal("cancelAction"),
-    rootSeq: z.number().int().nonnegative(),
+    activityId: IdSchema.optional(),
+    rootSeq: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -288,6 +299,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     KillEntityCommandSchema,
     AddEffectCommandSchema,
     RemoveEffectCommandSchema,
+    StartActivityCommandSchema,
     CastSpellCommandSchema,
     RaiseShieldCommandSchema,
     DamageCommandSchema,
@@ -385,6 +397,7 @@ const COMMAND_SCHEMAS = {
   killEntity: KillEntityCommandSchema,
   addEffect: AddEffectCommandSchema,
   removeEffect: RemoveEffectCommandSchema,
+  startActivity: StartActivityCommandSchema,
   castSpell: CastSpellCommandSchema,
   raiseShield: RaiseShieldCommandSchema,
   damage: DamageCommandSchema,

@@ -103,7 +103,7 @@ describe("M2 commands", () => {
     const effects = second.state.entities["ent_f"]?.kind === "pc" ? second.state.entities["ent_f"].fields.effects : [];
     expect(effects.filter((effect) => effect.slug === "frightened")).toHaveLength(1);
     expect(effects[0]?.value).toBe(2);
-    expect(second.events[0]?.command.type).toBe("effectChanged");
+    expect(second.events.some((event) => event.command.type === "effectChanged")).toBe(true);
     roundTrip(state, first);
     roundTrip(first.state, second);
   });

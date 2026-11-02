@@ -7,6 +7,7 @@ import { applyInverseHistory } from "../patch.ts";
 import { initialWorldState } from "../state.ts";
 import { seedRng } from "./rng.ts";
 import { findSeed } from "./scripted-seed.ts";
+import { pendingRootSeq } from "./activity-def.ts";
 import { TEST_LOOP, TEST_NAUSEATED, instantiateTestEffect } from "./test-content.ts";
 import type { Command, CommandEnvelope, CommandResult, CreatureFields, Entity, WorldState } from "../types.ts";
 import { effective } from "./effective.ts";
@@ -30,7 +31,7 @@ function must(result: CommandResult): Extract<CommandResult, { ok: true }> {
 }
 
 function cf(entity: Entity | undefined): CreatureFields {
-  if (!entity || entity.kind === "item" || entity.kind === "feature") {
+  if (!entity || entity.kind === "item" || entity.kind === "feature" || entity.kind === "activity") {
     throw new Error("expected creature");
   }
   return entity.fields;
@@ -100,7 +101,7 @@ describe("test-venom-bolt branches", () => {
       execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "cast")),
     );
     causedByRoot(result);
-    const check = result.events.find((event) => event.command.type === "checkRolled" && (event.command.payload as { stat?: string }).stat === "spell-attack");
+    const check = result.events.find((event) => event.command.type === "attackRolled" && (event.command.payload as { stat?: string }).stat === "spell-attack");
     expect((check?.dice?.[0]?.degree ?? check?.command.payload) as unknown).toBeDefined();
     expect(check?.dice?.[0]?.degree).toBe("critSuccess");
     const dmg = result.events.find((event) => event.command.type === "damageDealt");
@@ -120,7 +121,7 @@ describe("test-venom-bolt branches", () => {
     const result = must(
       execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "venom-bolt", target: "ent_t" }, "cast")),
     );
-    const atk = result.events.find((event) => event.command.type === "checkRolled");
+    const atk = result.events.find((event) => event.command.type === "attackRolled");
     expect(atk?.dice?.[0]?.degree).toBe("success");
     expect(hasEffect(result.state.entities["ent_t"]!, TEST_NAUSEATED)).toBe(false);
     const hp = result.state.entities["ent_t"];
@@ -295,7 +296,7 @@ describe("hooks", () => {
     const cancelled = must(
       execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "c")),
     );
-    const atk = cancelled.events.find((event) => event.command.type === "checkRolled");
+    const atk = cancelled.events.find((event) => event.command.type === "attackRolled");
     expect(atk?.dice?.[0]?.faces).toHaveLength(1);
 
     const seed2 = findSeed([
@@ -308,7 +309,7 @@ describe("hooks", () => {
     const rolled = must(
       execute(two, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "c2")),
     );
-    const atk2 = rolled.events.find((event) => event.command.type === "checkRolled");
+    const atk2 = rolled.events.find((event) => event.command.type === "attackRolled");
     expect(atk2?.dice?.[0]?.faces).toHaveLength(2);
     expect(atk2?.dice?.[0]?.degree).toBe("success");
   });
@@ -370,7 +371,7 @@ describe("Shield Block reaction", () => {
         env(
           {
             kind: "resolveDecision",
-            rootSeq: paused.state.pending!.rootSeq,
+            rootSeq: pendingRootSeq(paused.state),
             decisionId: decision!.id,
             answer: { optionId: "use" },
           },
@@ -396,7 +397,7 @@ describe("Shield Block reaction", () => {
         env(
           {
             kind: "resolveDecision",
-            rootSeq: paused.state.pending!.rootSeq,
+            rootSeq: pendingRootSeq(paused.state),
             decisionId: paused.state.pending!.paused!.decision.id,
             answer: { optionId: "decline" },
           },
@@ -442,7 +443,7 @@ describe("Shield Block reaction", () => {
         env(
           {
             kind: "resolveDecision",
-            rootSeq: paused.state.pending!.rootSeq,
+            rootSeq: pendingRootSeq(paused.state),
             decisionId: paused.state.pending!.paused!.decision.id,
             answer: { optionId: "use" },
           },
@@ -462,7 +463,7 @@ describe("decisions and actionPending", () => {
     const paused = must(execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r")));
     expect(paused.state.pending?.paused).toBeDefined();
     const id = paused.state.pending!.paused!.decision.id;
-    const root = paused.state.pending!.rootSeq;
+    const root = pendingRootSeq(paused.state);
     const badKind = execute(
       paused.state,
       env({ kind: "resolveDecision", rootSeq: root, decisionId: id, answer: { steps: [{ kind: "die", params: { target: "ent_t" } }] } }, "bk"),
@@ -513,7 +514,7 @@ describe("decisions and actionPending", () => {
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 4, type: "slashing" }, "d")));
     expect(paused.state.pending).not.toBeNull();
     const cancelled = must(
-      execute(paused.state, env({ kind: "cancelAction", rootSeq: paused.state.pending!.rootSeq }, "x")),
+      execute(paused.state, env({ kind: "cancelAction", rootSeq: pendingRootSeq(paused.state) }, "x")),
     );
     expect(cancelled.state.pending).toBeNull();
     expect(cancelled.events.some((event) => event.command.type === "actionCancelled")).toBe(true);
@@ -521,22 +522,16 @@ describe("decisions and actionPending", () => {
     expect(cf(target).hp.current).toBe(40);
   });
 
-  test("actionPending rejects engine actions; chat override pin undo resolveDecision allowed", () => {
+  test("actionPending rejects a second top-level activity for a busy actor; others are allowed", () => {
     const state = pair("p");
     const paused = must(execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r")));
-    for (const command of [
-      { kind: "castSpell", actor: "ent_c", spell: "test-ruling" },
-      { kind: "damage", target: "ent_t", amount: 1, type: "slashing" },
-      { kind: "addEffect", target: "ent_t", effect: { slug: "prone" } },
-      { kind: "raiseShield", actor: "ent_t" },
-      { kind: "startTurn", actor: "ent_c" },
-    ] as Command[]) {
-      const result = execute(paused.state, env(command, command.kind));
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.reason).toBe("actionPending");
-      }
+    const busy = execute(paused.state, env({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "again"));
+    expect(busy.ok).toBe(false);
+    if (!busy.ok) {
+      expect(busy.reason).toBe("actionPending");
     }
+    const other = execute(paused.state, env({ kind: "startTurn", actor: "ent_t" }, "st"));
+    expect(other.ok).toBe(true);
     expect(must(execute(paused.state, env({ kind: "say", speaker: "gm", text: "wait" }, "s"))).ok).toBe(true);
     expect(
       must(

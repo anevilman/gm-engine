@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Step, WorldState } from "../../types.ts";
 import { creatureOf, requireCreature } from "../actors.ts";
 import { creatureActions } from "../effects.ts";
@@ -7,8 +8,16 @@ function whoOf(step: Step, actor: string): string {
   return typeof step.params["who"] === "string" ? step.params["who"] : actor;
 }
 
+export const SpendActionsOutput = z
+  .object({
+    spent: z.number(),
+    left: z.number(),
+  })
+  .passthrough();
+
 export default defineStep({
   kind: "spendActions",
+  output: SpendActionsOutput,
   preconditions: (state: WorldState, actor: string, step: Step) => requireCreature(state, whoOf(step, actor)),
   run: (ctx: StepRunCtx) => {
     const who = whoOf(ctx.step, ctx.actor);
@@ -24,11 +33,14 @@ export default defineStep({
     if (actions.left < n) {
       return rejectHalt("noActions", `${who} has ${actions.left} action(s) left, need ${n}`);
     }
-    ctx.writer.engineSet(who, "fields.actions", { left: actions.left - n, reaction: actions.reaction }, "actions pinned, spend skipped");
+    const left = actions.left - n;
+    ctx.writer.engineSet(who, "fields.actions", { left, reaction: actions.reaction }, "actions pinned, spend skipped");
+    const output = { spent: n, left };
     return {
       ok: true,
       type: "actionSpent",
-      payload: { kind: "actionSpent", actor: who, cost: n },
+      payload: { kind: "actionSpent", actor: who, cost: n, output },
+      output,
       perceiverIds: [who],
       actorEntityId: who,
     };

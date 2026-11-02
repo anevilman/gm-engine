@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 const SRC = join(import.meta.dir, "../packages/core/src");
 const OUT = join(SRC, "registry.generated.ts");
 
-const SUFFIXES = ["step", "command", "hook", "beforeop", "placeholder"] as const;
+const SUFFIXES = ["step", "command", "hook", "beforeop", "placeholder", "activity"] as const;
 export type RegistrySuffix = (typeof SUFFIXES)[number];
 
 export interface FoundFile {
@@ -56,6 +56,7 @@ export function renderRegistry(files: readonly FoundFile[]): string {
     hook: [],
     beforeop: [],
     placeholder: [],
+    activity: [],
   };
   const imports: string[] = [];
   files.forEach((file, index) => {
@@ -69,7 +70,7 @@ export function renderRegistry(files: readonly FoundFile[]): string {
     "",
     ...imports,
     `import { buildRegistry, installRegistries } from "./registry.ts";`,
-    `import { BEFORE_OP_KINDS, COMMAND_KINDS, HOOK_KINDS, PLACEHOLDER_NAMES, STEP_KINDS } from "./types.ts";`,
+    `import { ACTIVITY_KINDS, BEFORE_OP_KINDS, COMMAND_KINDS, HOOK_KINDS, PLACEHOLDER_NAMES, STEP_KINDS } from "./types.ts";`,
     "",
   ];
   const block = (exportName: string, suffix: RegistrySuffix, expected: string): void => {
@@ -87,12 +88,14 @@ export function renderRegistry(files: readonly FoundFile[]): string {
   block("hook", "hook", "HOOK_KINDS");
   block("beforeOp", "beforeop", "BEFORE_OP_KINDS");
   block("placeholder", "placeholder", "PLACEHOLDER_NAMES");
+  block("activity", "activity", "ACTIVITY_KINDS");
   chunks.push("installRegistries({");
   chunks.push("  steps: stepRegistry,");
   chunks.push("  commands: commandRegistry,");
   chunks.push("  hooks: hookRegistry,");
   chunks.push("  beforeOps: beforeOpRegistry,");
   chunks.push("  placeholders: placeholderRegistry,");
+  chunks.push("  activities: activityRegistry,");
   chunks.push("});");
   chunks.push("");
   return chunks.join("\n");
@@ -112,6 +115,7 @@ export async function validateFiles(root: string, files: readonly FoundFile[]): 
     hook: kinds.HOOK_KINDS,
     beforeop: kinds.BEFORE_OP_KINDS,
     placeholder: kinds.PLACEHOLDER_NAMES,
+    activity: kinds.ACTIVITY_KINDS,
   };
   for (const suffix of SUFFIXES) {
     const entries: { def: { kind: string }; source: string }[] = [];

@@ -11,9 +11,7 @@ export interface ExpiringEffect {
 
 /**
  * Expire hooks on effects that are about to drop, then turnStart/turnEnd hooks
- * on the actor's own effects. Collected scope is not scanned here: a turn
- * boundary stays the actor's own timing list so existing turn events do not
- * grow when someone else on the map has a timing hook.
+ * on the actor's own effects.
  */
 export function timingSteps(
   state: WorldState,
@@ -23,13 +21,12 @@ export function timingSteps(
   ownEffects: readonly EffectInstance[],
 ): Step[] {
   const steps: Step[] = [];
-  let n = 0;
   for (const item of expiring) {
     for (const hook of item.effect.hooks) {
       if (hook.kind !== "timing" || hook.at !== "expire") {
         continue;
       }
-      const hydrated = hydrateAtoms(hook.push, 0, `expire${n}_`);
+      const hydrated = hydrateAtoms(hook.push);
       for (const child of hydrated) {
         child.params = resolveParams(child.params, {
           state,
@@ -41,11 +38,8 @@ export function timingSteps(
         steps.push(child);
       }
     }
-    n += 1;
     steps.push({
-      id: `exp${n}`,
       kind: "removeEffect",
-      depth: 0,
       params: { target: item.entityId, effectId: item.effectId, reason: "expired" },
     });
   }
@@ -58,8 +52,7 @@ export function timingSteps(
       if (hook.kind !== "timing" || hook.at !== point) {
         continue;
       }
-      const hydrated = hydrateAtoms(hook.push, 0, `t${n}_`);
-      n += 1;
+      const hydrated = hydrateAtoms(hook.push);
       for (const child of hydrated) {
         child.params = resolveParams(child.params, {
           state,

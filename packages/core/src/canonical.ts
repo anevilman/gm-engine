@@ -1,6 +1,8 @@
 import { instantiateCondition, isConditionSlug } from "./rules/conditions.ts";
+import { isLegacyPending } from "./state.ts";
 import {
   SCHEMA_VERSION,
+  type CampaignPending,
   type ConditionInstance,
   type CreatureFields,
   type EffectInstance,
@@ -36,7 +38,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 function migrateLegacyEntity(entity: Entity): Entity {
-  if (entity.kind === "item" || entity.kind === "feature") {
+  if (entity.kind === "item" || entity.kind === "feature" || entity.kind === "activity") {
     return entity;
   }
   const fields = entity.fields as CreatureFields & { conditions?: ConditionInstance[] };
@@ -94,12 +96,26 @@ function migrateLegacyState(state: WorldState): WorldState {
   return fillBearerEffects({ ...state, entities });
 }
 
+function normalizePending(pending: WorldState["pending"] | unknown): CampaignPending | null {
+  if (pending === null || pending === undefined) {
+    return null;
+  }
+  if (isLegacyPending(pending)) {
+    return null;
+  }
+  const record = pending as CampaignPending;
+  if (!record.queue) {
+    return null;
+  }
+  return record;
+}
+
 export function normalizeState(state: WorldState): WorldState {
   const migrated = migrateLegacyState(state);
   const withPending: WorldState = {
     ...migrated,
     schemaVersion: SCHEMA_VERSION,
-    pending: migrated.pending ?? null,
+    pending: normalizePending(migrated.pending),
   };
   return JSON.parse(canonicalJson(withPending)) as WorldState;
 }

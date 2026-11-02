@@ -71,11 +71,15 @@ describe("parseSlash", () => {
     });
     expect(parseSlash(state, "/cast fighter venom-bolt fighter")).toEqual({
       ok: true,
-      command: { kind: "castSpell", actor: "ent_f", spell: "venom-bolt", target: "ent_f" },
+      command: { kind: "startActivity", activity: "test-venom-bolt", actor: "ent_f", targets: ["ent_f"] },
     });
     expect(parseSlash(state, "/raise fighter")).toEqual({
       ok: true,
-      command: { kind: "raiseShield", actor: "ent_f" },
+      command: { kind: "startActivity", activity: "raise-a-shield", actor: "ent_f", targets: [] },
+    });
+    expect(parseSlash(state, "/activity strike fighter fighter")).toEqual({
+      ok: true,
+      command: { kind: "startActivity", activity: "strike", actor: "ent_f", targets: ["ent_f"] },
     });
     expect(parseSlash(state, "/damage fighter 8 slashing")).toEqual({
       ok: true,

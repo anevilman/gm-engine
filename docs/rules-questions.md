@@ -79,6 +79,23 @@ These are judgment calls for the scope walk. PLAN §7.12 is the spec that code f
 - **Content catalogs stay in one file.** `conditions.ts` and `test-content.ts` were not split into `*.content.ts`. They are a closed record and step-queue builders. Splitting them would churn imports and would not change how rules are discovered.
 - **Schema v4.** `maps.effects` is added with `ALTER TABLE … ADD COLUMN effects TEXT NOT NULL DEFAULT '[]'`, then `schema_version` becomes 4, inside the existing migration transaction. v1, v2, and v3 files open with every row kept. New maps and new items store `effects: []` because the zod default fills it. Two store tests that asserted `schema_version === 3` after a full migration now expect 4. Event shapes for existing commands are unchanged.
 
+## M3.2 activities
+
+- **`startActivity` payload uses `activity`, not a second `kind`.** The command discriminated union already uses `kind: "startActivity"`. Slash `/activity strike …` maps to `{ kind: "startActivity", activity: "strike", actor, targets }`.
+- **`check` as a stored-hook alias.** Hooks that still say `on: "check"` match both `attackRoll` and `savingThrow`. New content names the real step kind. Fortune/misfortune fixtures ship with both hooks.
+- **`attackRoll` and `savingThrow` replace `check`.** Two uses each: strike / power-attack / venom-bolt for attack rolls; venom-bolt and `basicSave` for saves.
+- **`adjustActivity`** writes activity fields from data-only hook offers. Uses: Shield Block (`rollDamage.total` sub hardness), reaction downgrade/retarget/cancel fixtures, child→parent writes.
+- **`startActivity` as a step** starts a child. Uses: the `test-spawn-child` reaction fixture, and the child's own start from that offer. AoO content is M5.
+- **`$activity` / `$parent` placeholders** resolve to the current / parent activity entity id. Uses: Shield Block and child writes.
+- **Power Attack** is two actions, a melee Strike with one extra weapon damage die (Remaster Player Core, Power Attack). MAP is not applied (M5).
+- **Strike attack stat** is `attack:<strikeId>` from the actor's first strike, copied onto the activity at start. Base 0 `attack-roll` is only the fallback.
+- **Shield Block** is a reaction on `rollDamage` (after the roll, before `applyDamage` / HP). On use it spends the reaction, `adjustActivity` subtracts hardness from `a.rollDamage.total`, then `applyDamage` with `path: fields.shield.hp` hits the shield. `applyDamage` treats `path` as any `{current,max}` HP object (floor 0, note at 0); that is not a Shield Block special case. `/damage` starts the free `test-damage` activity (rollDamage then applyDamage) so Shield Block still offers. Remainder to the creature uses the reduced `a.rollDamage.total`. IWR still runs on `applyDamage`.
+- **Free activities** (`test-damage`, `test-ruling`, `engine-steps`) skip the "actor can act" check. `/damage` can hit an unconscious creature.
+- **`engine-steps`** is the internal activity for `addEffect` / `removeEffect` / turn timing queues.
+- **Schema v5** bumps the version with no new columns. A legacy M3 `pending` (`{rootSeq, actor, queue, stepsRun}`) is cancelled on open with an engine event whose payload note is "legacy pending action cancelled by M3.2 migration". `normalizeState` also treats that shape as idle so fold of old snapshots works.
+- **Queue shape:** `{ queue: [{activityId, step, depth, id}], paused?: {activityId, stepId, decision}, resolvedStepIds?, answeredStepIds?, consumedReactionEffects?, reactionOrder? }`. `null` when idle. Reactions fire after the handler; `resolvedStepIds` means the handler already ran so resume does not re-roll.
+- **Between-steps persist** is not reachable: one command runs the queue until empty or paused. Restart tests cover a decision pause.
+
 ## Deduped hooks and `when.self`
 
 A `map` or `aura` hook reached from both the actor and the target of one step is applied once (dedupe by bearer, effect id, hook index), at the position of its first occurrence in the walk. `when.self: "actor" | "target"` checks every involved entity that reached it (`appliesToAll`), so the single copy still fires for the target. Not applying it twice follows Player Core's rule that the same effect does not stack with itself.

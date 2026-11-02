@@ -41,6 +41,7 @@ let commandRegistry: Map<string, { kind: string }> | null = null;
 let hookRegistry: Map<string, { kind: string }> | null = null;
 let beforeOpRegistry: Map<string, { kind: string }> | null = null;
 let placeholderRegistry: Map<string, { kind: string }> | null = null;
+let activityRegistry: Map<string, { kind: string }> | null = null;
 
 export function installRegistries(installed: {
   steps: Map<string, { kind: string }>;
@@ -48,12 +49,14 @@ export function installRegistries(installed: {
   hooks: Map<string, { kind: string }>;
   beforeOps: Map<string, { kind: string }>;
   placeholders: Map<string, { kind: string }>;
+  activities: Map<string, { kind: string }>;
 }): void {
   stepRegistry = installed.steps;
   commandRegistry = installed.commands;
   hookRegistry = installed.hooks;
   beforeOpRegistry = installed.beforeOps;
   placeholderRegistry = installed.placeholders;
+  activityRegistry = installed.activities;
 }
 
 function requireMap<T>(map: Map<string, T> | null, label: string): Map<string, T> {
@@ -81,4 +84,8 @@ export function getBeforeOpRegistry<T extends { kind: string }>(): Map<string, T
 
 export function getPlaceholderRegistry<T extends { kind: string }>(): Map<string, T> {
   return requireMap(placeholderRegistry as Map<string, T> | null, "placeholder");
+}
+
+export function getActivityRegistry<T extends { kind: string }>(): Map<string, T> {
+  return requireMap(activityRegistry as Map<string, T> | null, "activity");
 }

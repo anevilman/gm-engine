@@ -78,6 +78,17 @@ export function isCreature(entity: Entity): entity is CreatureEntity {
   return entity.kind === "pc" || entity.kind === "npc" || entity.kind === "creature";
 }
 
+export function isActivity(entity: Entity): entity is import("./types.ts").ActivityEntity {
+  return entity.kind === "activity";
+}
+
+export function bearerEffects(entity: Entity): import("./types.ts").EffectInstance[] {
+  if (entity.kind === "activity") {
+    return [];
+  }
+  return entity.fields.effects ?? [];
+}
+
 export function hasEffect(entity: Entity, slug: string): boolean {
   if (!isCreature(entity)) {
     return false;
@@ -118,7 +129,7 @@ export function perceiversFor(
   const ids = new Set<string>();
   for (const entity of Object.values(state.entities)) {
     const map = resolveMapId(state, entity.id);
-    if (map !== null && focus.has(map) && !isUnconsciousOrDead(entity)) {
+    if (map !== null && focus.has(map) && !isUnconsciousOrDead(entity) && !isActivity(entity)) {
       ids.add(entity.id);
     }
   }

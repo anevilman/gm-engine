@@ -153,7 +153,7 @@ describe("execute world commands", () => {
     state = spawned.state;
     const ada = state.entities["ent_ada"];
     expect(ada?.kind).toBe("pc");
-    expect(ada?.fields && "hp" in ada.fields && ada.fields.hp.current).toBe(1);
+    expect(ada?.kind === "pc" && ada.fields.hp.current).toBe(1);
 
     const blocked = execute(
       state,

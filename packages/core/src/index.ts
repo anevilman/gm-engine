@@ -44,9 +44,10 @@ export { CONDITIONS, instantiateCondition } from "./rules/conditions.ts";
 export { parseFormula, rollDice } from "./rules/dice.ts";
 export { effective } from "./rules/effective.ts";
 export { int, next, seedRng } from "./rules/rng.ts";
-export { initialWorldState, validateEntity, validateMapNode } from "./state.ts";
+export { initialWorldState, isLegacyPending, validateEntity, validateMapNode } from "./state.ts";
 export {
   INITIAL_RNG,
+  ACTIVITY_KINDS,
   SCHEMA_VERSION,
   STANDARD_STATS,
   WORLD_MAP_ID,
@@ -77,6 +78,7 @@ export type {
   Modifier,
   Notes,
   Patch,
+  CampaignPending,
   PendingAction,
   PolicyDecision,
   RejectReason,

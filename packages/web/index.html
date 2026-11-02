@@ -68,7 +68,7 @@
       </nav>
     </header>
     <main>
-      <p class="muted">M3 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
+      <p class="muted">M3.2 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
       <p id="status" class="muted">No campaign open.</p>
 
       <section>
@@ -208,6 +208,14 @@
         <pre id="stats-view" class="muted">stats: (none)</pre>
         <p class="muted" id="ent-actions">Actions: (default 3 / reaction)</p>
 
+        <h2>Activity</h2>
+        <div class="row">
+          <label>Kind <select id="act-kind"></select></label>
+          <label>Actor <select id="act-actor"></select></label>
+          <label>Targets <input id="act-targets" placeholder="id or name, space-separated" /></label>
+          <button id="act-btn" type="button">Start activity</button>
+        </div>
+        <div id="act-inflight" class="muted">No in-flight activities.</div>
         <h2>Actions</h2>
         <div class="row">
           <label>Caster <select id="cast-actor"></select></label>
@@ -233,8 +241,8 @@
           <button id="turnend-btn" type="button">End turn</button>
         </div>
 
-        <h2>Pending action</h2>
-        <div id="pending-panel" class="muted">No pending action.</div>
+        <h2>Pending queue</h2>
+        <div id="pending-panel" class="muted">No pending queue.</div>
         <div class="row">
           <button id="pending-use" type="button">Use / Accept</button>
           <button id="pending-decline" type="button">Decline</button>
@@ -335,8 +343,16 @@
       function entityOptions() {
         if (!state) return [];
         return Object.values(state.entities)
+          .filter((entity) => entity.kind !== "activity")
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((entity) => ({ value: entity.id, label: entity.name + " [" + entity.kind + "] " + entity.id }));
+      }
+
+      function pendingRootSeq() {
+        const pending = state && state.pending;
+        if (!pending || !pending.paused) return 0;
+        const activity = state.entities[pending.paused.activityId];
+        return activity && activity.kind === "activity" ? activity.fields.rootSeq : 0;
       }
 
       function fillSelect(select, options, placeholder) {
@@ -414,7 +430,7 @@
       function renderEntities() {
         const list = $("ent-list");
         list.replaceChildren();
-        const entities = Object.values(state.entities).sort((a, b) => a.name.localeCompare(b.name));
+        const entities = Object.values(state.entities).filter((entity) => entity.kind !== "activity").sort((a, b) => a.name.localeCompare(b.name));
         for (const entity of entities) {
           const li = document.createElement("li");
           if (entity.id === selectedEntity) li.className = "selected";
@@ -440,8 +456,20 @@
         fillSelect($("cast-actor"), entityOptions(), "(none)");
         fillSelect($("cast-target"), entityOptions(), "(none)");
         fillSelect($("dmg-target"), entityOptions(), "(none)");
+        fillSelect($("act-actor"), entityOptions(), "(none)");
         const speakers = [{ value: "gm", label: "gm" }, ...entityOptions()];
         fillSelect($("say-speaker"), speakers);
+        const inflight = Object.values(state.entities).filter((entity) => entity.kind === "activity");
+        const panel = $("act-inflight");
+        if (!inflight.length) {
+          panel.textContent = "No in-flight activities.";
+        } else {
+          panel.textContent = inflight.map((entity) => {
+            const f = entity.fields || {};
+            const outputs = Object.keys(f).filter((key) => !["kind", "actor", "targets", "parent", "step", "done", "cancelled", "status", "rootSeq", "stepsRun"].includes(key));
+            return entity.id + " " + f.kind + " step " + f.step + " " + f.status + (outputs.length ? " " + outputs.join(",") : "");
+          }).join("\n");
+        }
       }
 
       function renderPending() {
@@ -450,23 +478,23 @@
         optionsWrap.replaceChildren();
         const pending = state && state.pending;
         if (!pending) {
-          panel.textContent = "No pending action.";
+          panel.textContent = "No pending queue.";
           return;
         }
         const lines = [];
-        lines.push("root " + pending.rootSeq + " actor " + pending.actor + " stepsRun " + pending.stepsRun);
-        lines.push("queue: " + (pending.queue || []).map((step) => step.id + ":" + step.kind).join(", "));
+        lines.push("queue: " + (pending.queue || []).map((entry) => (entry.id || "") + ":" + ((entry.step && entry.step.kind) || entry.kind) + "@" + (entry.activityId || "")).join(", "));
         if (pending.paused && pending.paused.decision) {
           const d = pending.paused.decision;
-          lines.push("paused " + pending.paused.stepId + " " + d.prompt);
+          lines.push("paused " + pending.paused.activityId + " " + pending.paused.stepId + " " + d.prompt);
           if (d.rulesText) lines.push(d.rulesText);
           if (d.context) lines.push("context " + JSON.stringify(d.context));
+          const rootSeq = pendingRootSeq();
           for (const option of d.options || []) {
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = option.label + " (" + option.id + ")";
             button.addEventListener("click", () => {
-              send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: d.id, answer: { optionId: option.id } })
+              send({ kind: "resolveDecision", rootSeq, decisionId: d.id, answer: { optionId: option.id } })
                 .then(() => selectEntity(selectedEntity))
                 .catch((err) => setStatus(err.message, true));
             });
@@ -909,6 +937,12 @@
           shield: { hardness: 5, hp: { current: 20, max: 20 } }
         }, null, 2);
       });
+      $("act-btn").addEventListener("click", guard(async () => {
+        const actor = $("act-actor").value || selectedEnt();
+        const raw = $("act-targets").value.trim();
+        const targets = raw ? raw.split(/\s+/).filter(Boolean) : [];
+        await send({ kind: "startActivity", activity: $("act-kind").value, actor, targets });
+      }));
       $("cast-btn").addEventListener("click", guard(async () => {
         const command = { kind: "castSpell", actor: $("cast-actor").value, spell: $("cast-spell").value };
         if ($("cast-target").value) command.target = $("cast-target").value;
@@ -928,23 +962,23 @@
       $("pending-use").addEventListener("click", guard(async () => {
         const pending = state && state.pending;
         if (!pending || !pending.paused) throw new Error("no pending decision");
-        await send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: pending.paused.decision.id, answer: { optionId: "use" } });
+        await send({ kind: "resolveDecision", rootSeq: pendingRootSeq(), decisionId: pending.paused.decision.id, answer: { optionId: "use" } });
       }));
       $("pending-decline").addEventListener("click", guard(async () => {
         const pending = state && state.pending;
         if (!pending || !pending.paused) throw new Error("no pending decision");
-        await send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: pending.paused.decision.id, answer: { optionId: "decline" } });
+        await send({ kind: "resolveDecision", rootSeq: pendingRootSeq(), decisionId: pending.paused.decision.id, answer: { optionId: "decline" } });
       }));
       $("pending-cancel").addEventListener("click", guard(async () => {
         const pending = state && state.pending;
         if (!pending) throw new Error("no pending action");
-        await send({ kind: "cancelAction", rootSeq: pending.rootSeq });
+        await send({ kind: "cancelAction" });
       }));
       $("pending-answer").addEventListener("click", guard(async () => {
         const pending = state && state.pending;
         if (!pending || !pending.paused) throw new Error("no pending decision");
         const steps = JSON.parse($("pending-atoms").value);
-        await send({ kind: "resolveDecision", rootSeq: pending.rootSeq, decisionId: pending.paused.decision.id, answer: { steps } });
+        await send({ kind: "resolveDecision", rootSeq: pendingRootSeq(), decisionId: pending.paused.decision.id, answer: { steps } });
       }));
       $("stats-btn").addEventListener("click", guard(async () => {
         const id = selectedEnt();
@@ -963,6 +997,12 @@
         $("stats-view").textContent = lines.join("\n") || "no stats";
       }));
 
+      fetch("/api/activities").then((res) => res.json()).then((body) => {
+        const kinds = (body && body.kinds) || ["strike", "power-attack", "raise-a-shield", "test-venom-bolt"];
+        fillSelect($("act-kind"), kinds.map((kind) => ({ value: kind, label: kind })));
+      }).catch(() => {
+        fillSelect($("act-kind"), ["strike", "power-attack", "raise-a-shield", "test-venom-bolt"].map((kind) => ({ value: kind, label: kind })));
+      });
       refreshList().catch((err) => setStatus(err.message, true));
     </script>
   </body>

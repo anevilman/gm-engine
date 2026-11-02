@@ -40,6 +40,80 @@ const caster = {
 };
 
 describe("pending action persistence", () => {
+  test("Shield Block pause survives close/open; rebuild == live with activity in flight", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-sb-"));
+    try {
+      const store = CampaignStore.create(dir, "camp", "Test");
+      expect(
+        store.apply(player({ kind: "spawnEntity", from: { freeform: caster }, at: { kind: "map", mapId: "world" } }, "c")).ok,
+      ).toBe(true);
+      expect(store.apply(player({ kind: "raiseShield", actor: "ent_c" }, "rs")).ok).toBe(true);
+      const paused = store.apply(player({ kind: "damage", target: "ent_c", amount: 8, type: "slashing" }, "d"));
+      expect(paused.ok).toBe(true);
+      if (paused.ok) {
+        expect(paused.state.pending?.paused?.decision.prompt).toBe("Shield Block");
+        expect(Object.values(paused.state.entities).some((entity) => entity.kind === "activity")).toBe(true);
+      }
+      const beforeClose = store.getState();
+      const pendingBefore = beforeClose.pending!;
+      const activityBefore = beforeClose.entities[pendingBefore.paused!.activityId];
+      expect(activityBefore && activityBefore.kind === "activity").toBe(true);
+      const stepBefore = activityBefore && activityBefore.kind === "activity" ? activityBefore.fields.step : -1;
+      const stepsRunBefore = activityBefore && activityBefore.kind === "activity" ? activityBefore.fields.stepsRun : -1;
+      const rngBefore = canonicalJson(beforeClose.rng);
+      const eventsBefore = store.eventsAfter(0);
+      const seqBefore = eventsBefore[eventsBefore.length - 1]?.seq ?? 0;
+      const rolledBefore = eventsBefore.filter((event) => event.command.type === "damageRolled").length;
+      expect(stepBefore).toBeGreaterThan(0);
+      expect(rolledBefore).toBe(1);
+      const snapshot = canonicalJson(beforeClose);
+      const eventCount = eventsBefore.length;
+      store.close();
+      const reopened = CampaignStore.open(dir, "camp");
+      expect(canonicalJson(reopened.getState())).toBe(snapshot);
+      expect(canonicalJson(reopened.rebuild())).toBe(canonicalJson(reopened.readLive()));
+      expect(reopened.eventsAfter(0).length).toBe(eventCount);
+      expect(reopened.getState().pending?.paused?.decision.prompt).toBe("Shield Block");
+      const pending = reopened.getState().pending!;
+      const activity = reopened.getState().entities[pending.paused!.activityId];
+      expect(activity && activity.kind === "activity" && activity.fields.step).toBe(stepBefore);
+      expect(activity && activity.kind === "activity" && activity.fields.stepsRun).toBe(stepsRunBefore);
+      expect(canonicalJson(reopened.getState().rng)).toBe(rngBefore);
+      expect(reopened.eventsAfter(0)[reopened.eventsAfter(0).length - 1]?.seq).toBe(seqBefore);
+      const rootSeq = activity && activity.kind === "activity" ? activity.fields.rootSeq : 0;
+      const resolved = reopened.apply(
+        player({ kind: "resolveDecision", rootSeq, decisionId: pending.paused!.decision.id, answer: { optionId: "use" } }, "use"),
+      );
+      expect(resolved.ok).toBe(true);
+      if (resolved.ok) {
+        expect(resolved.state.pending).toBeNull();
+        const bearer = resolved.state.entities["ent_c"];
+        expect(bearer && bearer.kind !== "item" && bearer.kind !== "feature" && bearer.kind !== "activity" && bearer.fields.hp.current).toBe(17);
+      }
+      const added = reopened.eventsAfter(seqBefore);
+      expect(added.map((event) => event.command.type)).toEqual([
+        "decisionResolved",
+        "activityAdjusted",
+        "activityAdvanced",
+        "damageDealt",
+        "activityAdvanced",
+        "removeEffect",
+        "activityAdvanced",
+        "activityAdvanced",
+        "damageDealt",
+        "activityAdvanced",
+      ]);
+      expect(added.every((event) => event.dice === null)).toBe(true);
+      expect(added.some((event) => event.command.type === "damageRolled" || event.command.type === "startActivity")).toBe(false);
+      expect(reopened.eventsAfter(0).filter((event) => event.command.type === "damageRolled")).toHaveLength(rolledBefore);
+      expect(canonicalJson(reopened.getState().rng)).toBe(rngBefore);
+      expect(canonicalJson(reopened.rebuild())).toBe(canonicalJson(reopened.readLive()));
+      reopened.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("paused action survives close/open; resolveDecision works; rebuild == live", () => {
     const dir = mkdtempSync(join(tmpdir(), "gm-pend-"));
     try {
@@ -61,11 +135,13 @@ describe("pending action persistence", () => {
       expect(canonicalJson(reopened.rebuild())).toBe(canonicalJson(reopened.readLive()));
       expect(reopened.getState().pending?.paused).toBeDefined();
       const pending = reopened.getState().pending!;
+      const activity = reopened.getState().entities[pending.paused!.activityId];
+      const rootSeq = activity && activity.kind === "activity" ? activity.fields.rootSeq : 0;
       const resolved = reopened.apply(
         player(
           {
             kind: "resolveDecision",
-            rootSeq: pending.rootSeq,
+            rootSeq,
             decisionId: pending.paused!.decision.id,
             answer: { steps: [{ kind: "heal", params: { target: "ent_c", amount: 1 } }] },
           },
@@ -78,6 +154,34 @@ describe("pending action persistence", () => {
       }
       expect(canonicalJson(reopened.rebuild())).toBe(canonicalJson(reopened.readLive()));
       reopened.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("undo of a Shield Block pause restores the pre-action projection; fast path == rebuild", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-sb-undo-"));
+    try {
+      const store = CampaignStore.create(dir, "camp", "Test");
+      expect(
+        store.apply(player({ kind: "spawnEntity", from: { freeform: caster }, at: { kind: "map", mapId: "world" } }, "c")).ok,
+      ).toBe(true);
+      expect(store.apply(player({ kind: "raiseShield", actor: "ent_c" }, "rs")).ok).toBe(true);
+      const before = canonicalJson(store.getState());
+      const paused = store.apply(player({ kind: "damage", target: "ent_c", amount: 8, type: "slashing" }, "d"));
+      expect(paused.ok).toBe(true);
+      if (paused.ok) {
+        expect(paused.state.pending?.paused?.decision.prompt).toBe("Shield Block");
+        expect(Object.values(paused.state.entities).some((entity) => entity.kind === "activity")).toBe(true);
+      }
+      const undone = store.apply(player({ kind: "undo" }, "u"));
+      expect(undone.ok).toBe(true);
+      expect(canonicalJson(store.getState())).toBe(before);
+      expect(store.getState().pending).toBeNull();
+      expect(Object.values(store.getState().entities).some((entity) => entity.kind === "activity")).toBe(false);
+      expect(canonicalJson(store.rebuild())).toBe(canonicalJson(store.readLive()));
+      expect(canonicalJson(store.getState())).toBe(canonicalJson(store.rebuild()));
+      store.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -120,12 +224,14 @@ describe("pending action persistence", () => {
       const paused = store.apply(player({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r"));
       expect(paused.ok).toBe(true);
       const pending = store.getState().pending!;
+      const activity = store.getState().entities[pending.paused!.activityId];
+      const rootSeq = activity && activity.kind === "activity" ? activity.fields.rootSeq : 0;
       expect(
         store.apply(
           player(
             {
               kind: "resolveDecision",
-              rootSeq: pending.rootSeq,
+              rootSeq,
               decisionId: pending.paused!.decision.id,
               answer: { steps: [{ kind: "heal", params: { target: "ent_c", amount: 1 } }] },
             },
@@ -179,7 +285,7 @@ describe("schema v2 to v3 pending migration", () => {
       const cols = (opened.query("PRAGMA table_info(campaign)").all() as { name: string }[]).map((row) => row.name);
       expect(cols).toContain("pending");
       const version = opened.query("SELECT schema_version FROM campaign").get() as { schema_version: number };
-      expect(version.schema_version).toBe(4);
+      expect(version.schema_version).toBe(5);
       expect(canonicalJson(store.rebuild())).toBe(canonicalJson(store.readLive()));
       store.close();
 

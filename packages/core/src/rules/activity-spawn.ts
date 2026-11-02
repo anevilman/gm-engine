@@ -1,0 +1,91 @@
+import type { DraftWriter } from "../draft.ts";
+import { resolveMapId } from "../location.ts";
+import { WORLD_MAP_ID, type ActivityEntity, type ActivityFields, type ActivityKind, type RejectReason } from "../types.ts";
+import { activityOf, type ActivityDef } from "./activity-def.ts";
+import { getActivityRegistry } from "../registry.ts";
+import type { StepRunCtx } from "./step-def.ts";
+
+export interface SpawnChildArgs {
+  kind: ActivityKind;
+  actor: string;
+  targets: string[];
+  parent: string;
+  params?: Record<string, unknown>;
+  depth: number;
+}
+
+export function activityEntityId(cmdId: string, n: number): string {
+  return n === 0 ? `act_${cmdId}` : `act_${cmdId}_${n}`;
+}
+
+export function nextActivityId(writer: DraftWriter, cmdId: string): string {
+  let n = 0;
+  while (writer.working.entities[activityEntityId(cmdId, n)]) {
+    n += 1;
+  }
+  return activityEntityId(cmdId, n);
+}
+
+export function makeActivityEntity(args: {
+  id: string;
+  kind: ActivityKind;
+  actor: string;
+  targets: string[];
+  parent?: string;
+  rootSeq: number;
+  mapId: string;
+  params?: Record<string, unknown>;
+}): ActivityEntity {
+  const fields: ActivityFields = {
+    kind: args.kind,
+    actor: args.actor,
+    targets: args.targets,
+    step: 0,
+    done: false,
+    cancelled: false,
+    status: "running",
+    rootSeq: args.rootSeq,
+    stepsRun: 0,
+    ...(args.parent !== undefined ? { parent: args.parent } : {}),
+    ...(args.params ?? {}),
+  };
+  return {
+    id: args.id,
+    name: args.kind,
+    kind: "activity",
+    location: { kind: "map", mapId: args.mapId },
+    notes: { public: "", gm: "" },
+    controller: { kind: "gm" },
+    pins: [],
+    fields,
+  };
+}
+
+export function spawnChildActivity(
+  ctx: StepRunCtx,
+  args: SpawnChildArgs,
+): { ok: true; activityId: string } | { ok: false; reason: RejectReason; detail: string } {
+  const def = getActivityRegistry<ActivityDef>().get(args.kind);
+  if (!def) {
+    return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
+  }
+  const parent = activityOf(ctx.writer.working, args.parent);
+  if (!parent) {
+    return { ok: false, reason: "unknownRef", detail: `unknown parent activity ${args.parent}` };
+  }
+  const id = nextActivityId(ctx.writer, ctx.session.cmdId);
+  const mapId = resolveMapId(ctx.writer.working, args.actor) ?? WORLD_MAP_ID;
+  const entity = makeActivityEntity({
+    id,
+    kind: args.kind,
+    actor: args.actor,
+    targets: args.targets,
+    parent: args.parent,
+    rootSeq: ctx.rootSeq,
+    mapId,
+    params: args.params,
+  });
+  ctx.writer.set(["entities", id], entity);
+  ctx.writer.engineSet(args.parent, "fields", { ...parent.fields, status: "waiting" }, "activity pinned, waiting not set");
+  return { ok: true, activityId: id };
+}

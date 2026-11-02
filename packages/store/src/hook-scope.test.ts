@@ -203,7 +203,7 @@ describe("hook scope store", () => {
     const cols = (opened.query("PRAGMA table_info(maps)").all() as { name: string }[]).map((row) => row.name);
     expect(cols).toContain("effects");
     const version = opened.query("SELECT schema_version FROM campaign").get() as { schema_version: number };
-    expect(version.schema_version).toBe(4);
+    expect(version.schema_version).toBe(5);
     const counts = {
       maps: (opened.query("SELECT COUNT(*) AS n FROM maps").get() as { n: number }).n,
       entities: (opened.query("SELECT COUNT(*) AS n FROM entities").get() as { n: number }).n,

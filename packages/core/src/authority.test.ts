@@ -99,7 +99,7 @@ describe("authority", () => {
     state = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k"))).state;
     expect(hasEffect(state.entities["ent_wolf"]!, "dead")).toBe(true);
     const dead = state.entities["ent_wolf"];
-    const deadId = dead && dead.kind !== "item" && dead.kind !== "feature" ? dead.fields.effects.find((e) => e.slug === "dead")?.id : undefined;
+    const deadId = dead && dead.kind !== "item" && dead.kind !== "feature" && dead.kind !== "activity" ? dead.fields.effects.find((e) => e.slug === "dead")?.id : undefined;
     expect(deadId).toBeDefined();
     state = must(
       execute(state, env({ kind: "override", inner: { kind: "removeEffect", target: "ent_wolf", effectId: deadId } }, "rez")),

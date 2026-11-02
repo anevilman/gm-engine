@@ -58,7 +58,7 @@ export function collectTurnWork(state: WorldState, actor: string, point: "turnSt
   const expiring: TurnPrep["expiring"] = [];
   const ticks: TurnPrep["ticks"] = [];
   for (const entity of Object.values(state.entities)) {
-    const effects = isCreature(entity) ? entity.fields.effects : (entity.fields.effects ?? []);
+    const effects = isCreature(entity) ? entity.fields.effects : entity.kind === "activity" ? [] : (entity.fields.effects ?? []);
     scanBearer(entity.id, effects, actor, point, "entity", expiring, ticks);
   }
   for (const map of Object.values(state.maps)) {

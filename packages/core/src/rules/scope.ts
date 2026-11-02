@@ -131,6 +131,9 @@ function effectsOn(state: WorldState, bearer: ScopeBearer): EffectInstance[] {
   if (isCreature(entity)) {
     return entity.fields.effects;
   }
+  if (entity.kind === "activity") {
+    return [];
+  }
   return entity.fields.effects ?? [];
 }
 

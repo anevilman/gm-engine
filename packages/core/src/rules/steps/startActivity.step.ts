@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { ACTIVITY_KINDS, type ActivityKind } from "../../types.ts";
+import type { ActivityKind } from "../../types.ts";
+import { getActivityRegistry } from "../../registry.ts";
+import type { ActivityDef } from "../activity-def.ts";
 import { activityOf } from "../activity-def.ts";
 import { spawnChildActivity } from "../activity-spawn.ts";
 import { defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
@@ -16,7 +18,7 @@ export default defineStep({
   output: StartActivityOutput,
   preconditions: (state, _actor, step) => {
     const kind = step.params["kind"];
-    if (typeof kind !== "string" || !(ACTIVITY_KINDS as readonly string[]).includes(kind)) {
+    if (typeof kind !== "string" || !getActivityRegistry<ActivityDef>().has(kind) || kind === "command") {
       return { ok: false, why: `unknown activity ${String(kind)}` };
     }
     const actor = typeof step.params["actor"] === "string" ? step.params["actor"] : undefined;

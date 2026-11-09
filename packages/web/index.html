@@ -68,7 +68,7 @@
       </nav>
     </header>
     <main>
-      <p class="muted">M3.2 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
+      <p class="muted">M3.3 debug console, not the play UI. Every control posts a command. The page does not apply rules itself.</p>
       <p id="status" class="muted">No campaign open.</p>
 
       <section>
@@ -178,7 +178,6 @@
           <label>Value <input id="fx-value" type="number" value="1" /></label>
           <label>Kind
             <select id="fx-kind">
-              <option value="condition">condition</option>
               <option value="other" selected>other</option>
               <option value="item">item</option>
               <option value="spell">spell</option>
@@ -217,17 +216,6 @@
         </div>
         <div id="act-inflight" class="muted">No in-flight activities.</div>
         <h2>Actions</h2>
-        <div class="row">
-          <label>Caster <select id="cast-actor"></select></label>
-          <label>Spell
-            <select id="cast-spell">
-              <option value="test-venom-bolt">test-venom-bolt</option>
-              <option value="test-ruling">test-ruling</option>
-            </select>
-          </label>
-          <label>Target <select id="cast-target"></select></label>
-          <button id="cast-btn" type="button">Cast</button>
-        </div>
         <div class="row">
           <button id="raise-btn" type="button">Raise a Shield</button>
           <label>Damage target <select id="dmg-target"></select></label>
@@ -453,8 +441,6 @@
         fillSelect($("ent-selected"), entityOptions(), "(none)");
         if (selectedEntity && state.entities[selectedEntity]) $("ent-selected").value = selectedEntity;
         fillSelect($("ent-carrier"), entityOptions(), "(none)");
-        fillSelect($("cast-actor"), entityOptions(), "(none)");
-        fillSelect($("cast-target"), entityOptions(), "(none)");
         fillSelect($("dmg-target"), entityOptions(), "(none)");
         fillSelect($("act-actor"), entityOptions(), "(none)");
         const speakers = [{ value: "gm", label: "gm" }, ...entityOptions()];
@@ -943,12 +929,7 @@
         const targets = raw ? raw.split(/\s+/).filter(Boolean) : [];
         await send({ kind: "startActivity", activity: $("act-kind").value, actor, targets });
       }));
-      $("cast-btn").addEventListener("click", guard(async () => {
-        const command = { kind: "castSpell", actor: $("cast-actor").value, spell: $("cast-spell").value };
-        if ($("cast-target").value) command.target = $("cast-target").value;
-        await send(command);
-      }));
-      $("raise-btn").addEventListener("click", guard(() => send({ kind: "raiseShield", actor: selectedEnt() })));
+      $("raise-btn").addEventListener("click", guard(() => send({ kind: "startActivity", activity: "raise-a-shield", actor: selectedEnt(), targets: [] })));
       $("dmg-btn").addEventListener("click", guard(async () => {
         const qty = $("dmg-qty").value.trim();
         const command = { kind: "damage", target: $("dmg-target").value || selectedEnt(), type: $("dmg-type").value.trim() || "untyped" };
@@ -957,8 +938,8 @@
         else command.formula = qty;
         await send(command);
       }));
-      $("turnstart-btn").addEventListener("click", guard(() => send({ kind: "startTurn", actor: selectedEnt() })));
-      $("turnend-btn").addEventListener("click", guard(() => send({ kind: "endTurn", actor: selectedEnt() })));
+      $("turnstart-btn").addEventListener("click", guard(() => send({ kind: "startActivity", activity: "start-turn", actor: selectedEnt(), targets: [] })));
+      $("turnend-btn").addEventListener("click", guard(() => send({ kind: "startActivity", activity: "end-turn", actor: selectedEnt(), targets: [] })));
       $("pending-use").addEventListener("click", guard(async () => {
         const pending = state && state.pending;
         if (!pending || !pending.paused) throw new Error("no pending decision");
@@ -998,10 +979,10 @@
       }));
 
       fetch("/api/activities").then((res) => res.json()).then((body) => {
-        const kinds = (body && body.kinds) || ["strike", "power-attack", "raise-a-shield", "test-venom-bolt"];
+        const kinds = (body && body.kinds) || ["strike", "power-attack", "raise-a-shield", "start-turn", "end-turn"];
         fillSelect($("act-kind"), kinds.map((kind) => ({ value: kind, label: kind })));
       }).catch(() => {
-        fillSelect($("act-kind"), ["strike", "power-attack", "raise-a-shield", "test-venom-bolt"].map((kind) => ({ value: kind, label: kind })));
+        fillSelect($("act-kind"), ["strike", "power-attack", "raise-a-shield", "start-turn", "end-turn"].map((kind) => ({ value: kind, label: kind })));
       });
       refreshList().catch((err) => setStatus(err.message, true));
     </script>

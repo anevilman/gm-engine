@@ -6,7 +6,7 @@ import { getActivityRegistry } from "../registry.ts";
 import type { StepRunCtx } from "./step-def.ts";
 
 export interface SpawnChildArgs {
-  kind: ActivityKind;
+  kind: ActivityKind | string;
   actor: string;
   targets: string[];
   parent: string;
@@ -28,7 +28,8 @@ export function nextActivityId(writer: DraftWriter, cmdId: string): string {
 
 export function makeActivityEntity(args: {
   id: string;
-  kind: ActivityKind;
+  kind: ActivityKind | "command" | string;
+  command?: string;
   actor: string;
   targets: string[];
   parent?: string;
@@ -38,6 +39,7 @@ export function makeActivityEntity(args: {
 }): ActivityEntity {
   const fields: ActivityFields = {
     kind: args.kind,
+    ...(args.command !== undefined ? { command: args.command } : {}),
     actor: args.actor,
     targets: args.targets,
     step: 0,
@@ -51,7 +53,7 @@ export function makeActivityEntity(args: {
   };
   return {
     id: args.id,
-    name: args.kind,
+    name: args.kind === "command" ? (args.command ?? "command") : args.kind,
     kind: "activity",
     location: { kind: "map", mapId: args.mapId },
     notes: { public: "", gm: "" },

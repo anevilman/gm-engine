@@ -61,12 +61,14 @@ describe("command schemas", () => {
     expect(parseCommand({ kind: "rollCheck", entity: "ent_a", stat: "perception", dc: 15 }).ok).toBe(true);
     expect(parseCommand({ kind: "addEffect", target: "ent_a", effect: { slug: "frightened", value: 2 } }).ok).toBe(true);
     expect(parseCommand({ kind: "removeEffect", target: "ent_a", effectId: "eff_1" }).ok).toBe(true);
-    expect(parseCommand({ kind: "castSpell", actor: "ent_a", spell: "test-venom-bolt", target: "ent_b" }).ok).toBe(true);
-    expect(parseCommand({ kind: "raiseShield", actor: "ent_a" }).ok).toBe(true);
+    expect(parseCommand({ kind: "castSpell", actor: "ent_a", spell: "test-venom-bolt", target: "ent_b" }).ok).toBe(false);
+    expect(parseCommand({ kind: "raiseShield", actor: "ent_a" }).ok).toBe(false);
+    expect(parseCommand({ kind: "startTurn", actor: "ent_a" }).ok).toBe(false);
+    expect(parseCommand({ kind: "endTurn", actor: "ent_a" }).ok).toBe(false);
     expect(parseCommand({ kind: "damage", target: "ent_a", amount: 8, type: "slashing" }).ok).toBe(true);
     expect(parseCommand({ kind: "damage", target: "ent_a", formula: "2d6", type: "poison", nonlethal: true }).ok).toBe(true);
-    expect(parseCommand({ kind: "startTurn", actor: "ent_a" }).ok).toBe(true);
-    expect(parseCommand({ kind: "endTurn", actor: "ent_a" }).ok).toBe(true);
+    expect(parseCommand({ kind: "startActivity", activity: "start-turn", actor: "ent_a", targets: [] }).ok).toBe(true);
+    expect(parseCommand({ kind: "startActivity", activity: "end-turn", actor: "ent_a", targets: [] }).ok).toBe(true);
     expect(
       parseCommand({
         kind: "resolveDecision",

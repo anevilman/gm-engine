@@ -1,6 +1,6 @@
 import { defineActivity } from "../activity-def.ts";
 import { addEffect, spendActions } from "../step-builders.ts";
-import { RAISE_A_SHIELD } from "../test-content.ts";
+import { RAISE_A_SHIELD } from "../core/raise-a-shield.ts";
 
 export default defineActivity({
   kind: "raise-a-shield",

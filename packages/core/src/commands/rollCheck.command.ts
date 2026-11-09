@@ -5,6 +5,7 @@ import { int } from "../rules/rng.ts";
 import { creatureOf, reject, runPatches, WORLD_MAP_ID } from "../runtime.ts";
 import type { Modifier, RollRecord, Selector } from "../types.ts";
 import { defineCommand } from "./command-def.ts";
+import { resolveEntity } from "./slash-default.ts";
 
 function selectorForStat(stat: string): Selector {
   if (stat === "ac" || stat === "perception" || stat === "fortitude" || stat === "reflex" || stat === "will" || stat === "speed") {
@@ -24,6 +25,44 @@ function selectorForStat(stat: string): Selector {
 
 export default defineCommand({
   kind: "rollCheck",
+  slash: {
+    usage: "/rollCheck <entity> <stat> [dc N]",
+    parse: (tokens, state) => {
+      const entityTok = tokens[0];
+      const stat = tokens[1];
+      if (!entityTok || !stat) {
+        return { ok: false, detail: "missing entity or stat" };
+      }
+      const who = resolveEntity(state, entityTok);
+      if (!who.ok) {
+        return who;
+      }
+      let dc: number | undefined;
+      let restStart = 2;
+      if (tokens[2]?.toLowerCase() === "dc") {
+        const n = Number(tokens[3]);
+        if (!Number.isFinite(n)) {
+          return { ok: false, detail: "dc must be a number" };
+        }
+        dc = n;
+        restStart = 4;
+      } else if (tokens[2] !== undefined && /^-?\d+(\.\d+)?$/.test(tokens[2])) {
+        dc = Number(tokens[2]);
+        restStart = 3;
+      }
+      const label = tokens.slice(restStart).join(" ").trim();
+      return {
+        ok: true,
+        command: {
+          kind: "rollCheck",
+          entity: who.entity.id,
+          stat,
+          ...(dc !== undefined ? { dc } : {}),
+          ...(label.length > 0 ? { label } : {}),
+        },
+      };
+    },
+  },
   run: (ctx) =>
     runPatches(ctx, (writer) => {
       const command = ctx.command;

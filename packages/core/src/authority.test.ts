@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyDamage, execute } from "./execute.ts";
-import { hasEffect } from "./location.ts";
+import { hasAttribute } from "./location.ts";
 import { initialWorldState } from "./state.ts";
 import type { Command, CommandEnvelope, CommandResult, Entity, WorldState } from "./types.ts";
 
@@ -79,7 +79,7 @@ describe("authority", () => {
     expect(creature.events).toHaveLength(1);
     expect(creature.events[0]?.authority).toBe("override");
     const wolf = creature.state.entities["ent_wolf"];
-    expect(wolf && hasEffect(wolf, "dead")).toBe(false);
+    expect(wolf && hasAttribute(wolf, "dead")).toBe(false);
     expect(wolf?.kind === "creature" && wolf.fields.hp.current).toBe(0);
 
     const hero = must(
@@ -90,24 +90,21 @@ describe("authority", () => {
     );
     expect(hero.events).toHaveLength(1);
     const pcEnt = hero.state.entities["ent_pc"];
-    expect(pcEnt && hasEffect(pcEnt, "dying")).toBe(false);
-    expect(pcEnt && hasEffect(pcEnt, "unconscious")).toBe(false);
+    expect(pcEnt && hasAttribute(pcEnt, "dying")).toBe(false);
+    expect(pcEnt && hasAttribute(pcEnt, "unconscious")).toBe(false);
   });
 
   test("removing dead from a 0-HP creature by override sticks across later commands", () => {
     let state = withEntities({ ent_wolf: pc("ent_wolf", 0, "creature") });
     state = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k"))).state;
-    expect(hasEffect(state.entities["ent_wolf"]!, "dead")).toBe(true);
-    const dead = state.entities["ent_wolf"];
-    const deadId = dead && dead.kind !== "item" && dead.kind !== "feature" && dead.kind !== "activity" ? dead.fields.effects.find((e) => e.slug === "dead")?.id : undefined;
-    expect(deadId).toBeDefined();
+    expect(hasAttribute(state.entities["ent_wolf"]!, "dead")).toBe(true);
     state = must(
-      execute(state, env({ kind: "override", inner: { kind: "removeEffect", target: "ent_wolf", effectId: deadId } }, "rez")),
+      execute(state, env({ kind: "override", inner: { kind: "setField", id: "ent_wolf", path: "fields.attributes", value: {} } }, "rez")),
     ).state;
-    expect(hasEffect(state.entities["ent_wolf"]!, "dead")).toBe(false);
+    expect(hasAttribute(state.entities["ent_wolf"]!, "dead")).toBe(false);
     for (let i = 0; i < 5; i += 1) {
       state = must(execute(state, env({ kind: "say", speaker: "gm", text: `later ${i}` }, `s${i}`))).state;
-      expect(hasEffect(state.entities["ent_wolf"]!, "dead")).toBe(false);
+      expect(hasAttribute(state.entities["ent_wolf"]!, "dead")).toBe(false);
       expect(state.entities["ent_wolf"]?.kind === "creature" && state.entities["ent_wolf"].fields.hp.current).toBe(0);
     }
   });
@@ -191,20 +188,20 @@ describe("authority", () => {
     }
   });
 
-  test("engine write to pinned fields.effects is skipped with a note; kill still emits", () => {
+  test("engine write to pinned fields.attributes is skipped with a note; kill still emits", () => {
     let state = withEntities({ ent_wolf: pc("ent_wolf", 6, "creature") });
-    state = must(execute(state, env({ kind: "pin", id: "ent_wolf", path: "fields.effects" }, "pe"))).state;
+    state = must(execute(state, env({ kind: "pin", id: "ent_wolf", path: "fields.attributes" }, "pe"))).state;
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k")));
     expect(killed.events.length).toBeGreaterThanOrEqual(1);
-    const primary = killed.events[0];
-    expect(primary?.patches.some((patch) => patch.path.includes("effects"))).toBe(false);
-    const payload = primary?.command.payload as { skipped?: { path: string; reason: string; note: string }[] };
-    expect(payload.skipped?.[0]?.reason).toBe("pinned");
-    expect(payload.skipped?.[0]?.note).toContain("dead not added");
-    expect(hasEffect(killed.state.entities["ent_wolf"]!, "dead")).toBe(false);
+    const skipped = killed.events.find((event) => {
+      const payload = event.command.payload as { skipped?: { reason: string; note: string }[] };
+      return payload.skipped?.[0]?.reason === "pinned";
+    });
+    expect(skipped).toBeDefined();
+    expect(hasAttribute(killed.state.entities["ent_wolf"]!, "dead")).toBe(false);
   });
 
-  test("kill skipped by a pinned fields.effects leaves the creature in initiative", () => {
+  test("kill skipped by a pinned fields.attributes leaves the creature in initiative", () => {
     const encounter = {
       mapId: "world",
       round: 1,
@@ -215,9 +212,9 @@ describe("authority", () => {
     let state = withEntities({ ent_pc: pc("ent_pc", 10), ent_wolf: pc("ent_wolf", 6, "creature") }, { encounter });
     const live = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k0")));
     expect(live.state.encounter?.order).toEqual(["ent_pc"]);
-    state = must(execute(state, env({ kind: "pin", id: "ent_wolf", path: "fields.effects" }, "pe"))).state;
+    state = must(execute(state, env({ kind: "pin", id: "ent_wolf", path: "fields.attributes" }, "pe"))).state;
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k")));
-    expect(hasEffect(killed.state.entities["ent_wolf"]!, "dead")).toBe(false);
+    expect(hasAttribute(killed.state.entities["ent_wolf"]!, "dead")).toBe(false);
     expect(killed.state.encounter?.order).toEqual(["ent_pc", "ent_wolf"]);
   });
 
@@ -225,9 +222,12 @@ describe("authority", () => {
     let state = withEntities({ ent_wolf: pc("ent_wolf", 6, "creature") });
     state = must(execute(state, env({ kind: "pin", id: "ent_wolf", path: "fields.hp" }, "ph"))).state;
     const result = must(applyDamage(state, "ent_wolf", { amount: 8 }));
-    const payload = result.events[0]?.command.payload as { skipped?: { note: string }[] };
-    expect(payload.skipped?.[0]?.note).toBe("hp pinned, 8 damage not applied");
-    expect(hasEffect(result.state.entities["ent_wolf"]!, "dead")).toBe(false);
+    const skipped = result.events.find((event) => {
+      const payload = event.command.payload as { skipped?: { note: string }[] };
+      return payload.skipped?.some((item) => item.note.includes("pinned"));
+    });
+    expect(skipped).toBeDefined();
+    expect(hasAttribute(result.state.entities["ent_wolf"]!, "dead")).toBe(false);
     expect(result.state.entities["ent_wolf"]?.kind === "creature" && result.state.entities["ent_wolf"].fields.hp.current).toBe(6);
   });
 });

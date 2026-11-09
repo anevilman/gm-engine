@@ -1,14 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { canonicalJson, normalizeState } from "../canonical.ts";
 import { execute } from "../execute.ts";
 import { fold } from "../fold.ts";
-import { hasEffect, effectValue } from "../location.ts";
+import { hasAttribute, hasEffect, attributeNumber } from "../location.ts";
 import { applyInverseHistory } from "../patch.ts";
 import { initialWorldState } from "../state.ts";
 import { seedRng } from "./rng.ts";
 import { findSeed } from "./scripted-seed.ts";
 import { pendingRootSeq } from "./activity-def.ts";
-import { TEST_LOOP, TEST_NAUSEATED, instantiateTestEffect } from "./test-content.ts";
+import { TEST_LOOP, TEST_NAUSEATED, instantiateTestEffect } from "../__fixtures__/test-content.ts";
+import { installTestFixtures, restoreTestFixtures } from "../__fixtures__/with-test-activities.ts";
 import type { Command, CommandEnvelope, CommandResult, CreatureFields, Entity, WorldState } from "../types.ts";
 import { effective } from "./effective.ts";
 
@@ -62,6 +63,7 @@ function creature(id: string, extra: Partial<CreatureFields> & { kind?: "pc" | "
       weaknesses: [],
       strikes: [],
       effects: [],
+      attributes: {},
       ...(extra.spellcasting ? { spellcasting: extra.spellcasting } : {}),
       ...(extra.shield ? { shield: extra.shield } : {}),
       ...(extra.actions ? { actions: extra.actions } : {}),
@@ -88,6 +90,9 @@ function causedByRoot(result: Extract<CommandResult, { ok: true }>): void {
   }
 }
 
+beforeAll(() => installTestFixtures());
+afterAll(() => restoreTestFixtures());
+
 describe("test-venom-bolt branches", () => {
   test("crit success attack doubles damage and save critFailure applies nauseated 2", () => {
     const seed = findSeed([
@@ -98,7 +103,7 @@ describe("test-venom-bolt branches", () => {
     ]);
     const state = pair(seed);
     const result = must(
-      execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "cast")),
+      execute(state, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "cast")),
     );
     causedByRoot(result);
     const check = result.events.find((event) => event.command.type === "attackRolled" && (event.command.payload as { stat?: string }).stat === "spell-attack");
@@ -106,7 +111,7 @@ describe("test-venom-bolt branches", () => {
     expect(check?.dice?.[0]?.degree).toBe("critSuccess");
     const dmg = result.events.find((event) => event.command.type === "damageDealt");
     expect((dmg?.command.payload as { afterIwr?: number }).afterIwr).toBe(12);
-    expect(effectValue(result.state.entities["ent_t"]!, TEST_NAUSEATED)).toBe(2);
+    expect(result.state.entities["ent_t"] && result.state.entities["ent_t"].kind !== "activity" && result.state.entities["ent_t"].kind !== "item" && result.state.entities["ent_t"].kind !== "feature" && result.state.entities["ent_t"].fields.effects.some((e) => e.slug === TEST_NAUSEATED && e.value === 2)).toBe(true);
     expect(result.events.every((event, index) => index === 0 || event.causedBy === result.events[0]?.seq)).toBe(true);
   });
 
@@ -119,7 +124,7 @@ describe("test-venom-bolt branches", () => {
     ]);
     const state = pair(seed);
     const result = must(
-      execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "venom-bolt", target: "ent_t" }, "cast")),
+      execute(state, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "cast")),
     );
     const atk = result.events.find((event) => event.command.type === "attackRolled");
     expect(atk?.dice?.[0]?.degree).toBe("success");
@@ -136,9 +141,9 @@ describe("test-venom-bolt branches", () => {
       { sides: 20, face: 8 },
     ]);
     const fail = must(
-      execute(pair(failSave), env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "f")),
+      execute(pair(failSave), env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "f")),
     );
-    expect(effectValue(fail.state.entities["ent_t"]!, TEST_NAUSEATED)).toBe(1);
+    expect(fail.state.entities["ent_t"] && fail.state.entities["ent_t"].kind !== "item" && fail.state.entities["ent_t"].kind !== "feature" && fail.state.entities["ent_t"].kind !== "activity" && fail.state.entities["ent_t"].fields.effects.some((e) => e.slug === TEST_NAUSEATED && e.value === 1)).toBe(true);
     const critHit = findSeed([
       { sides: 20, face: 20 },
       { sides: 6, face: 1 },
@@ -146,7 +151,7 @@ describe("test-venom-bolt branches", () => {
       { sides: 20, face: 16 },
     ]);
     const crit = must(
-      execute(pair(critHit), env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "c")),
+      execute(pair(critHit), env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "c")),
     );
     expect(hasEffect(crit.state.entities["ent_t"]!, TEST_NAUSEATED)).toBe(false);
     const dmg = crit.events.find((event) => event.command.type === "damageDealt")?.command.payload as { afterIwr: number };
@@ -157,7 +162,7 @@ describe("test-venom-bolt branches", () => {
     const seed = findSeed([{ sides: 20, face: 2 }]);
     const state = pair(seed);
     const result = must(
-      execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "cast")),
+      execute(state, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "cast")),
     );
     expect(result.events.some((event) => event.command.type === "damageDealt")).toBe(false);
     expect(hasEffect(result.state.entities["ent_t"]!, TEST_NAUSEATED)).toBe(false);
@@ -174,7 +179,7 @@ describe("test-venom-bolt branches", () => {
     state.entities["ent_t"] = { ...state.entities["ent_t"]!, pins: ["fields.hp"] };
     cf(state.entities["ent_t"]).hp = { current: 4, temp: 0, max: 4 };
     const result = must(
-      execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "cast")),
+      execute(state, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "cast")),
     );
     expect(result.events.some((event) => event.dice && event.dice.length > 0)).toBe(true);
     const target = result.state.entities["ent_t"];
@@ -194,7 +199,7 @@ describe("step queue limits and spendActions", () => {
       actions: { left: 1, reaction: true },
     });
     const before = canonicalJson(state);
-    const result = execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "cast"));
+    const result = execute(state, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "cast"));
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe("noActions");
@@ -294,7 +299,7 @@ describe("hooks", () => {
     state = must(execute(state, env({ kind: "addEffect", target: "ent_c", effect: fortuneBody }, "f"))).state;
     state = must(execute(state, env({ kind: "addEffect", target: "ent_c", effect: misfortuneBody }, "m"))).state;
     const cancelled = must(
-      execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "c")),
+      execute(state, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "c")),
     );
     const atk = cancelled.events.find((event) => event.command.type === "attackRolled");
     expect(atk?.dice?.[0]?.faces).toHaveLength(1);
@@ -307,7 +312,7 @@ describe("hooks", () => {
     two = must(execute(two, env({ kind: "addEffect", target: "ent_c", effect: fortuneBody }, "f1"))).state;
     two = must(execute(two, env({ kind: "addEffect", target: "ent_c", effect: fortuneBody }, "f2"))).state;
     const rolled = must(
-      execute(two, env({ kind: "castSpell", actor: "ent_c", spell: "test-venom-bolt", target: "ent_t" }, "c2")),
+      execute(two, env({ kind: "startActivity", activity: "test-venom-bolt", actor: "ent_c", targets: ["ent_t"] }, "c2")),
     );
     const atk2 = rolled.events.find((event) => event.command.type === "attackRolled");
     expect(atk2?.dice?.[0]?.faces).toHaveLength(2);
@@ -344,7 +349,7 @@ describe("hooks", () => {
         ),
       ),
     );
-    const raised = must(execute(withAfter.state, env({ kind: "raiseShield", actor: "ent_t" }, "rs")));
+    const raised = must(execute(withAfter.state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs")));
     const paused = must(execute(raised.state, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "d")));
     expect(paused.state.pending?.paused?.decision.prompt).toBe("Shield Block");
     expect(paused.events.some((event) => event.command.type === "decisionRequested")).toBe(true);
@@ -361,7 +366,7 @@ describe("Shield Block reaction", () => {
 
   test("accept reduces damage by hardness, shield takes remainder, spends reaction, removes effect", () => {
     let state = bearer();
-    state = must(execute(state, env({ kind: "raiseShield", actor: "ent_t" }, "rs"))).state;
+    state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "d")));
     expect(paused.state.pending).not.toBeNull();
     const decision = paused.state.pending?.paused?.decision;
@@ -389,7 +394,7 @@ describe("Shield Block reaction", () => {
 
   test("decline leaves damage unchanged", () => {
     let state = bearer();
-    state = must(execute(state, env({ kind: "raiseShield", actor: "ent_t" }, "rs"))).state;
+    state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "d")));
     const done = must(
       execute(
@@ -412,7 +417,7 @@ describe("Shield Block reaction", () => {
 
   test("not offered for poison or with no reaction", () => {
     let state = bearer();
-    state = must(execute(state, env({ kind: "raiseShield", actor: "ent_t" }, "rs"))).state;
+    state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const poison = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "poison" }, "p")));
     expect(poison.state.pending).toBeNull();
     const spent = creature("ent_t", {
@@ -421,14 +426,14 @@ describe("Shield Block reaction", () => {
     });
     let noReact = initialWorldState("camp", "Test");
     noReact.entities["ent_t"] = spent;
-    noReact = must(execute(noReact, env({ kind: "raiseShield", actor: "ent_t" }, "rs"))).state;
+    noReact = must(execute(noReact, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const slash = must(execute(noReact, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "s")));
     expect(slash.state.pending).toBeNull();
   });
 
   test("override removing raise-a-shield during the pause cancels the block option with a note", () => {
     let state = bearer();
-    state = must(execute(state, env({ kind: "raiseShield", actor: "ent_t" }, "rs"))).state;
+    state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "d")));
     const effectId = cf(paused.state.entities["ent_t"]).effects.find((effect) => effect.slug === "raise-a-shield")?.id;
     const stripped = must(
@@ -460,7 +465,7 @@ describe("Shield Block reaction", () => {
 describe("decisions and actionPending", () => {
   test("test-ruling resolve with atoms; invalid kind and bounds are badDecision", () => {
     const state = pair("r");
-    const paused = must(execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r")));
+    const paused = must(execute(state, env({ kind: "startActivity", activity: "test-ruling", actor: "ent_c", targets: [] }, "r")));
     expect(paused.state.pending?.paused).toBeDefined();
     const id = paused.state.pending!.paused!.decision.id;
     const root = pendingRootSeq(paused.state);
@@ -510,7 +515,7 @@ describe("decisions and actionPending", () => {
   test("cancelAction keeps resolved steps, drops the rest, pending null", () => {
     let state = pair(findSeed([{ sides: 20, face: 10 }, { sides: 6, face: 1 }, { sides: 6, face: 1 }, { sides: 20, face: 1 }]));
     state.entities["ent_t"] = creature("ent_t", { shield: { hardness: 5, hp: { current: 20, max: 20 } }, ac: 16 });
-    state = must(execute(state, env({ kind: "raiseShield", actor: "ent_t" }, "rs"))).state;
+    state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 4, type: "slashing" }, "d")));
     expect(paused.state.pending).not.toBeNull();
     const cancelled = must(
@@ -524,13 +529,13 @@ describe("decisions and actionPending", () => {
 
   test("actionPending rejects a second top-level activity for a busy actor; others are allowed", () => {
     const state = pair("p");
-    const paused = must(execute(state, env({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r")));
-    const busy = execute(paused.state, env({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "again"));
+    const paused = must(execute(state, env({ kind: "startActivity", activity: "test-ruling", actor: "ent_c", targets: [] }, "r")));
+    const busy = execute(paused.state, env({ kind: "startActivity", activity: "test-ruling", actor: "ent_c", targets: [] }, "again"));
     expect(busy.ok).toBe(false);
     if (!busy.ok) {
       expect(busy.reason).toBe("actionPending");
     }
-    const other = execute(paused.state, env({ kind: "startTurn", actor: "ent_t" }, "st"));
+    const other = execute(paused.state, env({ kind: "startActivity", activity: "start-turn", actor: "ent_t", targets: [] }, "st"));
     expect(other.ok).toBe(true);
     expect(must(execute(paused.state, env({ kind: "say", speaker: "gm", text: "wait" }, "s"))).ok).toBe(true);
     expect(
@@ -568,7 +573,7 @@ describe("timing", () => {
     state.entities["ent_t"] = creature("ent_t", {
       shield: { hardness: 5, hp: { current: 20, max: 20 } },
     });
-    const raised = must(execute(state, env({ kind: "raiseShield", actor: "ent_t" }, "rs")));
+    const raised = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs")));
     expect(hasEffect(raised.state.entities["ent_t"]!, "raise-a-shield")).toBe(true);
     const spent = must(
       execute(
@@ -576,24 +581,49 @@ describe("timing", () => {
         env({ kind: "override", inner: { kind: "setField", id: "ent_t", path: "fields.actions", value: { left: 0, reaction: false } } }, "sp"),
       ),
     );
-    const started = must(execute(spent.state, env({ kind: "startTurn", actor: "ent_t" }, "st")));
+    const started = must(execute(spent.state, env({ kind: "startActivity", activity: "start-turn", actor: "ent_t", targets: [] }, "st")));
     expect(hasEffect(started.state.entities["ent_t"]!, "raise-a-shield")).toBe(false);
     const actions = started.state.entities["ent_t"];
     expect(cf(actions).actions).toEqual({ left: 3, reaction: true });
   });
 
   test("endTurn decrements frightened; tolerant when override removed it", () => {
-    let state = initialWorldState("camp", "Test");
+    const state = initialWorldState("camp", "Test");
     state.entities["ent_t"] = creature("ent_t");
-    state = must(execute(state, env({ kind: "addEffect", target: "ent_t", effect: { slug: "frightened", value: 2 } }, "f"))).state;
-    const ended = must(execute(state, env({ kind: "endTurn", actor: "ent_t" }, "e")));
-    expect(effectValue(ended.state.entities["ent_t"]!, "frightened")).toBe(1);
-    const id = cf(ended.state.entities["ent_t"]).effects.find((effect) => effect.slug === "frightened")?.id;
+    cf(state.entities["ent_t"]).attributes = { frightened: 2 };
+    state.maps["world"]!.effects = [
+      ...state.maps["world"]!.effects,
+      {
+        id: "fx_fr",
+        slug: "frightened",
+        kind: "other",
+        duration: { kind: "unlimited" },
+        hooks: [
+          {
+            kind: "modifier",
+            reach: "map",
+            when: { attr: { slug: "frightened", present: true } },
+            mod: { slug: "frightened", type: "status", selector: "all-checks", value: { attr: "frightened", neg: true } },
+          },
+          {
+            kind: "timing",
+            at: "turnEnd",
+            reach: "map",
+            push: [{ kind: "adjustAttribute", params: { target: "$actor", slug: "frightened", by: -1 } }],
+          },
+        ],
+      },
+    ];
+    const ended = must(execute(state, env({ kind: "startActivity", activity: "end-turn", actor: "ent_t", targets: [] }, "e")));
+    expect(attributeNumber(ended.state.entities["ent_t"]!, "frightened")).toBe(1);
     const stripped = must(
-      execute(ended.state, env({ kind: "override", inner: { kind: "removeEffect", target: "ent_t", effectId: id } }, "ov")),
+      execute(
+        ended.state,
+        env({ kind: "override", inner: { kind: "setField", id: "ent_t", path: "fields.attributes", value: {} } }, "ov"),
+      ),
     );
-    const again = must(execute(stripped.state, env({ kind: "endTurn", actor: "ent_t" }, "e2")));
-    expect(hasEffect(again.state.entities["ent_t"]!, "frightened")).toBe(false);
+    const again = must(execute(stripped.state, env({ kind: "startActivity", activity: "end-turn", actor: "ent_t", targets: [] }, "e2")));
+    expect(hasAttribute(again.state.entities["ent_t"]!, "frightened")).toBe(false);
   });
 });
 
@@ -603,31 +633,31 @@ describe("damage command 0 HP", () => {
     state.entities["ent_w"] = creature("ent_w");
     cf(state.entities["ent_w"]).hp = { current: 8, temp: 0, max: 8 };
     const dead = must(execute(state, env({ kind: "damage", target: "ent_w", amount: 8, type: "slashing" }, "d")));
-    expect(hasEffect(dead.state.entities["ent_w"]!, "dead")).toBe(true);
+    expect(hasAttribute(dead.state.entities["ent_w"]!, "dead")).toBe(true);
 
     const n = initialWorldState("camp", "Test");
     n.entities["ent_w"] = creature("ent_w");
     cf(n.entities["ent_w"]).hp = { current: 8, temp: 0, max: 8 };
     const ko = must(execute(n, env({ kind: "damage", target: "ent_w", amount: 8, type: "bludgeoning", nonlethal: true }, "n")));
-    expect(hasEffect(ko.state.entities["ent_w"]!, "unconscious")).toBe(true);
+    expect(hasAttribute(ko.state.entities["ent_w"]!, "unconscious")).toBe(true);
 
     const pc = initialWorldState("camp", "Test");
     pc.entities["ent_p"] = creature("ent_p", { kind: "pc" });
     cf(pc.entities["ent_p"]).hp = { current: 5, temp: 0, max: 5 };
     const dying = must(execute(pc, env({ kind: "damage", target: "ent_p", amount: 5, type: "slashing" }, "p")));
-    expect(effectValue(dying.state.entities["ent_p"]!, "dying")).toBe(1);
+    expect(attributeNumber(dying.state.entities["ent_p"]!, "dying")).toBe(1);
 
     const zero = initialWorldState("camp", "Test");
     zero.entities["ent_w"] = creature("ent_w");
     cf(zero.entities["ent_w"]).hp = { current: 0, temp: 0, max: 8 };
     const again = must(execute(zero, env({ kind: "damage", target: "ent_w", amount: 1, type: "slashing" }, "z")));
-    expect(hasEffect(again.state.entities["ent_w"]!, "dead")).toBe(true);
+    expect(hasAttribute(again.state.entities["ent_w"]!, "dead")).toBe(true);
 
     const resist = initialWorldState("camp", "Test");
     resist.entities["ent_w"] = creature("ent_w", { resistances: [{ type: "fire", value: 10 }] });
     cf(resist.entities["ent_w"]).hp = { current: 1, temp: 0, max: 8 };
     const absorbed = must(execute(resist, env({ kind: "damage", target: "ent_w", amount: 4, type: "fire" }, "f")));
-    expect(hasEffect(absorbed.state.entities["ent_w"]!, "dead")).toBe(false);
+    expect(hasAttribute(absorbed.state.entities["ent_w"]!, "dead")).toBe(false);
     expect(cf(absorbed.state.entities["ent_w"]).hp.current).toBe(1);
   });
 });
@@ -638,10 +668,10 @@ describe("schema, fold, effective spell stats", () => {
     state.entities["ent_c"] = creature("ent_c", { spellcasting: { attack: 7, dc: 17 }, shield: { hardness: 5, hp: { current: 20, max: 20 } } });
     expect(effective(state, "ent_c", "spell-attack").value).toBe(7);
     expect(effective(state, "ent_c", "dc:spell").value).toBe(17);
-    const start = must(execute(state, env({ kind: "startTurn", actor: "ent_c" }, "st")));
+    const start = must(execute(state, env({ kind: "startActivity", activity: "start-turn", actor: "ent_c", targets: [] }, "st")));
     expect(canonicalJson(fold(state, start.events))).toBe(canonicalJson(start.state));
     expect(canonicalJson(normalizeState(applyInverseHistory(start.state, start.events, state.version)))).toBe(canonicalJson(state));
-    const raised = must(execute(start.state, env({ kind: "raiseShield", actor: "ent_c" }, "rs")));
+    const raised = must(execute(start.state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_c", targets: [] }, "rs")));
     expect(canonicalJson(fold(start.state, raised.events))).toBe(canonicalJson(raised.state));
   });
 });

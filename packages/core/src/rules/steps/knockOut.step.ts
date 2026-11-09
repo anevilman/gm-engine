@@ -1,7 +1,9 @@
-import type { Step, WorldState } from "../../types.ts";
-import { requireCreature } from "../actors.ts";
-import { knockOut } from "../consequences.ts";
+import { activityOf } from "../activity-def.ts";
+import { creatureOf, requireCreature } from "../actors.ts";
+import { hasAttribute } from "../../location.ts";
+import { writeAttribute } from "../effects.ts";
 import { DefaultStepOutput, defineStep, type StepRunCtx } from "../step-def.ts";
+import type { Step, WorldState } from "../../types.ts";
 
 function idOf(step: Step, actor: string): string {
   const target = typeof step.params["target"] === "string" ? step.params["target"] : undefined;
@@ -14,16 +16,39 @@ export default defineStep({
   output: DefaultStepOutput,
   preconditions: (state: WorldState, actor: string, step: Step) => requireCreature(state, idOf(step, actor)),
   run: (ctx: StepRunCtx) => {
-    const target = typeof ctx.step.params["target"] === "string" ? ctx.step.params["target"] : ctx.actor;
-    knockOut(ctx.session, target);
+    const target = idOf(ctx.step, ctx.actor);
+    const entity = creatureOf(ctx.writer.working, target);
+    if (!entity || hasAttribute(entity, "unconscious") || hasAttribute(entity, "dead")) {
+      return {
+        ok: true,
+        type: "stepSkipped",
+        payload: { kind: "stepSkipped", why: "knockOut does not apply", target },
+        output: { ok: true as const },
+        perceiverIds: [target],
+        actorEntityId: target,
+      };
+    }
+    const activity = activityOf(ctx.writer.working, ctx.activityId);
+    const apply = activity?.fields["applyDamage"] as { nonlethal?: boolean } | undefined;
+    const nonlethal = apply?.nonlethal === true || activity?.fields["nonlethal"] === true;
+    if (entity.kind === "pc" || entity.fields.hp.current > 0 || !nonlethal) {
+      return {
+        ok: true,
+        type: "stepSkipped",
+        payload: { kind: "stepSkipped", why: "knockOut does not apply", target },
+        output: { ok: true as const },
+        perceiverIds: [target],
+        actorEntityId: target,
+      };
+    }
+    const wrote = writeAttribute(ctx.writer, target, "unconscious", true, "attributes pinned, unconscious not added");
     return {
       ok: true,
-      type: "stepResolved",
-      payload: { kind: "stepResolved", step: ctx.step },
-      output: { ok: true as const },
+      type: wrote ? "knockedOut" : "stepSkipped",
+      payload: { kind: wrote ? "effectAdded" : "stepSkipped", target, reason: "knockOut" },
+      output: { ok: true as const, skipped: !wrote },
       perceiverIds: [target],
       actorEntityId: target,
-      emitted: true,
     };
   },
 });

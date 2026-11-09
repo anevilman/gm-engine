@@ -1,5 +1,5 @@
-import { defineActivity } from "../activity-def.ts";
-import { needsDecision } from "../step-builders.ts";
+import { defineActivity } from "../../rules/activity-def.ts";
+import { needsDecision } from "../../rules/step-builders.ts";
 import { catalogEffectSlugs } from "../test-content.ts";
 
 export default defineActivity({

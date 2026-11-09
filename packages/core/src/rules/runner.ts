@@ -1,6 +1,6 @@
 import type { Session } from "../draft.ts";
 import { resolveMapId } from "../location.ts";
-import { getActivityRegistry, getStepRegistry } from "../registry.ts";
+import { getActivityRegistry, getCommandRegistry, getStepRegistry } from "../registry.ts";
 import {
   WORLD_MAP_ID,
   type ActivityFields,
@@ -15,10 +15,12 @@ import {
   type StepKind,
   type WorldState,
 } from "../types.ts";
+import type { CommandDef } from "../commands/command-def.ts";
 import type { ActivityDef, ActivityView, RunResult } from "./activity-def.ts";
 import { activityOf, activityView, childrenOf, rootActivityId } from "./activity-def.ts";
 import { makeActivityEntity, nextActivityId } from "./activity-spawn.ts";
 import { expandAfter } from "./hooks/after.hook.ts";
+import { expandTiming } from "./hooks/timing.hook.ts";
 import { applyBefore } from "./hooks/before.hook.ts";
 import { reactionDecision } from "./hooks/reaction.hook.ts";
 import { hydrateAtoms } from "./hydrate.ts";
@@ -241,6 +243,13 @@ function applyRunResult(
 }
 
 function callRun(_entityId: string, view: ActivityView, step: number): RunResult {
+  if (view.kind === "command") {
+    const def = getCommandRegistry<CommandDef>().get(view.command ?? "");
+    if (!def?.steps) {
+      return { done: true };
+    }
+    return def.steps(view, step) ?? { done: true };
+  }
   const def = getActivityRegistry<ActivityDef>().get(view.kind);
   if (!def) {
     return { done: true };
@@ -446,6 +455,7 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   const skipIwr = alreadyResolved && resolved.params["afterIwr"] !== undefined;
   const before = applyBefore(session, activity.fields.actor, resolved, skipIwr);
   pending.queue[0] = { ...entry, step: { ...entry.step, params: resolved.params } };
+  let handlerPush: Step[] = [];
 
   if (!alreadyResolved) {
     const writer = session.begin();
@@ -493,6 +503,7 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
       });
     }
     result.afterCommit?.();
+    handlerPush = result.push ?? [];
   }
 
   const latest = activityOf(session.working, entry.activityId);
@@ -537,8 +548,16 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
     activityId: entry.activityId,
     parentId,
   });
-  if (afterSteps.length > 0) {
-    enqueue(pending, entry.activityId, afterSteps, entry.depth + 1, "front", session);
+  const timing =
+    resolved.kind === "turnStart" || resolved.kind === "turnEnd"
+      ? expandTiming(session.working, activity.fields.actor, resolved.kind, {
+          activityId: entry.activityId,
+          parentId,
+        })
+      : [];
+  const follow = [...handlerPush, ...timing, ...afterSteps];
+  if (follow.length > 0) {
+    enqueue(pending, entry.activityId, follow, entry.depth + 1, "front", session);
   }
   const rootAfter = activityOf(session.working, rootId);
   const ran = typeof rootAfter?.fields.stepsRun === "number" ? rootAfter.fields.stepsRun : 0;
@@ -639,7 +658,8 @@ export function removeActivityTree(session: Session, opts: QueueOpts, activityId
 }
 
 export interface BeginActivityArgs {
-  kind: ActivityKind;
+  kind: ActivityKind | "command" | string;
+  command?: string;
   actor: string;
   targets: string[];
   params?: Record<string, unknown>;
@@ -649,9 +669,15 @@ export interface BeginActivityArgs {
 }
 
 export function beginActivity(session: Session, opts: QueueOpts, args: BeginActivityArgs): { ok: true; activityId: string } | { ok: false; reason: RejectReason; detail: string } {
-  const def = getActivityRegistry<ActivityDef>().get(args.kind);
-  if (!def && args.kind !== "engine-steps") {
-    return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
+  if (args.kind === "command") {
+    if (!args.command) {
+      return { ok: false, reason: "schema", detail: "command-owned activity needs a command kind" };
+    }
+  } else {
+    const def = getActivityRegistry<ActivityDef>().get(args.kind);
+    if (!def) {
+      return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
+    }
   }
   const writer = session.begin();
   const activityId = nextActivityId(writer, session.cmdId);
@@ -661,6 +687,7 @@ export function beginActivity(session: Session, opts: QueueOpts, args: BeginActi
   const entity = makeActivityEntity({
     id: activityId,
     kind: args.kind,
+    command: args.command,
     actor: args.actor,
     targets: args.targets,
     parent: args.parent,
@@ -700,7 +727,14 @@ export function beginActivity(session: Session, opts: QueueOpts, args: BeginActi
   } else {
     emit(session, writer, opts, clonePending(pending), {
       type: "activityStarted",
-      payload: { kind: "activityStarted", activityId, activity: args.kind, actor: args.actor, targets: args.targets },
+      payload: {
+        kind: "activityStarted",
+        activityId,
+        activity: args.kind,
+        ...(args.command ? { command: args.command } : {}),
+        actor: args.actor,
+        targets: args.targets,
+      },
       eventCmdId: session.drafts.length === 0 ? session.cmdId : session.nextStepEventId(),
       perceiverMapIds: mapsFor(writer.working, [args.actor, ...args.targets]),
       actorEntityId: args.actor,

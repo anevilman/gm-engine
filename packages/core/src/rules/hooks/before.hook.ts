@@ -20,7 +20,7 @@ export function applyBefore(
   skipIwr: boolean,
 ): { fortune: FortuneMode } {
   const collected = collectEffects(session.working, involvedIds(step, actor));
-  const befores = matchingHooks(collected, "before", step, actor);
+  const befores = matchingHooks(collected, "before", step, actor, session.working);
   const fortune = fortuneMode(befores);
   if (step.kind !== "applyDamage" || typeof step.params["path"] === "string" || skipIwr) {
     return { fortune };

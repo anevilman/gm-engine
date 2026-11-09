@@ -1,14 +1,13 @@
 /**
- * M3/M3.2 fixtures. Hand-written data, not a spell system.
- * Slugs are prefixed `test-` except Raise a Shield (Remaster action name).
+ * Test-only effects and slugs. Not shipped.
  */
-import { CONDITIONS } from "./conditions.ts";
 import type { EffectInstance, Hook } from "../types.ts";
+import { RAISE_A_SHIELD as RAISE_A_SHIELD_SLUG, raiseAShieldEffect } from "../rules/core/raise-a-shield.ts";
+export const RAISE_A_SHIELD = RAISE_A_SHIELD_SLUG;
 
 export const TEST_VENOM_BOLT = "test-venom-bolt";
 export const TEST_RULING = "test-ruling";
 export const TEST_NAUSEATED = "test-nauseated";
-export const RAISE_A_SHIELD = "raise-a-shield";
 export const TEST_LOOP = "test-loop";
 export const TEST_FORTUNE = "test-fortune";
 export const TEST_MISFORTUNE = "test-misfortune";
@@ -25,24 +24,6 @@ export const TEST_REDIRECT_PARENT = "test-redirect-parent";
 const NAUSEATED_HOOKS: Hook[] = [
   { kind: "modifier", mod: { slug: TEST_NAUSEATED, type: "status", selector: "all-checks", value: "-$value" } },
   { kind: "modifier", mod: { slug: TEST_NAUSEATED, type: "status", selector: "all-dcs", value: "-$value" } },
-];
-
-const RAISE_HOOKS: Hook[] = [
-  { kind: "modifier", mod: { slug: RAISE_A_SHIELD, type: "circumstance", selector: "ac", value: 2 } },
-  {
-    kind: "reaction",
-    on: "rollDamage",
-    when: { self: "target", damageType: "physical" },
-    label: "Shield Block",
-    offer: [
-      { kind: "adjustActivity", params: { activity: "$activity", field: "rollDamage.total", op: "sub", value: "$value" } },
-      {
-        kind: "applyDamage",
-        params: { target: "$self", amount: "$remaining", type: "$damageType", path: "fields.shield.hp" },
-      },
-      { kind: "removeEffect", params: { target: "$self", slug: RAISE_A_SHIELD } },
-    ],
-  },
 ];
 
 const LOOP_HOOKS: Hook[] = [
@@ -185,14 +166,7 @@ export function instantiateTestNauseated(id: string, value: number, sourceEntity
 }
 
 export function instantiateRaiseAShield(id: string, hardness: number, bearer: string): EffectInstance {
-  return {
-    id,
-    slug: RAISE_A_SHIELD,
-    kind: "other",
-    value: hardness,
-    duration: { kind: "untilTurnStart", of: bearer },
-    hooks: JSON.parse(JSON.stringify(RAISE_HOOKS)) as Hook[],
-  };
+  return raiseAShieldEffect(id, hardness, bearer);
 }
 
 const SIMPLE: Record<string, Hook[]> = {
@@ -246,7 +220,7 @@ export const TEST_EFFECT_SLUGS = [
 ] as const;
 
 export function catalogEffectSlugs(): string[] {
-  return [...Object.keys(CONDITIONS), ...TEST_EFFECT_SLUGS];
+  return [...TEST_EFFECT_SLUGS];
 }
 
 export function normalizeSpellId(spell: string): string | null {

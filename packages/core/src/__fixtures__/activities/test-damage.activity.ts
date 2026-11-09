@@ -1,5 +1,5 @@
-import { defineActivity } from "../activity-def.ts";
-import { applyDamage, rollDamage } from "../step-builders.ts";
+import { defineActivity } from "../../rules/activity-def.ts";
+import { applyDamage, rollDamage } from "../../rules/step-builders.ts";
 
 /** Internal activity so `/damage` shares the reaction path (Shield Block on rollDamage). */
 export default defineActivity({

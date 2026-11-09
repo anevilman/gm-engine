@@ -1,7 +1,7 @@
 import type { Session } from "../../draft.ts";
 import type { CampaignPending, Step, StepKind } from "../../types.ts";
 import { DefaultStepOutput, defineStep, type StepRunCtx } from "../step-def.ts";
-import { catalogEffectSlugs } from "../test-content.ts";
+
 
 export function pauseFromNeedsDecision(
   session: Session,
@@ -10,7 +10,7 @@ export function pauseFromNeedsDecision(
   activityId: string,
 ): NonNullable<CampaignPending["paused"]> {
   const params = step.params;
-  const allowed = Array.isArray(params["allowed"]) ? (params["allowed"] as StepKind[]) : (catalogEffectSlugs() as unknown as StepKind[]);
+  const allowed = Array.isArray(params["allowed"]) ? (params["allowed"] as StepKind[]) : [];
   const decider = (params["decider"] as { kind: "gm" } | { kind: "controller"; entity: string } | undefined) ?? { kind: "gm" as const };
   return {
     activityId,

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import "../registry.generated.ts";
 import { canonicalJson } from "../canonical.ts";
 import { execute } from "../execute.ts";
@@ -14,7 +14,7 @@ import { findSeed } from "./scripted-seed.ts";
 import type { StepDef } from "./step-def.ts";
 import strike from "./activities/strike.activity.ts";
 import powerAttack from "./activities/power-attack.activity.ts";
-import venom from "./activities/test-venom-bolt.activity.ts";
+import venom from "../__fixtures__/activities/test-venom-bolt.activity.ts";
 import raise from "./activities/raise-a-shield.activity.ts";
 import {
   TEST_CANCEL_PARENT,
@@ -25,7 +25,8 @@ import {
   TEST_WRITE_DEGREE_A,
   TEST_WRITE_DEGREE_B,
   instantiateTestEffect,
-} from "./test-content.ts";
+} from "../__fixtures__/test-content.ts";
+import { installTestFixtures, restoreTestFixtures } from "../__fixtures__/with-test-activities.ts";
 
 function env(command: unknown, cmdId: string): CommandEnvelope {
   return {
@@ -182,6 +183,9 @@ function outputOn(events: Extract<CommandResult, { ok: true }>["events"], key: s
   return undefined;
 }
 
+beforeAll(() => installTestFixtures());
+afterAll(() => restoreTestFixtures());
+
 describe("run(a, step) per index", () => {
   test("strike indexes", () => {
     const a = {
@@ -270,7 +274,8 @@ describe("named outputs", () => {
     const session = new Session("out", state, false);
     const roll = { who: "ent_f", stat: "attack:longsword", vs: { target: "ent_g", dc: "ac" } };
     const begun = beginActivity(session, { actor: "ent_f", rootSeq: 1 }, {
-      kind: "engine-steps",
+      kind: "command",
+      command: "roll",
       actor: "ent_f",
       targets: ["ent_g"],
       prepared: [

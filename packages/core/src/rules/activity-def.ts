@@ -15,7 +15,8 @@ import { creatureActions } from "./effects.ts";
 
 export interface ActivityView {
   id: EntityId;
-  kind: ActivityKind;
+  kind: ActivityKind | "command" | string;
+  command?: string;
   actor: EntityId;
   targets: EntityId[];
   /** First target, if any. */
@@ -40,6 +41,8 @@ export interface ActivityView {
   nonlethal?: boolean;
   mode?: string;
   redirectTo?: unknown;
+  encounterOrder?: string[];
+  encounterTurnIndex?: number;
 }
 
 export type RunResult = { do: Step[]; next: number } | { do?: Step[]; done: true };
@@ -52,7 +55,7 @@ export interface ActivityQuery {
 }
 
 export interface ActivityDef {
-  kind: ActivityKind;
+  kind: string;
   cost?: ActivityCost;
   traits?: string[];
   requirements?: (q: ActivityQuery) => true | string;

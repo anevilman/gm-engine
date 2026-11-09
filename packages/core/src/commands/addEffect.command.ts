@@ -1,16 +1,50 @@
 import { applyAddEffect } from "../rules/effects.ts";
-import { beginActivity, runQueue } from "../rules/runner.ts";
+import { runQueue } from "../rules/runner.ts";
 import { finishQueue, reject, runPatches, runQueueSession, stampRoot, targetPerceivers } from "../runtime.ts";
+import { beginCommandActivity } from "./activity-command.ts";
 import { defineCommand } from "./command-def.ts";
+import { resolveBearer } from "./slash-default.ts";
 
 export default defineCommand({
   kind: "addEffect",
+  slash: {
+    usage: "/addEffect <bearer> <slug> [value]",
+    parse: (tokens, state) => {
+      const entityTok = tokens[0];
+      const slug = tokens[1];
+      if (!entityTok || !slug) {
+        return { ok: false, detail: "missing bearer or slug" };
+      }
+      const who = resolveBearer(state, entityTok);
+      if (!who.ok) {
+        return who;
+      }
+      if (slug.startsWith("{")) {
+        try {
+          const effect = JSON.parse(slug) as { slug: string; value?: number };
+          return { ok: true, command: { kind: "addEffect", target: who.id, effect } };
+        } catch {
+          return { ok: false, detail: "effect JSON is invalid" };
+        }
+      }
+      const valueTok = tokens[2];
+      const effect: { slug: string; value?: number } = { slug };
+      if (valueTok !== undefined) {
+        const value = Number(valueTok);
+        if (!Number.isFinite(value)) {
+          return { ok: false, detail: "effect value must be a number" };
+        }
+        effect.value = value;
+      }
+      return { ok: true, command: { kind: "addEffect", target: who.id, effect } };
+    },
+  },
   run: (ctx) => {
     const command = ctx.command;
     if (!ctx.asOverride) {
       const session = runQueueSession(ctx);
       const rootSeq = ctx.state.version + 1;
-      const begun = beginActivity(
+      const begun = beginCommandActivity(
         session,
         stampRoot(
           {
@@ -27,7 +61,7 @@ export default defineCommand({
           ctx.authority,
         ),
         {
-          kind: "engine-steps",
+          command: "addEffect",
           actor: command.target,
           targets: [command.target],
           prepared: [{ kind: "addEffect", params: { target: command.target, effect: command.effect } }],

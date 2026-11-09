@@ -9,7 +9,9 @@ import type {
   Selector,
   WorldState,
 } from "../types.ts";
-import { effectLabel } from "./conditions.ts";
+import { attributeNumber } from "../location.ts";
+import { effectLabel } from "./effects.ts";
+import { whenMatches } from "./hooks.ts";
 import { collectHooks } from "./scope.ts";
 
 interface ResolvedMod {
@@ -91,12 +93,21 @@ function baseFor(entity: CreatureEntity, inner: string): number {
   return 0;
 }
 
-function resolveValue(raw: number | "$value" | "-$value", effectValue: number | undefined): number {
+function resolveValue(
+  raw: number | "$value" | "-$value" | { attr: string },
+  effectValue: number | undefined,
+  entity: CreatureEntity,
+): number {
   if (raw === "$value") {
     return effectValue ?? 0;
   }
   if (raw === "-$value") {
     return -(effectValue ?? 0);
+  }
+  if (typeof raw === "object" && raw && "attr" in raw) {
+    const spec = raw as { attr: string; neg?: boolean };
+    const n = attributeNumber(entity, spec.attr);
+    return spec.neg === true ? -n : n;
   }
   return raw;
 }
@@ -128,11 +139,15 @@ function foreignFrom(state: WorldState, item: ReturnType<typeof collectHooks>[nu
 
 function collect(state: WorldState, entity: CreatureEntity, wanted: Set<string>): ResolvedMod[] {
   const out: ResolvedMod[] = [];
+  const dummyStep = { kind: "attackRoll" as const, params: { who: entity.id, target: entity.id } };
   for (const item of collectHooks(state, [entity.id])) {
     if (item.hook.kind !== "modifier") {
       continue;
     }
     if (!wanted.has(item.hook.mod.selector)) {
+      continue;
+    }
+    if (!whenMatches(item.hook.when, { actor: entity.id, appliesTo: item.appliesToAll, step: dummyStep, state })) {
       continue;
     }
     const own = item.bearer.kind === "entity" && item.bearer.id === entity.id && (item.hook.reach ?? "self") === "self";
@@ -141,7 +156,7 @@ function collect(state: WorldState, entity: CreatureEntity, wanted: Set<string>)
       slug: item.hook.mod.slug,
       type: item.hook.mod.type,
       selector: item.hook.mod.selector,
-      value: resolveValue(item.hook.mod.value, item.effect.value),
+      value: resolveValue(item.hook.mod.value, item.effect.value, entity),
       from: own ? effectLabel(item.effect) : (foreign?.from ?? effectLabel(item.effect)),
     };
     if (foreign) {

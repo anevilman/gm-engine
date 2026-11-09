@@ -6,11 +6,76 @@ import { hydrateAtoms } from "../rules/hydrate.ts";
 import { resolveParams } from "../rules/placeholders.ts";
 import { runQueue, validateAtom } from "../rules/runner.ts";
 import { creatureOf, finalize, finishQueue, reject, stampRoot, unique } from "../runtime.ts";
+import { StepAtomSchema } from "../state.ts";
 import type { CampaignPending, Step, StepAtom } from "../types.ts";
 import { defineCommand } from "./command-def.ts";
 
 export default defineCommand({
   kind: "resolveDecision",
+  slash: {
+    usage: "/resolveDecision <optionId | [step atoms]> [rootSeq=N] [decisionId=X]",
+    parse: (tokens) => {
+      const first = tokens[0];
+      if (!first) {
+        return { ok: false, detail: "missing answer" };
+      }
+      let kvStart = 1;
+      const answer: { optionId: string } | { steps: import("../types.ts").StepAtom[] } | null = (() => {
+        if (first.startsWith("[")) {
+          kvStart = 1;
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(first) as unknown;
+          } catch {
+            return null;
+          }
+          const raw = Array.isArray(parsed) ? parsed : [parsed];
+          const steps = [];
+          for (const item of raw) {
+            const checked = StepAtomSchema.safeParse(item);
+            if (!checked.success) {
+              return null;
+            }
+            steps.push(checked.data as import("../types.ts").StepAtom);
+          }
+          return { steps };
+        }
+        return { optionId: first };
+      })();
+      if (!answer) {
+        return { ok: false, detail: "invalid answer" };
+      }
+      let rootSeq: number | undefined;
+      let decisionId: string | undefined;
+      for (const tok of tokens.slice(kvStart)) {
+        const eq = tok.indexOf("=");
+        if (eq < 1) {
+          return { ok: false, detail: `unexpected ${tok}` };
+        }
+        const key = tok.slice(0, eq);
+        const value = tok.slice(eq + 1);
+        if (key === "rootSeq") {
+          rootSeq = Number(value);
+          if (!Number.isInteger(rootSeq) || rootSeq < 0) {
+            return { ok: false, detail: "rootSeq must be a non-negative integer" };
+          }
+        } else if (key === "decisionId") {
+          decisionId = value;
+        } else {
+          return { ok: false, detail: `unknown field ${key}` };
+        }
+      }
+      return {
+        ok: true,
+        command: {
+          kind: "resolveDecision",
+          answer,
+          ...(rootSeq !== undefined ? { rootSeq } : {}),
+          ...(decisionId !== undefined ? { decisionId } : {}),
+        },
+      };
+    },
+  },
   run: (ctx) => {
     const command = ctx.command;
     const pending = ctx.state.pending;
@@ -19,7 +84,11 @@ export default defineCommand({
     }
     const activity = activityOf(ctx.state, pending.paused.activityId);
     const rootSeq = activity?.fields.rootSeq ?? 0;
-    if (rootSeq !== command.rootSeq || pending.paused.decision.id !== command.decisionId) {
+    const decisionId = pending.paused.decision.id;
+    if (command.rootSeq !== undefined && command.rootSeq !== rootSeq) {
+      return reject("badDecision", "decision does not match the pending action");
+    }
+    if (command.decisionId !== undefined && command.decisionId !== decisionId) {
       return reject("badDecision", "decision does not match the pending action");
     }
     const decision = pending.paused.decision;
@@ -119,7 +188,7 @@ export default defineCommand({
     writer.set(["pending"], next.queue.length > 0 || next.paused ? next : null);
     session.commit(writer, {
       type: "decisionResolved",
-      payload: { kind: "decisionResolved", decisionId: command.decisionId, answer: command.answer },
+      payload: { kind: "decisionResolved", decisionId, answer: command.answer },
       eventCmdId: ctx.env.cmdId,
       perceiverMapIds: unique([resolveMapId(writer.working, activity?.fields.actor ?? "")]),
       actorEntityId: activity?.fields.actor,

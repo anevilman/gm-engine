@@ -1,6 +1,6 @@
 import { resolveMapId } from "../location.ts";
 import { isCreature } from "../location.ts";
-import type { ActivityKind } from "../types.ts";
+import type { ActivityKind, CommandResult, Step } from "../types.ts";
 import {
   activityQuery,
   actorCanAct,
@@ -9,15 +9,40 @@ import {
   type ActivityDef,
 } from "../rules/activity-def.ts";
 import { getActivityRegistry } from "../registry.ts";
-import { beginActivity, runQueue } from "../rules/runner.ts";
+import { beginActivity, runQueue, type QueueOpts } from "../rules/runner.ts";
 import { finishQueue, reject, runQueueSession, stampRoot, unique } from "../runtime.ts";
-import type { CommandResult } from "../types.ts";
+import type { Session } from "../draft.ts";
 import type { CommandRunCtx } from "./command-def.ts";
+
+export function beginCommandActivity(
+  session: Session,
+  opts: QueueOpts,
+  args: {
+    command: string;
+    actor: string;
+    targets: string[];
+    params?: Record<string, unknown>;
+    parent?: string;
+    prepared?: Step[];
+    preparedDone?: boolean;
+  },
+): { ok: true; activityId: string } | { ok: false; reason: import("../types.ts").RejectReason; detail: string } {
+  return beginActivity(session, opts, {
+    kind: "command",
+    command: args.command,
+    actor: args.actor,
+    targets: args.targets,
+    params: args.params,
+    parent: args.parent,
+    prepared: args.prepared,
+    preparedDone: args.preparedDone,
+  });
+}
 
 export function launchActivity(
   ctx: CommandRunCtx,
   args: {
-    kind: ActivityKind;
+    kind: ActivityKind | string;
     actor: string;
     targets: string[];
     params?: Record<string, unknown>;
@@ -72,6 +97,10 @@ export function launchActivity(
   const params: Record<string, unknown> = { ...(args.params ?? {}) };
   if (isCreature(actorEntity) && (args.kind === "strike" || args.kind === "power-attack")) {
     params["strikes"] = actorEntity.fields.strikes;
+  }
+  if (args.kind === "end-turn" && ctx.state.encounter) {
+    params["encounterOrder"] = ctx.state.encounter.order;
+    params["encounterTurnIndex"] = ctx.state.encounter.turnIndex;
   }
   const session = runQueueSession(ctx);
   const rootSeq = ctx.state.version + 1;

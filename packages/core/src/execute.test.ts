@@ -259,7 +259,7 @@ describe("execute world commands", () => {
     );
     const wolf = zeroed.state.entities["ent_creature"];
     expect(wolf?.kind === "creature" && wolf.fields.hp.current).toBe(0);
-    expect(wolf?.kind === "creature" && wolf.fields.effects.some((effect) => effect.slug === "dead")).toBe(false);
+    expect(wolf?.kind === "creature" && wolf.fields.attributes?.["dead"] === true).toBe(false);
 
     const negative = execute(
       state,
@@ -303,7 +303,7 @@ describe("execute world commands", () => {
     state = { ...state, entities: { ent_pc: pc("ent_pc", 12) } };
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_pc" }, "k")));
     const body = killed.state.entities["ent_pc"];
-    expect(body?.kind === "pc" && body.fields.effects.some((effect) => effect.slug === "dead")).toBe(true);
+    expect(body?.kind === "pc" && body.fields.attributes?.["dead"] === true).toBe(true);
 
     const pinned = must(execute(state, env({ kind: "pin", id: "ent_pc", path: "fields.hp.current" }, "pin")));
     const aiWrite = execute(

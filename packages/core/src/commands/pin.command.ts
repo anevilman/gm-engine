@@ -1,9 +1,25 @@
 import { resolveMapId } from "../location.ts";
 import { reject, runPatches, splitPath, unique } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
+import { resolveEntity } from "./slash-default.ts";
 
 export default defineCommand({
   kind: "pin",
+  slash: {
+    usage: "/pin <entity> <path>",
+    parse: (tokens, state) => {
+      const entityTok = tokens[0];
+      const path = tokens[1];
+      if (!entityTok || !path) {
+        return { ok: false, detail: "missing entity or path" };
+      }
+      const who = resolveEntity(state, entityTok);
+      if (!who.ok) {
+        return who;
+      }
+      return { ok: true, command: { kind: "pin", id: who.entity.id, path } };
+    },
+  },
   run: (ctx) =>
     runPatches(ctx, (writer) => {
       const command = ctx.command;

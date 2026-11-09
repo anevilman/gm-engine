@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type { Step, WorldState } from "../../types.ts";
 import { creatureOf, requireCreature } from "../actors.ts";
-import { afterDamage } from "../consequences.ts";
-import { applyDamage as writeDamage, type DamageResult } from "../damage.ts";
+import { applyDamage as writeDamage } from "../damage.ts";
 import { defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
 
 function idOf(step: Step, actor: string): string {
@@ -15,6 +14,8 @@ export const ApplyDamageOutput = z
   .object({
     applied: z.number(),
     skipped: z.boolean(),
+    crit: z.boolean().optional(),
+    nonlethal: z.boolean().optional(),
   })
   .passthrough();
 
@@ -89,7 +90,7 @@ export default defineStep({
       return rejectHalt("unknownRef", applied.detail);
     }
     const skipped = ctx.writer.skipped.some((item) => item.path.includes("hp"));
-    const output = { applied: applied.amount, skipped };
+    const output = { applied: applied.amount, skipped, crit, nonlethal };
     const payload: Record<string, unknown> = {
       kind: "damageDealt",
       target,
@@ -112,9 +113,6 @@ export default defineStep({
       output,
       perceiverIds: [target],
       actorEntityId: target,
-      afterCommit: () => {
-        afterDamage(ctx.session, applied as DamageResult);
-      },
     };
   },
 });

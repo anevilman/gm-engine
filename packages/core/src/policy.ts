@@ -15,14 +15,7 @@ const PLAYER_ONLY = new Set<Command["kind"]>([
   "cancelAction",
 ]);
 
-const ENGINE_ACTIONS = new Set<Command["kind"]>([
-  "startActivity",
-  "castSpell",
-  "raiseShield",
-  "damage",
-  "startTurn",
-  "endTurn",
-]);
+const ENGINE_ACTIONS = new Set<Command["kind"]>(["startActivity", "damage"]);
 
 const SENSELESS_OVERRIDE = new Set<Command["kind"]>(["say", "narrate", "roll", "rollCheck"]);
 

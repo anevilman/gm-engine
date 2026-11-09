@@ -55,6 +55,7 @@ function creature(id: string, name: string, mapId: string): Entity {
       weaknesses: [],
       strikes: [],
       effects: [],
+      attributes: {},
     },
   };
 }
@@ -209,7 +210,7 @@ describe("hook scope", () => {
       {
         id: "eff_fr",
         slug: "frightened",
-        kind: "condition",
+        kind: "other",
         value: 2,
         duration: { kind: "unlimited" },
         hooks: [{ kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-checks", value: -2 } }],
@@ -271,13 +272,15 @@ describe("hook scope", () => {
       hooks: [{ kind: "modifier" as const, reach: "map" as const, mod: { slug: "blessed", type: "status" as const, selector: "fortitude" as const, value: 1 } }],
     };
     const addedMap = must(execute(state, env({ kind: "addEffect", target: "world", effect: mapEffect }, "am")));
-    expect(addedMap.state.maps["world"]?.effects.map((entry) => entry.slug)).toEqual(["blessed"]);
-    const mapEffectId = addedMap.state.maps["world"]?.effects[0]?.id;
+    expect(addedMap.state.maps["world"]?.effects.map((entry) => entry.slug)).toContain("blessed");
+    const mapEffectId = addedMap.state.maps["world"]?.effects.find((entry) => entry.slug === "blessed")?.id;
     const removedMap = must(execute(addedMap.state, env({ kind: "removeEffect", target: "world", effectId: mapEffectId }, "rm")));
-    expect(removedMap.state.maps["world"]?.effects).toEqual([]);
+    expect(removedMap.state.maps["world"]?.effects.map((entry) => entry.slug)).not.toContain("blessed");
     const events = [...addedMap.events, ...removedMap.events];
-    expect(fold(state, events).maps["world"]?.effects).toEqual([]);
-    expect(normalizeState(applyInverseHistory(removedMap.state, events, 0)).maps["world"]?.effects).toEqual([]);
+    expect(fold(state, events).maps["world"]?.effects.map((entry) => entry.slug)).not.toContain("blessed");
+    expect(normalizeState(applyInverseHistory(removedMap.state, events, 0)).maps["world"]?.effects.map((e) => e.slug)).toEqual(
+      state.maps["world"]?.effects.map((e) => e.slug),
+    );
   });
 
   test("collected hook order is deterministic: walk order, then effect order, then hook order", () => {

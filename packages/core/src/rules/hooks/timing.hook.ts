@@ -1,7 +1,9 @@
 import type { EffectInstance, Step, WorldState } from "../../types.ts";
 import { hydrateAtoms } from "../hydrate.ts";
 import { defineHook } from "../hook-def.ts";
+import { collectEffects, matchingHooks } from "../hooks.ts";
 import { resolveParams } from "../placeholders.ts";
+import { stepPlaceholderCtx } from "../step-ctx.ts";
 
 export interface ExpiringEffect {
   entityId: string;
@@ -66,6 +68,36 @@ export function timingSteps(
     }
   }
   return steps;
+}
+
+export function expandTiming(
+  state: WorldState,
+  actor: string,
+  point: "turnStart" | "turnEnd",
+  extra?: { activityId?: string; parentId?: string },
+): Step[] {
+  const step: Step = { kind: point === "turnStart" ? "turnStart" : "turnEnd", params: { who: actor, target: actor } };
+  const collected = collectEffects(state, [actor]);
+  const matched = matchingHooks(collected, "timing", step, actor, state).filter((item) => item.hook.at === point);
+  const out: Step[] = [];
+  for (const item of matched) {
+    const self = item.bearer.kind === "map" ? item.appliesTo : item.entityId;
+    const hydrated = hydrateAtoms(item.hook.push);
+    for (const child of hydrated) {
+      child.params = resolveParams(
+        child.params,
+        stepPlaceholderCtx(state, actor, child, {
+          self,
+          effect: item.effect,
+          activityId: extra?.activityId,
+          parentId: extra?.parentId,
+          target: actor,
+        }),
+      );
+      out.push(child);
+    }
+  }
+  return out;
 }
 
 export default defineHook({ kind: "timing" });

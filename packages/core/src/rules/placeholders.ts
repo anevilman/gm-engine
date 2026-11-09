@@ -36,6 +36,11 @@ export function resolveParams(params: Record<string, unknown>, ctx: PlaceholderC
   return out;
 }
 
+function isAttrRef(value: object): value is { attr: string; neg?: boolean } {
+  const record = value as { attr?: unknown; neg?: unknown };
+  return typeof record.attr === "string" && (record.neg === undefined || typeof record.neg === "boolean");
+}
+
 function resolveDeep(value: unknown, ctx: PlaceholderCtx): unknown {
   if (typeof value === "string") {
     return resolvePlaceholder(value, ctx);
@@ -44,6 +49,9 @@ function resolveDeep(value: unknown, ctx: PlaceholderCtx): unknown {
     return value.map((item) => resolveDeep(item, ctx));
   }
   if (value !== null && typeof value === "object") {
+    if (isAttrRef(value)) {
+      return resolvePlaceholder("{attr}", { ...ctx, attrSlug: value.attr });
+    }
     const record = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(record)) {

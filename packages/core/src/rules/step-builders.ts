@@ -151,6 +151,39 @@ export function startDying(target: string, extra?: { as?: string; crit?: boolean
   return withAs({ kind: "startDying", params }, extra);
 }
 
+export function setAttribute(
+  target: string,
+  slug: string,
+  value: number | boolean,
+  extra?: { as?: string },
+): Step {
+  return withAs({ kind: "setAttribute", params: { target, slug, value } }, extra);
+}
+
+export function adjustAttribute(target: string, slug: string, by: number, extra?: { as?: string }): Step {
+  return withAs({ kind: "adjustAttribute", params: { target, slug, by } }, extra);
+}
+
+export function leaveInitiative(target: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "leaveInitiative", params: { target } }, extra);
+}
+
+export function turnStart(who: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "turnStart", params: { who } }, extra);
+}
+
+export function turnEnd(who: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "turnEnd", params: { who } }, extra);
+}
+
+export function expireEffects(who: string, at: "turnStart" | "turnEnd", extra?: { as?: string }): Step {
+  return withAs({ kind: "expireEffects", params: { who, at } }, extra);
+}
+
+export function resetActions(who: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "resetActions", params: { who } }, extra);
+}
+
 export function adjustEffect(target: string, extra: { slug?: string; effectId?: string; by: number; as?: string }): Step {
   const params: Record<string, unknown> = { target, by: extra.by };
   if (extra.slug !== undefined) {
@@ -178,9 +211,16 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   adjustEffect,
   adjustActivity,
   startActivity,
+  setAttribute,
+  adjustAttribute,
   startDying,
   knockOut,
   die,
+  leaveInitiative,
+  turnStart,
+  turnEnd,
+  expireEffects,
+  resetActions,
   reaction,
   needsDecision,
 };

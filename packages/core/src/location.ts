@@ -103,17 +103,31 @@ export function effectValue(entity: Entity, slug: string): number | undefined {
   return entity.fields.effects.find((effect) => effect.slug === slug)?.value;
 }
 
-/** @deprecated alias of hasEffect */
-export function hasCondition(entity: Entity, slug: string): boolean {
-  return hasEffect(entity, slug);
+export function attributeOf(entity: Entity, slug: string): number | boolean | undefined {
+  if (!isCreature(entity)) {
+    return undefined;
+  }
+  return entity.fields.attributes?.[slug];
 }
 
-export function conditionValue(entity: Entity, slug: string): number | undefined {
-  return effectValue(entity, slug);
+export function hasAttribute(entity: Entity, slug: string): boolean {
+  const value = attributeOf(entity, slug);
+  if (value === true) {
+    return true;
+  }
+  return typeof value === "number" && value > 0;
+}
+
+export function attributeNumber(entity: Entity, slug: string): number {
+  const value = attributeOf(entity, slug);
+  if (typeof value === "number") {
+    return value;
+  }
+  return value === true ? 1 : 0;
 }
 
 export function isUnconsciousOrDead(entity: Entity): boolean {
-  return hasEffect(entity, "unconscious") || hasEffect(entity, "dead");
+  return hasAttribute(entity, "unconscious") || hasAttribute(entity, "dead");
 }
 
 export function perceiversFor(

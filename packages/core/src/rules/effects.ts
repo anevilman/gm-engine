@@ -1,8 +1,9 @@
 import type { DraftWriter } from "../draft.ts";
 import { isCreature } from "../location.ts";
-import type { AddEffectSpec, CreatureEntity, EffectInstance, WorldState } from "../types.ts";
-import { instantiateCondition, isConditionSlug } from "./conditions.ts";
-import { instantiateTestEffect, RAISE_A_SHIELD } from "./test-content.ts";
+import { assertHookOn } from "../registry.ts";
+import { EffectInstanceSchema } from "../state.ts";
+import type { AddEffectSpec, CreatureEntity, EffectInstance, Hook, WorldState } from "../types.ts";
+import { RAISE_A_SHIELD, raiseAShieldEffect } from "./core/raise-a-shield.ts";
 
 function creatureOf(state: WorldState, id: string): CreatureEntity | undefined {
   const entity = state.entities[id];
@@ -52,6 +53,31 @@ function isShorthand(effect: AddEffectSpec): effect is { slug: string; value?: n
   return "slug" in effect && !("hooks" in effect) && !("kind" in effect) && !("duration" in effect);
 }
 
+let fixtureBuilder: ((id: string, slug: string, value?: number, bearer?: string) => EffectInstance | null) | null = null;
+
+export function installFixtureEffects(
+  builder: ((id: string, slug: string, value?: number, bearer?: string) => EffectInstance | null) | null,
+): void {
+  fixtureBuilder = builder;
+}
+
+export function effectLabel(effect: { slug: string; value?: number }): string {
+  return effect.value === undefined ? effect.slug : `${effect.slug} ${effect.value}`;
+}
+
+function validateHookOns(hooks: readonly Hook[], source: string): { ok: true } | { ok: false; detail: string } {
+  try {
+    for (const hook of hooks) {
+      if ("on" in hook && typeof hook.on === "string") {
+        assertHookOn(hook.on, source);
+      }
+    }
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+  return { ok: true };
+}
+
 export function buildEffect(
   spec: AddEffectSpec | string,
   id: string,
@@ -66,18 +92,26 @@ export function buildEffect(
   }
   if (isShorthand(spec)) {
     const value = valueOverride ?? spec.value;
-    if (isConditionSlug(spec.slug)) {
-      return { ok: true, effect: instantiateCondition(id, spec.slug, value) };
+    if (spec.slug === RAISE_A_SHIELD) {
+      return { ok: true, effect: raiseAShieldEffect(id, value ?? 0, bearer ?? "") };
     }
-    const test = instantiateTestEffect(id, spec.slug, value, bearer);
-    if (test) {
-      return { ok: true, effect: test };
+    const fixture = fixtureBuilder?.(id, spec.slug, value, bearer);
+    if (fixture) {
+      return { ok: true, effect: fixture };
     }
-    return { ok: false, detail: `unknown condition ${spec.slug}` };
+    return { ok: false, detail: `unknown effect ${spec.slug}` };
   }
   const incoming: EffectInstance = { ...(spec as Omit<EffectInstance, "id">), id };
   if (valueOverride !== undefined) {
     incoming.value = valueOverride;
+  }
+  const parsed = EffectInstanceSchema.safeParse(incoming);
+  if (!parsed.success) {
+    return { ok: false, detail: parsed.error.issues.map((issue) => issue.message).join("; ") };
+  }
+  const hooksOk = validateHookOns(incoming.hooks, incoming.slug);
+  if (!hooksOk.ok) {
+    return hooksOk;
   }
   return { ok: true, effect: incoming };
 }
@@ -97,15 +131,16 @@ export function applyAddEffect(
   if (typeof spec === "string" && spec === RAISE_A_SHIELD && entity?.fields.shield) {
     valueOverride = valueOverride ?? entity.fields.shield.hardness;
   }
+  if (typeof spec !== "string" && isShorthand(spec) && spec.slug === RAISE_A_SHIELD && entity?.fields.shield) {
+    valueOverride = valueOverride ?? entity.fields.shield.hardness;
+  }
   const built = buildEffect(spec, effectId, valueOverride, target);
   if (!built.ok) {
     return { ok: false, reason: "schema", detail: built.detail };
   }
   const incoming = built.effect;
-  const valuedCondition =
-    (incoming.kind === "condition" && isConditionSlug(incoming.slug) && incoming.value !== undefined) ||
-    (incoming.slug === "test-nauseated" && incoming.value !== undefined);
-  if (valuedCondition) {
+  const valued = typeof incoming.value === "number";
+  if (valued) {
     const existing = bearer.effects.find((effect) => effect.slug === incoming.slug);
     if (existing) {
       const from = existing.value ?? 0;
@@ -171,7 +206,6 @@ export function applyAdjustEffect(
     which.effectId ? effect.id === which.effectId : which.slug ? effect.slug === which.slug : false,
   );
   if (!found) {
-    // Tolerant: override already removed it.
     return {
       ok: true,
       type: "stepSkipped",
@@ -202,6 +236,25 @@ export function applyAdjustEffect(
 }
 
 export function creatureActions(entity: CreatureEntity): { left: number; reaction: boolean } {
-  // M5 will move this onto the encounter turn. Absent fields mean a full complement.
   return entity.fields.actions ?? { left: 3, reaction: true };
+}
+
+export function writeAttribute(
+  writer: DraftWriter,
+  target: string,
+  slug: string,
+  value: number | boolean | undefined,
+  note: string,
+): boolean {
+  const entity = creatureOf(writer.working, target);
+  if (!entity) {
+    return false;
+  }
+  const next = { ...entity.fields.attributes };
+  if (value === undefined || value === false || value === 0) {
+    delete next[slug];
+  } else {
+    next[slug] = value;
+  }
+  return writer.engineSet(target, "fields.attributes", next, note);
 }

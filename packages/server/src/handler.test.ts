@@ -24,7 +24,8 @@ describe("http handler", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { kinds: string[] };
     expect(body.kinds).toContain("strike");
-    expect(body.kinds).toContain("test-venom-bolt");
+    expect(body.kinds).toContain("start-turn");
+    expect(body.kinds).not.toContain("test-venom-bolt");
   });
 
   test("GET /health", async () => {

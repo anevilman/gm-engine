@@ -1,6 +1,5 @@
 import type { Step, StepAtom, WorldState } from "../../types.ts";
-import { bearerExists, creatureOf } from "../actors.ts";
-import { afterDeadAdded, afterDyingChanged } from "../consequences.ts";
+import { bearerExists } from "../actors.ts";
 import { applyAddEffect } from "../effects.ts";
 import { DefaultStepOutput, defineStep, rejectHalt, type StepRunCtx } from "../step-def.ts";
 
@@ -49,16 +48,6 @@ export default defineStep({
       output: { ok: true as const },
       perceiverIds: [target],
       actorEntityId: target,
-      afterCommit: () => {
-        const entity = creatureOf(ctx.session.working, target);
-        if (!entity) {
-          return;
-        }
-        if (entity.fields.effects.some((effect) => effect.slug === "dead")) {
-          afterDeadAdded(ctx.session, target);
-        }
-        afterDyingChanged(ctx.session, target);
-      },
     };
   },
 });

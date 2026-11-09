@@ -34,7 +34,7 @@ export function reactionDecision(
     return null;
   }
   const collected = collectEffects(session.working, involvedIds(step, actor));
-  let reactions = matchingHooks(collected, "reaction", step, actor);
+  let reactions = matchingHooks(collected, "reaction", step, actor, session.working);
   const consumed = new Set(pending.consumedReactionEffects ?? []);
   reactions = reactions.filter((item) => !consumed.has(item.effect.id));
   reactions = reactions.filter((item) => {

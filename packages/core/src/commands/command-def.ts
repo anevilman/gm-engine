@@ -1,3 +1,4 @@
+import type { ActivityView, RunResult } from "../rules/activity-def.ts";
 import type { Authority, Command, CommandEnvelope, CommandResult, Visibility, WorldState } from "../types.ts";
 
 export interface CommandRunCtx {
@@ -9,17 +10,33 @@ export interface CommandRunCtx {
   asOverride: boolean;
 }
 
+export type SlashParse = (
+  tokens: string[],
+  state: WorldState,
+) => { ok: true; command: Command } | { ok: false; detail: string };
+
+export interface CommandSlash {
+  usage: string;
+  parse: SlashParse;
+}
+
 export interface CommandDef {
   kind: string;
   run: (ctx: CommandRunCtx & { command: Command }) => CommandResult;
+  slash?: CommandSlash;
+  steps?: (a: ActivityView, step: number) => RunResult | undefined;
 }
 
 export function defineCommand<K extends Command["kind"]>(def: {
   kind: K;
   run: (ctx: CommandRunCtx & { command: Extract<Command, { kind: K }> }) => CommandResult;
+  slash?: CommandSlash;
+  steps?: (a: ActivityView, step: number) => RunResult | undefined;
 }): CommandDef {
   return {
     kind: def.kind,
+    slash: def.slash,
+    steps: def.steps,
     run: (ctx) => {
       if (ctx.command.kind !== def.kind) {
         return { ok: false, reason: "schema", detail: `expected ${def.kind}` };

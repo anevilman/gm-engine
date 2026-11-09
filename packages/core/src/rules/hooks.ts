@@ -1,3 +1,4 @@
+import { attributeNumber, hasAttribute } from "../location.ts";
 import type { Hook, HookWhen, Step, WorldState } from "../types.ts";
 import { typeMatches } from "./damage-type.ts";
 import { collectHooks, type Collected } from "./scope.ts";
@@ -36,7 +37,7 @@ export function collectEffects(state: WorldState, entityIds: readonly string[]):
 
 export function whenMatches(
   when: HookWhen | undefined,
-  args: { actor: string; appliesTo: string | readonly string[]; step: Step; degree?: string },
+  args: { actor: string; appliesTo: string | readonly string[]; step: Step; degree?: string; state?: WorldState },
 ): boolean {
   if (!when) {
     return true;
@@ -75,15 +76,39 @@ export function whenMatches(
       return false;
     }
   }
+  if (when.attr && args.state) {
+    const slug = when.attr.slug;
+    const hit = reached.some((id) => {
+      const entity = args.state!.entities[id];
+      if (!entity) {
+        return false;
+      }
+      if (when.attr!.present === true) {
+        return hasAttribute(entity, slug);
+      }
+      if (when.attr!.present === false) {
+        return !hasAttribute(entity, slug);
+      }
+      if (when.attr!.eq !== undefined) {
+        if (typeof when.attr!.eq === "boolean") {
+          return hasAttribute(entity, slug) === when.attr!.eq || (when.attr!.eq === false && !hasAttribute(entity, slug));
+        }
+        return attributeNumber(entity, slug) === when.attr!.eq;
+      }
+      if (when.attr!.gt !== undefined) {
+        return attributeNumber(entity, slug) > when.attr!.gt;
+      }
+      return hasAttribute(entity, slug);
+    });
+    if (!hit) {
+      return false;
+    }
+  }
   return true;
 }
 
-/** Stored `on: "check"` matches both attackRoll and savingThrow (M3.2 migration). */
 export function hookMatchesStep(on: string, stepKind: string): boolean {
-  if (on === stepKind) {
-    return true;
-  }
-  return on === "check" && (stepKind === "attackRoll" || stepKind === "savingThrow");
+  return on === stepKind;
 }
 
 export function matchingHooks<K extends Hook["kind"]>(
@@ -91,6 +116,7 @@ export function matchingHooks<K extends Hook["kind"]>(
   kind: K,
   step: Step,
   actor: string,
+  state?: WorldState,
 ): Collected<Extract<Hook, { kind: K }>>[] {
   const out: Collected<Extract<Hook, { kind: K }>>[] = [];
   for (const item of collected) {
@@ -102,7 +128,7 @@ export function matchingHooks<K extends Hook["kind"]>(
       continue;
     }
     const when = "when" in hook ? hook.when : undefined;
-    if (!whenMatches(when, { actor, appliesTo: item.appliesToAll, step })) {
+    if (!whenMatches(when, { actor, appliesTo: item.appliesToAll, step, state })) {
       continue;
     }
     out.push({

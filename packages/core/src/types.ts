@@ -68,23 +68,6 @@ export type Size = "tiny" | "sm" | "med" | "lg" | "huge" | "grg";
 
 export type Degree = "critFailure" | "failure" | "success" | "critSuccess";
 
-export type ConditionSlug =
-  | "off-guard"
-  | "prone"
-  | "frightened"
-  | "dying"
-  | "wounded"
-  | "doomed"
-  | "unconscious"
-  | "dead";
-
-/** Legacy M1 shape. Folding old logs normalizes these into EffectInstance. */
-export interface ConditionInstance {
-  slug: ConditionSlug;
-  value?: number;
-  source?: string;
-}
-
 export type ModifierType = "status" | "circumstance" | "item" | "proficiency" | "untyped";
 
 export type Selector =
@@ -105,7 +88,7 @@ export interface ModifierDef {
   slug: string;
   type: ModifierType;
   selector: Selector;
-  value: number | "$value" | "-$value";
+  value: number | "$value" | "-$value" | { attr: string; neg?: boolean };
 }
 
 /** Resolved modifier stored on a RollRecord. */
@@ -138,27 +121,27 @@ export const STEP_KINDS = [
   "adjustEffect",
   "adjustActivity",
   "startActivity",
+  "setAttribute",
+  "adjustAttribute",
   "startDying",
   "knockOut",
   "die",
+  "leaveInitiative",
+  "turnStart",
+  "turnEnd",
+  "expireEffects",
+  "resetActions",
   "reaction",
   "needsDecision",
 ] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
-/** Stored hooks may still say `on: "check"`; matching treats it as attackRoll+savingThrow. */
-export type HookStepKind = StepKind | "check";
-
 export const ACTIVITY_KINDS = [
   "strike",
   "power-attack",
   "raise-a-shield",
-  "test-venom-bolt",
-  "test-ruling",
-  "test-damage",
-  "test-child",
-  "test-limit",
-  "engine-steps",
+  "start-turn",
+  "end-turn",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -182,6 +165,7 @@ export type ActivityCost = { actions: number } | { reaction: true } | { free: tr
  *   $actor              action actor entity id
  *   $remaining          applyDamage amount after hardness (reaction use)
  *   $damageType         current applyDamage type
+ *   {attr}              creature attribute at fields.attributes.<slug>
  */
 export type Placeholder =
   | "$value"
@@ -193,7 +177,8 @@ export type Placeholder =
   | "$remaining"
   | "$damageType"
   | "$activity"
-  | "$parent";
+  | "$parent"
+  | "{attr}";
 
 export interface HookWhen {
   self?: "actor" | "target";
@@ -201,6 +186,7 @@ export interface HookWhen {
   damageType?: string;
   trait?: string;
   degree?: Degree[];
+  attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
 }
 
 export type BeforeOp =
@@ -232,11 +218,11 @@ export type BeforeOpKind = (typeof BEFORE_OP_KINDS)[number];
 type HookReachField = { reach?: HookReach };
 
 export type Hook =
-  | ({ kind: "modifier"; mod: ModifierDef } & HookReachField)
-  | ({ kind: "before"; on: HookStepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
-  | ({ kind: "after"; on: HookStepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
-  | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; push: StepAtom[] } & HookReachField)
-  | ({ kind: "reaction"; on: HookStepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField);
+  | ({ kind: "modifier"; mod: ModifierDef; when?: HookWhen } & HookReachField)
+  | ({ kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
+  | ({ kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
+  | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; when?: HookWhen; push: StepAtom[] } & HookReachField)
+  | ({ kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField);
 
 /** A Step without runner bookkeeping. Optional `as` names the output field. */
 export interface StepAtom {
@@ -299,21 +285,9 @@ export interface CampaignPending {
   reactionOrder?: string[];
 }
 
-/** @deprecated M3 shape. Fold/open tolerate it and M3.2 migrates it to null. */
-export interface LegacyPendingAction {
-  rootSeq: number;
-  actor: EntityId;
-  queue: unknown[];
-  paused?: { stepId: string; decision: DecisionRequest };
-  stepsRun: number;
-  answeredStepIds?: string[];
-  consumedReactionEffects?: string[];
-  reactionOrder?: string[];
-}
-
 export type PendingAction = CampaignPending;
 
-export type EffectKind = "condition" | "spell" | "feat" | "stance" | "rune" | "item" | "other";
+export type EffectKind = "spell" | "feat" | "stance" | "rune" | "item" | "other";
 
 export interface EffectInstance {
   id: string;
@@ -414,6 +388,8 @@ export interface CreatureFields {
   weaknesses: { type: string; value: number }[];
   strikes: StrikeTemplate[];
   effects: EffectInstance[];
+  /** PF2e conditions live here as numbers (valued) or true (flags). */
+  attributes?: Record<string, number | boolean>;
   gold?: number;
   inventory?: unknown;
   rest?: unknown;
@@ -461,7 +437,8 @@ interface EntityBase {
  * keys on `fields` (`attackRoll`, `rollDamage`, `as` names, …).
  */
 export interface ActivityFields {
-  kind: ActivityKind;
+  kind: ActivityKind | "command" | string;
+  command?: string;
   actor: EntityId;
   targets: EntityId[];
   parent?: EntityId;
@@ -602,9 +579,7 @@ export type Command =
   | { kind: "killEntity"; id: EntityId }
   | { kind: "addEffect"; target: EntityId | MapId; effect: AddEffectSpec }
   | { kind: "removeEffect"; target: EntityId | MapId; effectId: string }
-  | { kind: "startActivity"; activity: ActivityKind; actor: EntityId; targets: EntityId[]; params?: Record<string, unknown> }
-  | { kind: "castSpell"; actor: EntityId; spell: string; target?: EntityId }
-  | { kind: "raiseShield"; actor: EntityId }
+  | { kind: "startActivity"; activity: ActivityKind | string; actor: EntityId; targets: EntityId[]; params?: Record<string, unknown> }
   | {
       kind: "damage";
       target: EntityId;
@@ -613,12 +588,10 @@ export type Command =
       type: string;
       nonlethal?: boolean;
     }
-  | { kind: "startTurn"; actor: EntityId }
-  | { kind: "endTurn"; actor: EntityId }
   | {
       kind: "resolveDecision";
-      rootSeq: number;
-      decisionId: string;
+      rootSeq?: number;
+      decisionId?: string;
       answer: { optionId: string } | { steps: StepAtom[] };
     }
   | { kind: "cancelAction"; activityId?: EntityId; rootSeq?: number }
@@ -646,7 +619,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -666,11 +639,7 @@ export const COMMAND_KINDS = [
   "addEffect",
   "removeEffect",
   "startActivity",
-  "castSpell",
-  "raiseShield",
   "damage",
-  "startTurn",
-  "endTurn",
   "resolveDecision",
   "cancelAction",
   "override",
@@ -697,6 +666,7 @@ export const PLACEHOLDER_NAMES = [
   "$damageType",
   "$activity",
   "$parent",
+  "{attr}",
 ] as const satisfies readonly Placeholder[];
 
 type MissingPlaceholder = Exclude<Placeholder, (typeof PLACEHOLDER_NAMES)[number]>;
@@ -706,20 +676,9 @@ const _placeholdersExact: _PlaceholdersExact = true;
 void _placeholdersExact;
 export const INITIAL_RNG: RngState = { algo: "pcg32", state: "0", inc: "1" };
 
-export const CONDITION_SLUGS = [
-  "off-guard",
-  "prone",
-  "frightened",
-  "dying",
-  "wounded",
-  "doomed",
-  "unconscious",
-  "dead",
-] as const;
-
 export const MODIFIER_TYPES = ["status", "circumstance", "item", "proficiency", "untyped"] as const;
 
-export const EFFECT_KINDS = ["condition", "spell", "feat", "stance", "rune", "item", "other"] as const;
+export const EFFECT_KINDS = ["spell", "feat", "stance", "rune", "item", "other"] as const;
 
 export const MAP_KINDS = ["region", "settlement", "site", "room", "battlemap"] as const;
 export const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"] as const;

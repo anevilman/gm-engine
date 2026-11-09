@@ -10,6 +10,7 @@ export interface PlaceholderCtx {
   damageType?: string;
   activityId?: string;
   parentId?: string;
+  attrSlug?: string;
 }
 
 export interface PlaceholderDef {

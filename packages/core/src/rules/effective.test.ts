@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 import { execute } from "../execute.ts";
 import { initialWorldState } from "../state.ts";
 import type { Command, CommandEnvelope, CommandResult, Entity, ModifierType } from "../types.ts";
-import { instantiateCondition } from "./conditions.ts";
+
 import { effective } from "./effective.ts";
 
 function env(command: unknown, cmdId: string): CommandEnvelope {
@@ -58,7 +58,20 @@ describe("effective", () => {
     if (entity.kind !== "pc") {
       throw new Error("expected pc");
     }
-    entity.fields.effects = [instantiateCondition("eff_f", "frightened", 2)];
+    entity.fields.attributes = { frightened: 2 };
+    entity.fields.effects = [
+      {
+        id: "eff_f",
+        slug: "frightened",
+        kind: "other",
+        value: 2,
+        duration: { kind: "unlimited" },
+        hooks: [
+          { kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-checks", value: { attr: "frightened", neg: true } } },
+          { kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-dcs", value: { attr: "frightened", neg: true } } },
+        ],
+      },
+    ];
     state.entities["ent_f"] = entity;
     for (const stat of ["perception", "fortitude", "reflex", "will", "skill:athletics", "attack:longsword"] as const) {
       const check = effective(state, "ent_f", stat);
@@ -76,7 +89,24 @@ describe("effective", () => {
     let state = initialWorldState("camp", "Test");
     state.entities["ent_f"] = fighter();
     const before = effective(state, "ent_f", "perception");
-    state = must(execute(state, env({ kind: "addEffect", target: "ent_f", effect: { slug: "frightened", value: 2 } }, "add"))).state;
+    state = must(
+      execute(
+        state,
+        env(
+          {
+            kind: "addEffect",
+            target: "ent_f",
+            effect: {
+              slug: "status-drop",
+              kind: "other",
+              duration: { kind: "unlimited" },
+              hooks: [{ kind: "modifier", mod: { slug: "status-drop", type: "status", selector: "all-checks", value: -2 } }],
+            },
+          },
+          "add",
+        ),
+      ),
+    ).state;
     expect(effective(state, "ent_f", "perception").value).toBe(before.value - 2);
     const effectId = state.entities["ent_f"]?.kind === "pc" ? state.entities["ent_f"].fields.effects[0]?.id : undefined;
     state = must(execute(state, env({ kind: "removeEffect", target: "ent_f", effectId }, "rm"))).state;
@@ -140,7 +170,8 @@ describe("effective", () => {
     if (entity.kind !== "pc") {
       throw new Error("pc");
     }
-    entity.fields.effects = [instantiateCondition("eff_f", "frightened", 2), instantiateCondition("eff_p", "prone")];
+    entity.fields.attributes = { frightened: 2, prone: true };
+    entity.fields.effects = [];
     state.entities["ent_f"] = entity;
     expect(effective(state, "ent_f", "ac")).toEqual(effective(state, "ent_f", "ac"));
   });

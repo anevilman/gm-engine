@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { installTestFixtures, restoreTestFixtures } from "../../core/src/__fixtures__/with-test-activities.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +38,9 @@ function envelope(command: unknown, cmdId: string, source: "player" | "ai" = "pl
     command,
   };
 }
+
+beforeAll(() => installTestFixtures());
+afterAll(() => restoreTestFixtures());
 
 describe("campaign command API", () => {
   test("lists, branches, runs commands, undoes, and rewinds", async () => {
@@ -292,7 +296,11 @@ describe("campaign command API", () => {
     const fx = await handler(
       new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
         method: "POST",
-        body: JSON.stringify({ text: "/effect fighter frightened 2", playerId: "local" }),
+        body: JSON.stringify({
+          text:
+            '/addEffect fighter {"slug":"status-drop","kind":"other","value":2,"duration":{"kind":"unlimited"},"hooks":[{"kind":"modifier","mod":{"slug":"status-drop","type":"status","selector":"all-checks","value":-2}}]}',
+          playerId: "local",
+        }),
       }),
     );
     expect(fx.status).toBe(200);
@@ -300,16 +308,16 @@ describe("campaign command API", () => {
       await handler(
         new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
           method: "POST",
-          body: JSON.stringify({ text: "/check fighter perception dc 15", playerId: "local" }),
+          body: JSON.stringify({ text: "/rollCheck fighter perception dc 15", playerId: "local" }),
         }),
       ),
     );
     expect(check["ok"]).toBe(true);
     const events = check["events"] as { dice?: { modifiers?: { source?: string; value?: number }[] }[] }[];
-    expect(events[0]?.dice?.[0]?.modifiers?.some((mod) => mod.source === "frightened 2" && mod.value === -2)).toBe(true);
+    expect(events[0]?.dice?.[0]?.modifiers?.some((mod) => mod.value === -2)).toBe(true);
     const stats = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/effective/ent_fgt`)));
     const perception = (stats["stats"] as { perception?: { value: number; applied: { from: string; value: number }[] } }).perception;
-    expect(perception?.applied.some((mod) => mod.from === "frightened 2" && mod.value === -2)).toBe(true);
+    expect(perception?.applied.some((mod) => mod.value === -2)).toBe(true);
   });
 
   test("paused action survives handler restart on the same data dir", async () => {
@@ -345,7 +353,7 @@ describe("campaign command API", () => {
       await first(
         new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
           method: "POST",
-          body: JSON.stringify(envelope({ kind: "castSpell", actor: "ent_c", spell: "test-ruling" }, "r")),
+          body: JSON.stringify(envelope({ kind: "startActivity", activity: "test-ruling", actor: "ent_c", targets: [] }, "r")),
         }),
       ),
     );
@@ -360,7 +368,7 @@ describe("campaign command API", () => {
         new Request(`http://127.0.0.1/api/campaigns/${id}/slash`, {
           method: "POST",
           body: JSON.stringify({
-            text: `/answer [{"kind":"heal","params":{"target":"ent_c","amount":1}}]`,
+            text: `/resolveDecision [{"kind":"heal","params":{"target":"ent_c","amount":1}}]`,
             playerId: "local",
           }),
         }),

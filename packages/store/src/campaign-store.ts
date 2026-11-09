@@ -8,7 +8,6 @@ import {
   execute,
   fold,
   initialWorldState,
-  isLegacyPending,
   normalizeState,
   seedRng,
   type CommandResult,
@@ -69,7 +68,7 @@ export class CampaignStore {
       throw new Error(`campaign ${id} already exists`);
     }
     const db = new Database(filePath);
-    configureDatabase(db);
+    configureDatabase(db, { create: true });
     const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
     const state = initialWorldState(id, name);
     state.rng = seedRng(randomSeedString());
@@ -86,10 +85,9 @@ export class CampaignStore {
       throw new Error(`campaign ${id} not found`);
     }
     const db = new Database(filePath);
-    configureDatabase(db);
+    configureDatabase(db, { create: false });
     const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
     store.state = store.rebuild();
-    store.cancelLegacyPending();
     return store;
   }
 
@@ -242,52 +240,6 @@ export class CampaignStore {
 
   close(): void {
     this.db.close();
-  }
-
-  /**
-   * Pre-release: a v4 `campaign.pending` in the M3 `{rootSeq, actor, queue, stepsRun}`
-   * shape is cancelled with a note. rebuild() == live afterwards.
-   */
-  private cancelLegacyPending(): void {
-    const raw = this.campaignRow().pending;
-    if (!raw) {
-      return;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw) as unknown;
-    } catch {
-      return;
-    }
-    if (!isLegacyPending(parsed)) {
-      return;
-    }
-    const seq = this.maxSeq() + 1;
-    const event: GameEvent = {
-      seq,
-      campaignId: this.id,
-      ts: this.opts.now().toISOString(),
-      source: "engine",
-      actor: { kind: "engine" },
-      authority: "engine",
-      command: {
-        cmdId: `mig_m32_${seq}`,
-        type: "actionCancelled",
-        payload: { kind: "actionCancelled", why: "legacy pending action cancelled by M3.2 migration" },
-        visibility: "all",
-      },
-      patches: [{ op: "set", path: ["pending"], value: null }],
-      inversePatches: [{ op: "set", path: ["pending"], value: parsed }],
-      dice: null,
-      perceivers: [],
-    };
-    const next = normalizeState({ ...this.state, version: seq, pending: null });
-    const tx = this.db.transaction(() => {
-      this.insertEvents([event]);
-      this.writeProjection(next);
-    });
-    tx();
-    this.state = next;
   }
 
   /** Exposed for schema tests that inspect pragmas and tables. */

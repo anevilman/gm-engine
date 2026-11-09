@@ -1,5 +1,5 @@
-import { defineActivity } from "../activity-def.ts";
-import { heal, startActivity } from "../step-builders.ts";
+import { defineActivity } from "../../rules/activity-def.ts";
+import { heal, startActivity } from "../../rules/step-builders.ts";
 
 /**
  * Test-only limit fixture. `count` (default 201) zero-heals exceed the step

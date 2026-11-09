@@ -1,6 +1,15 @@
 import type { Database } from "bun:sqlite";
+import { SCHEMA_VERSION } from "@gm-engine/core";
 
 export const SNAPSHOT_EVERY = 200;
+
+export class UnsupportedSchemaError extends Error {
+  readonly reason = "unsupportedSchema" as const;
+  constructor(found: number) {
+    super(`unsupportedSchema: file is schema ${found}, expected ${SCHEMA_VERSION}`);
+    this.name = "UnsupportedSchemaError";
+  }
+}
 
 /** Tables from PLAN §5.1. `memories` arrives with Phase 2. */
 export const SCHEMA_SQL = `
@@ -83,87 +92,21 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 `;
 
-interface EntityCol {
-  name: string;
-}
-
-function migrateV1toV2(db: Database, schemaVersion: number): void {
-  const cols = db.query("PRAGMA table_info(entities)").all() as EntityCol[];
-  const hasCarried = cols.some((col) => col.name === "carried_by");
-  if (!hasCarried) {
-    db.exec("ALTER TABLE entities ADD COLUMN carried_by TEXT");
-    const entities = db.query("SELECT id, state FROM entities").all() as { id: string; state: string }[];
-    const update = db.query("UPDATE entities SET carried_by = ? WHERE id = ?");
-    for (const entity of entities) {
-      let carried: string | null = null;
-      try {
-        const parsed = JSON.parse(entity.state) as { location?: { kind?: string; by?: string } };
-        if (parsed.location?.kind === "carried" && typeof parsed.location.by === "string") {
-          carried = parsed.location.by;
-        }
-      } catch {
-        carried = null;
-      }
-      update.run(carried, entity.id);
-    }
-  }
-  if (schemaVersion < 2) {
-    db.run("UPDATE campaign SET schema_version = 2");
-  }
-}
-
-function migrateV2toV3(db: Database, schemaVersion: number): void {
-  const cols = db.query("PRAGMA table_info(campaign)").all() as EntityCol[];
-  const hasPending = cols.some((col) => col.name === "pending");
-  if (!hasPending) {
-    db.exec("ALTER TABLE campaign ADD COLUMN pending TEXT");
-  }
-  if (schemaVersion < 3) {
-    db.run("UPDATE campaign SET schema_version = 3");
-  }
-}
-
-function migrateV3toV4(db: Database, schemaVersion: number): void {
-  const cols = db.query("PRAGMA table_info(maps)").all() as EntityCol[];
-  const hasEffects = cols.some((col) => col.name === "effects");
-  if (!hasEffects) {
-    db.exec("ALTER TABLE maps ADD COLUMN effects TEXT NOT NULL DEFAULT '[]'");
-  }
-  if (schemaVersion < 4) {
-    db.run("UPDATE campaign SET schema_version = 4");
-  }
-}
-
-function migrateV4toV5(db: Database, schemaVersion: number): void {
-  if (schemaVersion < 5) {
-    db.run("UPDATE campaign SET schema_version = 5");
-  }
-}
-
-/** Additive migrations. Wrapped in a transaction so a failure leaves the file unchanged. */
-export function migrateSchema(db: Database): void {
-  const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
-  if (!row) {
-    return;
-  }
-  const tx = db.transaction(() => {
-    migrateV1toV2(db, row.schema_version);
-    const afterV2 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
-    migrateV2toV3(db, afterV2.schema_version);
-    const afterV3 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
-    migrateV3toV4(db, afterV3.schema_version);
-    const afterV4 = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number };
-    migrateV4toV5(db, afterV4.schema_version);
-  });
-  tx();
-}
-
-export function configureDatabase(db: Database): void {
+export function configureDatabase(db: Database, { create }: { create: boolean }): void {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA journal_mode = WAL");
-  db.exec(SCHEMA_SQL);
-  migrateSchema(db);
-  db.exec("CREATE INDEX IF NOT EXISTS entities_carried_by ON entities (carried_by)");
+  if (create) {
+    db.exec(SCHEMA_SQL);
+    db.exec("CREATE INDEX IF NOT EXISTS entities_carried_by ON entities (carried_by)");
+    return;
+  }
+  const row = db.query("SELECT schema_version FROM campaign LIMIT 1").get() as { schema_version: number } | null;
+  if (!row) {
+    throw new UnsupportedSchemaError(0);
+  }
+  if (row.schema_version !== SCHEMA_VERSION) {
+    throw new UnsupportedSchemaError(row.schema_version);
+  }
 }
 
 export function vacuumInto(db: Database, dest: string): void {

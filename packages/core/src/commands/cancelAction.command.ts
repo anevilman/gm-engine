@@ -3,6 +3,7 @@ import { activityOf, rootActivityId } from "../rules/activity-def.ts";
 import { removeActivityTree } from "../rules/runner.ts";
 import { finalize, reject, stampRoot } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
+import { resolveEntity } from "./slash-default.ts";
 
 function pickActivity(ctx: { state: import("../types.ts").WorldState; command: { activityId?: string; rootSeq?: number } }): string | undefined {
   if (ctx.command.activityId) {
@@ -29,6 +30,23 @@ function pickActivity(ctx: { state: import("../types.ts").WorldState; command: {
 
 export default defineCommand({
   kind: "cancelAction",
+  slash: {
+    usage: "/cancelAction [activityId]",
+    parse: (tokens, state) => {
+      if (tokens.length === 0) {
+        return { ok: true, command: { kind: "cancelAction" } };
+      }
+      const tok = tokens[0]!;
+      if (state.entities[tok]?.kind === "activity") {
+        return { ok: true, command: { kind: "cancelAction", activityId: tok } };
+      }
+      const who = resolveEntity(state, tok);
+      if (who.ok && who.entity.kind === "activity") {
+        return { ok: true, command: { kind: "cancelAction", activityId: who.entity.id } };
+      }
+      return { ok: true, command: { kind: "cancelAction", activityId: tok } };
+    },
+  },
   run: (ctx) => {
     const activityId = pickActivity(ctx);
     if (!activityId || !activityOf(ctx.state, activityId)) {

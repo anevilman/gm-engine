@@ -32,11 +32,7 @@ export const EDITABLE_MAP_KEYS = new Set(["name", "kind", "grid", "notes"]);
 
 export const NOT_OVERRIDABLE = new Set<Command["kind"]>([
   "startActivity",
-  "castSpell",
-  "raiseShield",
   "damage",
-  "startTurn",
-  "endTurn",
   "resolveDecision",
   "cancelAction",
 ]);

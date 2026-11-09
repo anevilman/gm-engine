@@ -1,6 +1,6 @@
 # Rules engine
 
-Design as agreed through M3.3. Until M3.3 ships, the code still has some removed pieces (conditions catalog, `consequences.ts`, `turn.ts`, aliases); milestones.md lists them.
+Design as agreed through M3.3.
 
 ## Goals
 - **Most of the game resolves without intelligence**, human or AI. Coded coverage plateaus around the common ~80% of content (basic actions, conditions, monster Strikes, common spells and feats); the rest goes through decision pauses by design.

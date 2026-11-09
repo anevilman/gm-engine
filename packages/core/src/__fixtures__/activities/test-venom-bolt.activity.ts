@@ -1,5 +1,5 @@
-import { defineActivity } from "../activity-def.ts";
-import { addEffect, applyDamage, attackRoll, basicSave, rollDamage, spendActions } from "../step-builders.ts";
+import { defineActivity } from "../../rules/activity-def.ts";
+import { addEffect, applyDamage, attackRoll, basicSave, rollDamage, spendActions } from "../../rules/step-builders.ts";
 import { TEST_NAUSEATED } from "../test-content.ts";
 
 export default defineActivity({

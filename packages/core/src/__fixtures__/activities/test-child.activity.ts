@@ -1,5 +1,5 @@
-import { defineActivity } from "../activity-def.ts";
-import { adjustActivity, needsDecision } from "../step-builders.ts";
+import { defineActivity } from "../../rules/activity-def.ts";
+import { adjustActivity, needsDecision } from "../../rules/step-builders.ts";
 
 /** Test-only child: writes the parent's `cancelled` or `targets` via `$parent` before the parent runs again. */
 export default defineActivity({

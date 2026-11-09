@@ -40,6 +40,7 @@ function fighter(): Entity {
       traits: [],
       ac: 18,
       hp: { current: 20, temp: 0, max: 20 },
+      attributes: {},
       perception: 7,
       saves: { fortitude: 9, reflex: 5, will: 4 },
       speed: 25,
@@ -77,7 +78,26 @@ describe("M2 commands", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_f"] = fighter();
     const withFx = must(
-      execute(state, env({ kind: "addEffect", target: "ent_f", effect: { slug: "frightened", value: 2 } }, "fx")),
+      execute(
+        state,
+        env(
+          {
+            kind: "addEffect",
+            target: "ent_f",
+            effect: {
+              slug: "frightened",
+              kind: "other",
+              value: 2,
+              duration: { kind: "unlimited" },
+              hooks: [
+                { kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-checks", value: -2 } },
+                { kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-dcs", value: -2 } },
+              ],
+            },
+          },
+          "fx",
+        ),
+      ),
     );
     const result = must(
       execute(withFx.state, env({ kind: "rollCheck", entity: "ent_f", stat: "perception", dc: 15 }, "chk")),
@@ -94,11 +114,43 @@ describe("M2 commands", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_f"] = fighter();
     const first = must(
-      execute(state, env({ kind: "addEffect", target: "ent_f", effect: { slug: "frightened", value: 1 } }, "a1")),
+      execute(
+        state,
+        env(
+          {
+            kind: "addEffect",
+            target: "ent_f",
+            effect: {
+              slug: "frightened",
+              kind: "other",
+              value: 1,
+              duration: { kind: "unlimited" },
+              hooks: [{ kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-checks", value: "-$value" } }],
+            },
+          },
+          "a1",
+        ),
+      ),
     );
     expect(hasEffect(first.state.entities["ent_f"]!, "frightened")).toBe(true);
     const second = must(
-      execute(first.state, env({ kind: "addEffect", target: "ent_f", effect: { slug: "frightened", value: 2 } }, "a2")),
+      execute(
+        first.state,
+        env(
+          {
+            kind: "addEffect",
+            target: "ent_f",
+            effect: {
+              slug: "frightened",
+              kind: "other",
+              value: 2,
+              duration: { kind: "unlimited" },
+              hooks: [{ kind: "modifier", mod: { slug: "frightened", type: "status", selector: "all-checks", value: "-$value" } }],
+            },
+          },
+          "a2",
+        ),
+      ),
     );
     const effects = second.state.entities["ent_f"]?.kind === "pc" ? second.state.entities["ent_f"].fields.effects : [];
     expect(effects.filter((effect) => effect.slug === "frightened")).toHaveLength(1);
@@ -112,7 +164,22 @@ describe("M2 commands", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_f"] = fighter();
     const added = must(
-      execute(state, env({ kind: "addEffect", target: "ent_f", effect: { slug: "prone" } }, "pr")),
+      execute(
+        state,
+        env(
+          {
+            kind: "addEffect",
+            target: "ent_f",
+            effect: {
+              slug: "prone",
+              kind: "other",
+              duration: { kind: "unlimited" },
+              hooks: [{ kind: "modifier", mod: { slug: "prone", type: "circumstance", selector: "attack-roll", value: -2 } }],
+            },
+          },
+          "pr",
+        ),
+      ),
     );
     const id = added.state.entities["ent_f"]?.kind === "pc" ? added.state.entities["ent_f"].fields.effects[0]?.id : "";
     const missing = execute(added.state, env({ kind: "removeEffect", target: "ent_f", effectId: "nope" }, "no"));

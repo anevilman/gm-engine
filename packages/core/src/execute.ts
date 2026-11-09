@@ -5,10 +5,11 @@ import type { CommandDef } from "./commands/command-def.ts";
 import { Session } from "./draft.ts";
 import { resolveMapId } from "./location.ts";
 import { policy } from "./policy.ts";
-import { afterDamage } from "./rules/consequences.ts";
-import { applyDamage as writeDamage, type DamageOpts } from "./rules/damage.ts";
-import { authorityFor, finalize, fromPolicy, reject, WORLD_MAP_ID } from "./runtime.ts";
+import { beginCommandActivity } from "./commands/activity-command.ts";
+import { runQueue } from "./rules/runner.ts";
+import { authorityFor, finishQueue, fromPolicy, reject, stampRoot, unique, WORLD_MAP_ID } from "./runtime.ts";
 import type { CommandResult, WorldState } from "./types.ts";
+import type { DamageOpts } from "./rules/damage.ts";
 
 /**
  * Policy, then the handler, then hard invariants.
@@ -47,40 +48,60 @@ export function execute(state: WorldState, input: unknown): CommandResult {
 }
 
 /**
- * Apply damage as an engine event (no command). Used by tests in M2; M3/M5 reuse
- * the writer-level helper in `rules/damage.ts`.
+ * Apply damage through the command-owned activity so World hooks still fire.
+ * Used by tests; production uses the `damage` command.
  */
 export function applyDamage(state: WorldState, target: string, opts: DamageOpts): CommandResult {
   const cmdIdValue = `dmg${state.version + 1}`;
   const session = new Session(cmdIdValue, state, false);
-  const writer = session.begin();
-  const applied = writeDamage(writer, target, opts);
-  if ("ok" in applied) {
-    return reject("unknownRef", applied.detail);
+  const rootSeq = state.version + 1;
+  const begun = beginCommandActivity(
+    session,
+    stampRoot(
+      {
+        actor: target,
+        rootSeq,
+        wrapRoot: {
+          type: "damage",
+          payload: { kind: "damage", target, amount: opts.amount, type: opts.type ?? "untyped", ...(opts.nonlethal ? { nonlethal: true } : {}) },
+          perceiverMapIds: unique([resolveMapId(state, target) ?? WORLD_MAP_ID]),
+          actorEntityId: target,
+        },
+      },
+      {
+        cmdId: cmdIdValue,
+        source: "engine",
+        actor: { kind: "engine" },
+        command: { kind: "damage", target, amount: opts.amount, type: opts.type ?? "untyped" },
+        visibility: "all",
+      },
+      "engine",
+    ),
+    {
+      command: "damage",
+      actor: target,
+      targets: [target],
+      params: {
+        amount: opts.amount,
+        damageType: opts.type ?? "untyped",
+        type: opts.type ?? "untyped",
+        ...(opts.nonlethal === true ? { nonlethal: true } : {}),
+        ...(opts.crit === true ? { crit: true } : {}),
+      },
+    },
+  );
+  if (!begun.ok) {
+    return reject(begun.reason, begun.detail);
   }
-  const payload: Record<string, unknown> = {
-    kind: "damageDealt",
-    target,
-    raw: opts.amount,
-    afterIwr: opts.amount,
-    crit: opts.crit === true,
-  };
-  if (opts.type !== undefined) {
-    payload["type"] = opts.type;
-  }
-  if (opts.nonlethal !== undefined) {
-    payload["nonlethal"] = opts.nonlethal;
-  }
-  session.commit(writer, {
-    type: "damageDealt",
-    payload,
-    eventCmdId: cmdIdValue,
-    perceiverMapIds: [resolveMapId(writer.working, target) ?? WORLD_MAP_ID],
-    actorEntityId: target,
-    source: "engine",
-    actor: { kind: "engine" },
-    authority: "engine",
-  });
-  afterDamage(session, applied);
-  return finalize(state, session, "all");
+  const halt = runQueue(
+    session,
+    stampRoot({ actor: target, rootSeq, causedBy: rootSeq }, {
+      cmdId: cmdIdValue,
+      source: "engine",
+      actor: { kind: "engine" },
+      command: { kind: "damage", target, amount: opts.amount, type: opts.type ?? "untyped" },
+      visibility: "all",
+    }, "engine"),
+  );
+  return finishQueue(state, session, halt, "all");
 }

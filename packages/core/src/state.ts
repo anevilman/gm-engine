@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { normalizeState } from "./canonical.ts";
+import { coreWorldEffects } from "./rules/core/index.ts";
 import {
-  ACTIVITY_KINDS,
-  CONDITION_SLUGS,
   EFFECT_KINDS,
   INITIAL_RNG,
   MAP_KINDS,
@@ -69,14 +68,6 @@ export const LocationSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
-export const ConditionSchema = z
-  .object({
-    slug: z.enum(CONDITION_SLUGS),
-    value: z.number().finite().optional(),
-    source: z.string().optional(),
-  })
-  .strict();
-
 const SELECTOR_FIXED = [
   "all-checks",
   "all-dcs",
@@ -103,13 +94,16 @@ export const ModifierDefSchema = z
     slug: z.string().min(1),
     type: z.enum(MODIFIER_TYPES),
     selector: SelectorSchema,
-    value: z.union([z.number().finite(), z.literal("$value"), z.literal("-$value")]),
+    value: z.union([
+      z.number().finite(),
+      z.literal("$value"),
+      z.literal("-$value"),
+      z.object({ attr: z.string().min(1), neg: z.boolean().optional() }).strict(),
+    ]),
   })
   .strict();
 
 export const StepKindSchema = z.enum(STEP_KINDS);
-/** Hooks may still name the retired `check` kind; matching expands it. */
-export const HookStepKindSchema = z.enum([...STEP_KINDS, "check"]);
 
 export const HookWhenSchema = z
   .object({
@@ -117,6 +111,15 @@ export const HookWhenSchema = z
     damageType: z.string().min(1).optional(),
     trait: z.string().min(1).optional(),
     degree: z.array(z.enum(["critFailure", "failure", "success", "critSuccess"])).optional(),
+    attr: z
+      .object({
+        slug: z.string().min(1),
+        gt: z.number().finite().optional(),
+        eq: z.union([z.number().finite(), z.boolean()]).optional(),
+        present: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -162,11 +165,11 @@ export const StepAtomSchema: z.ZodType<{
 const HookReachSchema = z.enum(["self", "carrier", "map", "aura"]).optional();
 
 export const HookSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("modifier"), mod: ModifierDefSchema, reach: HookReachSchema }).strict(),
+  z.object({ kind: z.literal("modifier"), mod: ModifierDefSchema, when: HookWhenSchema.optional(), reach: HookReachSchema }).strict(),
   z
     .object({
       kind: z.literal("before"),
-      on: HookStepKindSchema,
+      on: StepKindSchema,
       when: HookWhenSchema.optional(),
       op: BeforeOpSchema,
       reach: HookReachSchema,
@@ -175,7 +178,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("after"),
-      on: HookStepKindSchema,
+      on: StepKindSchema,
       when: HookWhenSchema.optional(),
       push: z.array(StepAtomSchema),
       reach: HookReachSchema,
@@ -185,6 +188,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("timing"),
       at: z.enum(["turnStart", "turnEnd", "expire"]),
+      when: HookWhenSchema.optional(),
       push: z.array(StepAtomSchema),
       reach: HookReachSchema,
     })
@@ -192,7 +196,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("reaction"),
-      on: HookStepKindSchema,
+      on: StepKindSchema,
       when: HookWhenSchema.optional(),
       offer: z.array(StepAtomSchema),
       label: z.string().min(1),
@@ -299,29 +303,7 @@ export const CampaignPendingSchema = z
   })
   .strict();
 
-/** M3 pending. Recognized so open/fold can cancel it. */
-export const LegacyPendingActionSchema = z
-  .object({
-    rootSeq: z.number().int().nonnegative(),
-    actor: z.string().min(1),
-    queue: z.array(z.unknown()),
-    paused: z.unknown().optional(),
-    stepsRun: z.number().int().nonnegative(),
-    answeredStepIds: z.array(z.string()).optional(),
-    consumedReactionEffects: z.array(z.string()).optional(),
-    reactionOrder: z.array(z.string()).optional(),
-  })
-  .strict();
-
 export const PendingActionSchema = CampaignPendingSchema;
-
-export function isLegacyPending(value: unknown): boolean {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  return typeof record["rootSeq"] === "number" && typeof record["actor"] === "string" && Array.isArray(record["queue"]);
-}
 
 const StrikeSchema = z
   .object({
@@ -370,7 +352,7 @@ export const CreatureFieldsSchema = z
     weaknesses: z.array(z.object({ type: z.string(), value: z.number().finite() }).strict()),
     strikes: z.array(StrikeSchema),
     effects: z.array(EffectInstanceSchema).default([]),
-    conditions: z.array(ConditionSchema).optional(),
+    attributes: z.record(z.string(), z.union([z.number().finite(), z.boolean()])).default({}),
     gold: z.number().finite().optional(),
     inventory: z.unknown().optional(),
     rest: z.unknown().optional(),
@@ -417,7 +399,8 @@ export const FeatureFieldsSchema = z
 
 export const ActivityFieldsSchema = z
   .object({
-    kind: z.enum(ACTIVITY_KINDS),
+    kind: z.string().min(1),
+    command: z.string().min(1).optional(),
     actor: z.string().min(1),
     targets: z.array(z.string()),
     parent: z.string().min(1).optional(),
@@ -511,6 +494,7 @@ export function defaultCreatureFields(partial?: Partial<CreatureFields>): Creatu
     weaknesses: partial?.weaknesses ?? [],
     strikes: partial?.strikes ?? [],
     effects: partial?.effects ?? [],
+    attributes: partial?.attributes ?? {},
     ...(partial?.gold !== undefined ? { gold: partial.gold } : {}),
     ...(partial?.inventory !== undefined ? { inventory: partial.inventory } : {}),
     ...(partial?.rest !== undefined ? { rest: partial.rest } : {}),
@@ -531,7 +515,7 @@ export function initialWorldState(campaignId: string, name: string): WorldState 
     name: "World",
     kind: "region",
     notes: emptyNotes(),
-    effects: [],
+    effects: coreWorldEffects(),
   };
   return normalizeState({
     version: 0,

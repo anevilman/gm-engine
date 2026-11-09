@@ -14,24 +14,14 @@ export {
 } from "./commands/index.ts";
 export { applyDamage, execute } from "./execute.ts";
 export { MAX_STEP_DEPTH, MAX_STEPS_PER_ACTION } from "./rules/steps.ts";
-export {
-  RAISE_A_SHIELD,
-  TEST_FORTUNE,
-  TEST_LOOP,
-  TEST_MISFORTUNE,
-  TEST_NAUSEATED,
-  TEST_RULING,
-  TEST_VENOM_BOLT,
-  catalogEffectSlugs,
-  instantiateRaiseAShield,
-  instantiateTestEffect,
-  instantiateTestNauseated,
-} from "./rules/test-content.ts";
+export { RAISE_A_SHIELD, raiseAShieldEffect } from "./rules/core/raise-a-shield.ts";
 export { fold } from "./fold.ts";
 export { hardInvariants } from "./invariants.ts";
 export {
+  attributeNumber,
+  attributeOf,
   effectValue,
-  hasCondition,
+  hasAttribute,
   hasEffect,
   isCreature,
   perceiversFor,
@@ -40,16 +30,17 @@ export {
 export { applyInverseHistory, applyPatches } from "./patch.ts";
 export { isPinnedPath, pathsConflict, policy } from "./policy.ts";
 export { degreeOf } from "./rules/check.ts";
-export { CONDITIONS, instantiateCondition } from "./rules/conditions.ts";
 export { parseFormula, rollDice } from "./rules/dice.ts";
 export { effective } from "./rules/effective.ts";
 export { int, next, seedRng } from "./rules/rng.ts";
-export { initialWorldState, isLegacyPending, validateEntity, validateMapNode } from "./state.ts";
+export { initialWorldState, validateEntity, validateMapNode } from "./state.ts";
 export {
   INITIAL_RNG,
   ACTIVITY_KINDS,
+  COMMAND_KINDS,
   SCHEMA_VERSION,
   STANDARD_STATS,
+  STEP_KINDS,
   WORLD_MAP_ID,
   cmdId,
   entityId,
@@ -62,7 +53,6 @@ export type {
   Command,
   CommandEnvelope,
   CommandResult,
-  ConditionInstance,
   CreatureFields,
   DecisionRequest,
   EffectInstance,

@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
+import { installTestFixtures, restoreTestFixtures } from "../../core/src/__fixtures__/with-test-activities.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,7 +156,7 @@ function step(state: WorldState, roll: number, n: number): unknown {
     if (!entity) {
       return { kind: "say", speaker: "gm", text: "st" };
     }
-    return { kind: roll % 2 === 0 ? "startTurn" : "endTurn", actor: entity.id };
+    return { kind: "startActivity", activity: roll % 2 === 0 ? "start-turn" : "end-turn", actor: entity.id, targets: [] };
   }
   if (kind === 16 && creatures.length > 0) {
     const entity = creatures[roll % creatures.length];
@@ -173,7 +174,12 @@ function step(state: WorldState, roll: number, n: number): unknown {
     if (roll % 5 === 0) {
       return { kind: "startActivity", activity: "strike", actor: caster.id, targets: [target.id] };
     }
-    return { kind: "castSpell", actor: caster.id, spell: roll % 3 === 0 ? "test-ruling" : "test-venom-bolt", target: target.id };
+    return {
+      kind: "startActivity",
+      activity: roll % 3 === 0 ? "test-ruling" : "test-venom-bolt",
+      actor: caster.id,
+      targets: roll % 3 === 0 ? [] : [target.id],
+    };
   }
   if (kind === 18 && (state.pending || Object.values(state.entities).some((entity) => entity.kind === "activity"))) {
     return { kind: "cancelAction" };
@@ -246,6 +252,9 @@ function step(state: WorldState, roll: number, n: number): unknown {
   }
   return { kind: "say", speaker: "gm", text: roll % 4 === 0 ? `marked 12 hp at ${n}` : `line ${n}` };
 }
+
+beforeAll(() => installTestFixtures());
+afterAll(() => restoreTestFixtures());
 
 describe("rebuild property", () => {
   test("random command sequences keep rebuild equal to the live projection and the map tree acyclic", () => {

@@ -10,22 +10,29 @@ export function expandAfter(
   state: WorldState,
   actor: string,
   step: Step,
-  extra?: { self?: string; activityId?: string; parentId?: string },
+  extra?: { self?: string; activityId?: string; parentId?: string; target?: string },
 ): Step[] {
-  const matched = matchingHooks(collectEffects(state, involvedIds(step, actor)), "after", step, actor);
+  const matched = matchingHooks(collectEffects(state, involvedIds(step, actor)), "after", step, actor, state);
   const out: Step[] = [];
   for (const item of matched) {
     const hydrated = hydrateAtoms(item.hook.push);
+    const self = item.bearer.kind === "map" ? item.appliesTo : (extra?.self ?? item.entityId);
+    const triggerTarget = typeof step.params["target"] === "string" ? step.params["target"] : extra?.target;
     const withParams = hydrated.map((child) => ({
       ...child,
       params: resolveParams(
         child.params,
-        stepPlaceholderCtx(state, actor, child, {
-          self: extra?.self ?? item.entityId,
-          effect: item.effect,
-          activityId: extra?.activityId,
-          parentId: extra?.parentId,
-        }),
+        {
+          ...stepPlaceholderCtx(state, actor, step, {
+            self,
+            target: triggerTarget,
+            effect: item.effect,
+            activityId: extra?.activityId,
+            parentId: extra?.parentId,
+          }),
+          self,
+          target: triggerTarget ?? (typeof step.params["target"] === "string" ? step.params["target"] : actor),
+        },
       ),
     }));
     out.push(...withParams);

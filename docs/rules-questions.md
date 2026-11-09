@@ -96,6 +96,15 @@ These are judgment calls for the scope walk. docs/plan/hooks.md is the spec that
 - **Queue shape:** `{ queue: [{activityId, step, depth, id}], paused?: {activityId, stepId, decision}, resolvedStepIds?, answeredStepIds?, consumedReactionEffects?, reactionOrder? }`. `null` when idle. Reactions fire after the handler; `resolvedStepIds` means the handler already ran so resume does not re-roll.
 - **Between-steps persist** is not reachable: one command runs the queue until empty or paused. Restart tests cover a decision pause.
 
+## M3.3
+
+- **Core rules path.** Engine-needed World hooks live in `packages/core/src/rules/core/<slug>.rules.ts` so `initialWorldState` can load them without a core→content import cycle. M4 can re-export the same files.
+- **`{attr}` modifiers.** `{ attr: slug, neg?: true }` resolves to the creature's attribute number, negated when `neg` is true (frightened's −N).
+- **World timing `$self`.** Timing hooks on a map bearer resolve `$self` to the involved creature (`appliesTo`), so frightened's decrement adjusts the actor, not World.
+- **die / knockOut / startDying** are tolerant: all three after-hooks fire on `applyDamage`; two no-op. `die` from `killEntity` (no `applyDamage` output) always writes `dead`. Dying threshold also runs after `startDying` because that step writes attributes directly.
+- **New step kinds and two uses:** `setAttribute` (kill/override paths + World/fixture writes), `adjustAttribute` (frightened decrement + dying bumps via hooks), `leaveInitiative` (after `die` and after `setAttribute` of `dead`), `turnStart`/`turnEnd` (start-turn and end-turn activities), `expireEffects` (both turn activities), `resetActions` (start-turn; also the default after a fresh spawn's first start-turn).
+- **Schema v6.** No migrations; older files are `unsupportedSchema`.
+
 ## Deduped hooks and `when.self`
 
 A `map` or `aura` hook reached from both the actor and the target of one step is applied once (dedupe by bearer, effect id, hook index), at the position of its first occurrence in the walk. `when.self: "actor" | "target"` checks every involved entity that reached it (`appliesToAll`), so the single copy still fires for the target. Not applying it twice follows Player Core's rule that the same effect does not stack with itself.

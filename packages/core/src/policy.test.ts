@@ -180,11 +180,10 @@ describe("policy table", () => {
   test("M3 engine actions: player allow; AI allow outside encounter, deny in encounter; engine n/a", () => {
     const commands: Command[] = [
       { kind: "startActivity", activity: "strike", actor: "ent_pc", targets: ["ent_bystander"] },
-      { kind: "castSpell", actor: "ent_pc", spell: "test-venom-bolt", target: "ent_bystander" },
-      { kind: "raiseShield", actor: "ent_pc" },
+      { kind: "startActivity", activity: "raise-a-shield", actor: "ent_pc", targets: [] },
+      { kind: "startActivity", activity: "start-turn", actor: "ent_pc", targets: [] },
+      { kind: "startActivity", activity: "end-turn", actor: "ent_pc", targets: [] },
       { kind: "damage", target: "ent_bystander", amount: 4, type: "slashing" },
-      { kind: "startTurn", actor: "ent_pc" },
-      { kind: "endTurn", actor: "ent_pc" },
     ];
     for (const command of commands) {
       expect(decide(base(), "player", command)).toBe("allow");

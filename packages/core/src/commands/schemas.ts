@@ -2,7 +2,7 @@ import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { parseFormula } from "../rules/dice.ts";
 import { EffectBodySchema, GridSchema, LocationSchema, StepAtomSchema, zodDetail } from "../state.ts";
-import { ACTIVITY_KINDS, MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
+import { MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
 
 const IdSchema = z.string().min(1);
 
@@ -214,26 +214,10 @@ export const UnpinCommandSchema = z
 export const StartActivityCommandSchema = z
   .object({
     kind: z.literal("startActivity"),
-    activity: z.enum(ACTIVITY_KINDS),
+    activity: z.string().min(1).refine((value) => value !== "command", { message: "command is not an activity kind" }),
     actor: IdSchema,
     targets: z.array(IdSchema),
     params: z.record(z.string(), z.unknown()).optional(),
-  })
-  .strict();
-
-export const CastSpellCommandSchema = z
-  .object({
-    kind: z.literal("castSpell"),
-    actor: IdSchema,
-    spell: z.string().min(1).max(80),
-    target: IdSchema.optional(),
-  })
-  .strict();
-
-export const RaiseShieldCommandSchema = z
-  .object({
-    kind: z.literal("raiseShield"),
-    actor: IdSchema,
   })
   .strict();
 
@@ -248,9 +232,6 @@ export const DamageCommandSchema = z
   })
   .strict();
 
-export const StartTurnCommandSchema = z.object({ kind: z.literal("startTurn"), actor: IdSchema }).strict();
-export const EndTurnCommandSchema = z.object({ kind: z.literal("endTurn"), actor: IdSchema }).strict();
-
 const DecisionAnswerSchema = z.union([
   z.object({ optionId: z.string().min(1) }).strict(),
   z.object({ steps: z.array(StepAtomSchema).min(1) }).strict(),
@@ -259,8 +240,8 @@ const DecisionAnswerSchema = z.union([
 export const ResolveDecisionCommandSchema = z
   .object({
     kind: z.literal("resolveDecision"),
-    rootSeq: z.number().int().nonnegative(),
-    decisionId: z.string().min(1),
+    rootSeq: z.number().int().nonnegative().optional(),
+    decisionId: z.string().min(1).optional(),
     answer: DecisionAnswerSchema,
   })
   .strict();
@@ -300,11 +281,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     AddEffectCommandSchema,
     RemoveEffectCommandSchema,
     StartActivityCommandSchema,
-    CastSpellCommandSchema,
-    RaiseShieldCommandSchema,
     DamageCommandSchema,
-    StartTurnCommandSchema,
-    EndTurnCommandSchema,
     ResolveDecisionCommandSchema,
     CancelActionCommandSchema,
     z
@@ -381,7 +358,7 @@ export function parseEnvelope(
   return { ok: true, envelope: parsed.data as CommandEnvelope };
 }
 
-const COMMAND_SCHEMAS = {
+export const COMMAND_SCHEMAS = {
   say: SayCommandSchema,
   narrate: NarrateCommandSchema,
   roll: RollCommandSchema,
@@ -398,11 +375,7 @@ const COMMAND_SCHEMAS = {
   addEffect: AddEffectCommandSchema,
   removeEffect: RemoveEffectCommandSchema,
   startActivity: StartActivityCommandSchema,
-  castSpell: CastSpellCommandSchema,
-  raiseShield: RaiseShieldCommandSchema,
   damage: DamageCommandSchema,
-  startTurn: StartTurnCommandSchema,
-  endTurn: EndTurnCommandSchema,
   resolveDecision: ResolveDecisionCommandSchema,
   cancelAction: CancelActionCommandSchema,
   pin: PinCommandSchema,
@@ -416,6 +389,19 @@ function exportedSchema(schema: z.ZodTypeAny, name: string): object {
     definitions?: Record<string, object>;
   };
   return raw.definitions?.[name] ?? raw;
+}
+
+export function commandSchemaFor(kind: string): z.ZodTypeAny | undefined {
+  if (kind === "override") {
+    return z
+      .object({
+        kind: z.literal("override"),
+        inner: CommandSchema,
+        pin: z.boolean().optional(),
+      })
+      .strict();
+  }
+  return (COMMAND_SCHEMAS as Record<string, z.ZodTypeAny>)[kind];
 }
 
 /** JSON Schema for each command. Phase 2 tool definitions are generated from these, never hand-written. */

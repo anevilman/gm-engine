@@ -120,6 +120,8 @@ export const HookWhenSchema = z
       })
       .strict()
       .optional(),
+    allyTrait: z.string().min(1).optional(),
+    adjacent: z.boolean().optional(),
   })
   .strict();
 
@@ -321,6 +323,7 @@ const StrikeSchema = z
     ),
     traits: z.array(z.string()),
     rangeIncrement: z.number().finite().optional(),
+    ammo: z.string().min(1).optional(),
   })
   .strict();
 
@@ -377,6 +380,10 @@ export const CreatureFieldsSchema = z
       })
       .strict()
       .optional(),
+    side: z.string().min(1).optional(),
+    ammo: z.record(z.string(), z.number().int().nonnegative()).optional(),
+    initiative: z.string().min(1).optional(),
+    attacksThisTurn: z.number().int().nonnegative().optional(),
   })
   .passthrough();
 
@@ -501,6 +508,10 @@ export function defaultCreatureFields(partial?: Partial<CreatureFields>): Creatu
     ...(partial?.actions !== undefined ? { actions: partial.actions } : {}),
     ...(partial?.spellcasting !== undefined ? { spellcasting: partial.spellcasting } : {}),
     ...(partial?.shield !== undefined ? { shield: partial.shield } : {}),
+    ...(partial?.side !== undefined ? { side: partial.side } : {}),
+    ...(partial?.ammo !== undefined ? { ammo: partial.ammo } : {}),
+    ...(partial?.initiative !== undefined ? { initiative: partial.initiative } : {}),
+    ...(partial?.attacksThisTurn !== undefined ? { attacksThisTurn: partial.attacksThisTurn } : {}),
   };
 }
 

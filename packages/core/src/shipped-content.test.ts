@@ -25,9 +25,18 @@ function walk(dir: string): string[] {
 }
 
 describe("shipped content", () => {
-  test("ACTIVITY_KINDS equals the five real kinds", () => {
-    expect([...ACTIVITY_KINDS]).toEqual(["strike", "power-attack", "raise-a-shield", "start-turn", "end-turn"]);
-    expect(activityRegistry.size).toBe(5);
+  test("ACTIVITY_KINDS equals the shipped kinds", () => {
+    expect([...ACTIVITY_KINDS]).toEqual([
+      "strike",
+      "power-attack",
+      "raise-a-shield",
+      "start-turn",
+      "end-turn",
+      "stride",
+      "step",
+      "goblin-scuttle",
+    ]);
+    expect(activityRegistry.size).toBe(ACTIVITY_KINDS.length);
   });
 
   test("no shipped activity, step, hook, effect or content id starts with test-", () => {

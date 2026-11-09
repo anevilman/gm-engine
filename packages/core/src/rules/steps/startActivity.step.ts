@@ -22,14 +22,54 @@ export default defineStep({
       return { ok: false, why: `unknown activity ${String(kind)}` };
     }
     const actor = typeof step.params["actor"] === "string" ? step.params["actor"] : undefined;
-    if (actor && !state.entities[actor]) {
+    if (actor && actor !== "$next" && !state.entities[actor]) {
       return { ok: false, why: `unknown actor ${actor}` };
     }
     return { ok: true };
   },
   run: (ctx: StepRunCtx) => {
     const kind = ctx.step.params["kind"] as ActivityKind;
-    const actor = typeof ctx.step.params["actor"] === "string" ? ctx.step.params["actor"] : ctx.actor;
+    let actor = typeof ctx.step.params["actor"] === "string" ? ctx.step.params["actor"] : ctx.actor;
+    if (actor === "$next") {
+      const encounter = ctx.writer.working.encounter;
+      if (!encounter || encounter.order.length === 0) {
+        return {
+          ok: true,
+          type: "stepSkipped",
+          payload: { kind: "stepSkipped", why: "no encounter" },
+          output: { ok: true as const },
+          perceiverIds: [ctx.actor],
+          actorEntityId: ctx.actor,
+        };
+      }
+      const current = activityOf(ctx.writer.working, ctx.activityId)?.fields.actor ?? ctx.actor;
+      const idx = encounter.order.indexOf(current);
+      let nextIndex = encounter.turnIndex;
+      let round = encounter.round;
+      if (idx >= 0) {
+        nextIndex = (idx + 1) % encounter.order.length;
+        if (nextIndex === 0) {
+          round += 1;
+        }
+      } else if (nextIndex < 0 || nextIndex >= encounter.order.length) {
+        nextIndex = 0;
+      }
+      const next = encounter.order[nextIndex];
+      if (!next || !ctx.writer.working.entities[next]) {
+        return {
+          ok: true,
+          type: "stepSkipped",
+          payload: { kind: "stepSkipped", why: "no next participant" },
+          output: { ok: true as const },
+          perceiverIds: [ctx.actor],
+          actorEntityId: ctx.actor,
+        };
+      }
+      ctx.writer.set(["encounter", "turnIndex"], nextIndex);
+      ctx.writer.set(["encounter", "round"], round);
+      ctx.writer.set(["encounter", "turn", "actionsLeft"], 3);
+      actor = next;
+    }
     const rawTargets = ctx.step.params["targets"];
     const targets = Array.isArray(rawTargets) ? rawTargets.map(String) : [];
     const rawParent = typeof ctx.step.params["parent"] === "string" ? ctx.step.params["parent"] : "";

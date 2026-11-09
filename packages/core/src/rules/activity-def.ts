@@ -8,7 +8,9 @@ import type {
   CreatureEntity,
   Entity,
   EntityId,
+  RejectReason,
   Step,
+  StrikeTemplate,
   WorldState,
 } from "../types.ts";
 import { creatureActions } from "./effects.ts";
@@ -43,6 +45,14 @@ export interface ActivityView {
   redirectTo?: unknown;
   encounterOrder?: string[];
   encounterTurnIndex?: number;
+  x?: number;
+  y?: number;
+  offGuard?: boolean;
+  strike?: StrikeTemplate;
+  deadly?: { total?: number };
+  participants?: string[];
+  initiativeStats?: string[];
+  mapId?: string;
 }
 
 export type RunResult = { do: Step[]; next: number } | { do?: Step[]; done: true };
@@ -50,6 +60,8 @@ export type RunResult = { do: Step[]; next: number } | { do?: Step[]; done: true
 export interface ActivityQuery {
   actor: CreatureEntity;
   targets: Entity[];
+  state: WorldState;
+  params?: Record<string, unknown>;
   hasShield(): boolean;
   wieldsWeapon(): boolean;
 }
@@ -58,7 +70,7 @@ export interface ActivityDef {
   kind: string;
   cost?: ActivityCost;
   traits?: string[];
-  requirements?: (q: ActivityQuery) => true | string;
+  requirements?: (q: ActivityQuery) => true | string | { reason: RejectReason; detail: string };
   run: (a: ActivityView, step: number) => RunResult | undefined;
 }
 
@@ -170,7 +182,12 @@ export function costPayable(state: WorldState, actorId: string, cost: ActivityCo
   return { ok: true };
 }
 
-export function activityQuery(state: WorldState, actorId: string, targetIds: readonly string[]): ActivityQuery | { ok: false; why: string } {
+export function activityQuery(
+  state: WorldState,
+  actorId: string,
+  targetIds: readonly string[],
+  params?: Record<string, unknown>,
+): ActivityQuery | { ok: false; why: string } {
   const can = actorCanAct(state, actorId);
   if (!can.ok) {
     return can;
@@ -186,6 +203,8 @@ export function activityQuery(state: WorldState, actorId: string, targetIds: rea
   return {
     actor: can.actor,
     targets,
+    state,
+    ...(params ? { params } : {}),
     hasShield: () => can.actor.fields.shield !== undefined,
     wieldsWeapon: () => can.actor.fields.strikes.length > 0,
   };

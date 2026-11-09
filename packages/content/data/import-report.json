@@ -1,0 +1,114 @@
+{
+  "foundryCommit": "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+  "accepted": [
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json#Goblin Scuttle",
+      "name": "Goblin Scuttle",
+      "note": "Trigger: A goblin ally ends a move action adjacent to the goblin. Effect: The goblin warrior Steps."
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "name": "goblin-warrior",
+      "note": "creature template"
+    },
+    {
+      "path": "packs/pf2e/actions/basic/step.json",
+      "name": "Step",
+      "note": "hand-written activity step; mechanical text kept. Requirements Your Speed is at least 10 feet. You carefully move 5 feet. Unlike most types of movement, Stepping doesn't trigger reactions, such as Reactive Strike, that can be triggered by move actions or upon leaving or entering a square. You can't Step into difficult terrain, and you can't Step using a Speed other than your land Speed."
+    },
+    {
+      "path": "packs/pf2e/actions/basic/stride.json",
+      "name": "Stride",
+      "note": "hand-written activity stride; mechanical text kept. You move up to your Speed."
+    }
+  ],
+  "skipped": [],
+  "unmappedRuleElements": [],
+  "ignored": [
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "weaponTraits",
+      "detail": "Dogslicer: goblin (on the weapon item, not the strike)"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "rarity",
+      "detail": "Dogslicer uncommon"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "description",
+      "detail": "Dogslicer flavor stripped"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "rarity",
+      "detail": "Shortbow common"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "description",
+      "detail": "Shortbow flavor stripped"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "armor",
+      "detail": "Leather Armor acBonus folded into the creature AC"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "consumable",
+      "detail": "Arrows quantity 10 tracked as ammo"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "finesse",
+      "detail": "Dogslicer attack bonus already includes finesse; the trait is informational"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "reload-0",
+      "detail": "Shortbow does not add a reload action"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "languages",
+      "detail": "goblin, common"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "darkvision",
+      "detail": "senses are stored by Foundry and nothing in the fight reads them"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "rarity",
+      "detail": "common"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "abilities",
+      "detail": "ability modifiers are already baked into AC, saves, Perception, and strike bonuses"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "skills",
+      "detail": "stored on the creature and not read by the goblin fight"
+    },
+    {
+      "path": "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+      "field": "publicNotes",
+      "detail": "flavor stripped"
+    },
+    {
+      "path": "packs/pf2e/actions/basic/step.json",
+      "field": "generatedActivity",
+      "detail": "Step is hand-written in rules/activities so it does not duplicate a generated kind"
+    },
+    {
+      "path": "packs/pf2e/actions/basic/stride.json",
+      "field": "generatedActivity",
+      "detail": "Stride is hand-written in rules/activities so it does not duplicate a generated kind"
+    }
+  ]
+}

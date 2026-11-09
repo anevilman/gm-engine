@@ -1,10 +1,12 @@
 import { defineActivity } from "../activity-def.ts";
+import { attackRequirements } from "../strike-legality.ts";
 import { applyDamage, attackRoll, extraWeaponDie, rollDamage, spendActions } from "../step-builders.ts";
 
-function weaponOf(a: { weapon?: unknown; strikes?: unknown }): { formula: string; type: string; stat: string } {
+function weaponOf(a: { weapon?: unknown; strikes?: unknown; strike?: unknown }): { formula: string; type: string; stat: string } {
   const weapon = a.weapon as { dice?: string; type?: string; formula?: string } | undefined;
+  const chosen = a.strike as { id?: string; kind?: string; damage?: { dice: string; type: string }[] } | undefined;
   const strikes = a.strikes as { id?: string; kind?: string; damage?: { dice: string; type: string }[] }[] | undefined;
-  const melee = strikes?.find((item) => item.kind === "melee") ?? strikes?.[0];
+  const melee = chosen ?? strikes?.find((item) => item.kind === "melee") ?? strikes?.[0];
   const stat = melee?.id ? `attack:${melee.id}` : "attack-roll";
   if (weapon && (weapon.dice || weapon.formula)) {
     return { formula: weapon.formula ?? weapon.dice ?? "1d8", type: weapon.type ?? "slashing", stat };
@@ -16,12 +18,17 @@ function weaponOf(a: { weapon?: unknown; strikes?: unknown }): { formula: string
   return { formula: "1d8", type: "slashing", stat };
 }
 
-/** Remaster Player Core: Power Attack is two actions, a melee Strike with one extra weapon damage die. MAP is M5. */
+/** Remaster Player Core: Power Attack is two actions, a melee Strike with one extra weapon damage die. */
 export default defineActivity({
   kind: "power-attack",
   cost: { actions: 2 },
-  traits: ["flourish"],
-  requirements: (q) => (q.wieldsWeapon() ? true : "Power Attack requires a melee weapon"),
+  traits: ["flourish", "attack"],
+  requirements: (q) => {
+    if (!q.actor.fields.strikes.some((item) => item.kind === "melee")) {
+      return "Power Attack requires a melee weapon";
+    }
+    return attackRequirements(q);
+  },
   run(a, step) {
     const weapon = weaponOf(a as never);
     const formula = extraWeaponDie(weapon.formula);

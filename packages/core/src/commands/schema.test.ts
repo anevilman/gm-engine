@@ -154,7 +154,7 @@ describe("command schemas", () => {
     expect(say.properties?.kind?.const).toBe("say");
   });
 
-  test("template spawn parses but execute leaves it for M4", () => {
+  test("template spawn materializes the latest shipped goblin and records its version", () => {
     const envelope: CommandEnvelope = {
       cmdId: "tpl",
       source: "player",
@@ -162,14 +162,34 @@ describe("command schemas", () => {
       visibility: "all",
       command: {
         kind: "spawnEntity",
-        from: { templateId: "goblin" },
+        from: { templateId: "goblin-warrior" },
         at: { kind: "map", mapId: "world" },
+        side: "a",
       },
     };
     const result = execute(initialWorldState("camp", "Test"), envelope);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.detail).toContain("M4");
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const goblin = result.state.entities["ent_tpl"];
+      expect(goblin?.templateId).toBe("goblin-warrior");
+      expect(goblin?.templateVersion).toBe(1);
+      expect(goblin?.kind).toBe("creature");
+      if (goblin && goblin.kind === "creature") {
+        expect(goblin.fields.hp).toEqual({ current: 6, temp: 0, max: 6 });
+        expect(goblin.fields.ac).toBe(16);
+        expect(goblin.fields.side).toBe("a");
+        expect(goblin.fields.ammo).toEqual({ arrows: 10 });
+      }
+    }
+    const missing = execute(initialWorldState("camp", "Test"), {
+      ...envelope,
+      cmdId: "miss",
+      command: { kind: "spawnEntity", from: { templateId: "unknownRef" }, at: { kind: "map", mapId: "world" } },
+    });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.reason).toBe("unknownRef");
+      expect(missing.detail).toContain("unknownRef");
     }
   });
 });

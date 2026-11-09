@@ -7,6 +7,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "import": "bun src/import-cli.ts",
+    "check:import": "bun run src/check-import.ts",
     "check:denylist": "bun run src/check-denylist.ts"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 import { attributeNumber, hasAttribute } from "../location.ts";
 import type { Hook, HookWhen, Step, WorldState } from "../types.ts";
 import { typeMatches } from "./damage-type.ts";
+import { gridDistanceFt, squareOf } from "./grid.ts";
 import { collectHooks, type Collected } from "./scope.ts";
 
 export type { Collected } from "./scope.ts";
@@ -35,9 +36,20 @@ export function collectEffects(state: WorldState, entityIds: readonly string[]):
   return collectHooks(state, entityIds);
 }
 
+function moverId(step: Step, actor: string): string {
+  return typeof step.params["who"] === "string" ? step.params["who"] : actor;
+}
+
 export function whenMatches(
   when: HookWhen | undefined,
-  args: { actor: string; appliesTo: string | readonly string[]; step: Step; degree?: string; state?: WorldState },
+  args: {
+    actor: string;
+    appliesTo: string | readonly string[];
+    step: Step;
+    degree?: string;
+    state?: WorldState;
+    bearerId?: string;
+  },
 ): boolean {
   if (!when) {
     return true;
@@ -104,6 +116,47 @@ export function whenMatches(
       return false;
     }
   }
+  if (when.allyTrait !== undefined) {
+    if (!args.state || !args.bearerId) {
+      return false;
+    }
+    const mover = args.state.entities[moverId(args.step, args.actor)];
+    const bearer = args.state.entities[args.bearerId];
+    if (!mover || !bearer || mover.kind === "item" || mover.kind === "feature" || mover.kind === "activity") {
+      return false;
+    }
+    if (bearer.kind === "item" || bearer.kind === "feature" || bearer.kind === "activity") {
+      return false;
+    }
+    if (mover.id === bearer.id) {
+      return false;
+    }
+    const side = mover.fields.side;
+    if (!side || side !== bearer.fields.side) {
+      return false;
+    }
+    if (!mover.fields.traits.includes(when.allyTrait)) {
+      return false;
+    }
+  }
+  if (when.adjacent === true) {
+    if (!args.state || !args.bearerId) {
+      return false;
+    }
+    const from = squareOf(args.state.entities[moverId(args.step, args.actor)]);
+    const to = squareOf(args.state.entities[args.bearerId]);
+    if (!from || !to || from.mapId !== to.mapId) {
+      return false;
+    }
+    const grid = args.state.maps[from.mapId]?.grid;
+    if (!grid) {
+      return false;
+    }
+    const feet = gridDistanceFt(from, to);
+    if (feet <= 0 || feet > 5) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -128,7 +181,7 @@ export function matchingHooks<K extends Hook["kind"]>(
       continue;
     }
     const when = "when" in hook ? hook.when : undefined;
-    if (!whenMatches(when, { actor, appliesTo: item.appliesToAll, step, state })) {
+    if (!whenMatches(when, { actor, appliesTo: item.appliesToAll, step, state, bearerId: item.entityId })) {
       continue;
     }
     out.push({

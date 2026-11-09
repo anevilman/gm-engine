@@ -199,6 +199,21 @@ export function reaction(params: Record<string, unknown>, extra?: { as?: string 
   return withAs({ kind: "reaction", params }, extra);
 }
 
+export function move(
+  who: string,
+  params: { mode: "step" | "stride"; traits: string[]; to?: { x: number; y: number } },
+  extra?: { as?: string },
+): Step {
+  return withAs({ kind: "move", params: { who, ...params } }, extra);
+}
+
+export function setEncounter(
+  params: { mapId: string; order: string[]; round?: number } | { clear: true },
+  extra?: { as?: string },
+): Step {
+  return withAs({ kind: "setEncounter", params }, extra);
+}
+
 const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   spendActions,
   attackRoll,
@@ -223,6 +238,8 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   resetActions,
   reaction,
   needsDecision,
+  move,
+  setEncounter,
 };
 void BUILDERS;
 

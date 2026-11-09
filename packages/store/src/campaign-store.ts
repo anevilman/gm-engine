@@ -10,11 +10,13 @@ import {
   initialWorldState,
   normalizeState,
   seedRng,
+  shippedTemplates,
   type CommandResult,
   type Entity,
   type GameEvent,
   type MapNode,
   type RollRecord,
+  type TemplateRecord,
   type WorldState,
 } from "@gm-engine/core";
 import { SNAPSHOT_EVERY, configureDatabase, vacuumInto } from "./schema.ts";
@@ -73,6 +75,7 @@ export class CampaignStore {
     const state = initialWorldState(id, name);
     state.rng = seedRng(randomSeedString());
     store.writeProjection(state);
+    store.seedTemplates();
     store.db.run("INSERT OR REPLACE INTO snapshots (seq, state) VALUES (0, ?)", [canonicalJson(state)]);
     store.state = state;
     return store;
@@ -100,7 +103,7 @@ export class CampaignStore {
   }
 
   apply(input: unknown): ApplyResult {
-    const result = execute(this.state, input);
+    const result = execute(this.state, input, { templates: this.loadTemplates() });
     if (!result.ok) {
       return result;
     }
@@ -355,6 +358,28 @@ export class CampaignStore {
         insert.run(frame.version, canonicalJson(frame));
       }
     }
+  }
+
+  private seedTemplates(): void {
+    const insert = this.db.query(
+      "INSERT INTO templates (id, kind, version, source, license, data) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    for (const row of shippedTemplates()) {
+      insert.run(row.id, row.kind, row.version, JSON.stringify(row.source), row.source.license, JSON.stringify(row.data));
+    }
+  }
+
+  private loadTemplates(): TemplateRecord[] {
+    const rows = this.db
+      .query("SELECT id, kind, version, source, data FROM templates")
+      .all() as { id: string; kind: string; version: number; source: string; data: string }[];
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      version: row.version,
+      source: JSON.parse(row.source) as TemplateRecord["source"],
+      data: JSON.parse(row.data) as Record<string, unknown>,
+    }));
   }
 
   private writeProjection(state: WorldState): void {

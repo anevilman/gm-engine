@@ -133,6 +133,8 @@ export const STEP_KINDS = [
   "resetActions",
   "reaction",
   "needsDecision",
+  "move",
+  "setEncounter",
 ] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
@@ -142,6 +144,9 @@ export const ACTIVITY_KINDS = [
   "raise-a-shield",
   "start-turn",
   "end-turn",
+  "stride",
+  "step",
+  "goblin-scuttle",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -187,6 +192,10 @@ export interface HookWhen {
   trait?: string;
   degree?: Degree[];
   attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
+  /** Mover must be another creature with this trait and the same `side`. */
+  allyTrait?: string;
+  /** Mover and bearer are on the same grid, more than 0 ft and at most 5 ft apart. */
+  adjacent?: boolean;
 }
 
 export type BeforeOp =
@@ -396,6 +405,14 @@ export interface CreatureFields {
   actions?: CreatureActions;
   spellcasting?: SpellcastingFields;
   shield?: ShieldFields;
+  /** Same string means allies. Absent means not an ally of anyone. */
+  side?: string;
+  /** Consumable counts keyed by ammo slug, e.g. `{ arrows: 10 }`. */
+  ammo?: Record<string, number>;
+  /** Stat name rolled for initiative. Absent means perception. */
+  initiative?: string;
+  /** Strikes with the attack trait already made this turn. Reset by start-turn. */
+  attacksThisTurn?: number;
 }
 
 export interface StrikeTemplate {
@@ -406,6 +423,8 @@ export interface StrikeTemplate {
   damage: { dice: string; type: string }[];
   traits: string[];
   rangeIncrement?: number;
+  /** Ammo slug spent by each Strike with this weapon. */
+  ammo?: string;
 }
 
 export interface ItemFields {
@@ -571,6 +590,7 @@ export type Command =
       from: { templateId: string } | { freeform: FreeformEntity };
       at: Location;
       name?: string;
+      side?: string;
     }
   | { kind: "removeEntity"; id: EntityId }
   | { kind: "moveEntity"; id: EntityId; to: Location }
@@ -599,7 +619,9 @@ export type Command =
   | { kind: "pin"; id: EntityId; path: string }
   | { kind: "unpin"; id: EntityId; path: string }
   | { kind: "undo" }
-  | { kind: "rewind"; toSeq: number };
+  | { kind: "rewind"; toSeq: number }
+  | { kind: "startEncounter"; mapId: MapId; participants: EntityId[] }
+  | { kind: "endEncounter" };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -647,6 +669,8 @@ export const COMMAND_KINDS = [
   "unpin",
   "undo",
   "rewind",
+  "startEncounter",
+  "endEncounter",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

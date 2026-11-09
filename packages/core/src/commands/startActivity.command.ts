@@ -20,7 +20,15 @@ export default defineCommand({
         return actor;
       }
       const targets: string[] = [];
+      const params: Record<string, unknown> = {};
       for (const tok of tokens.slice(2)) {
+        const eq = tok.indexOf("=");
+        if (eq > 0 && !tok.startsWith("{")) {
+          const key = tok.slice(0, eq);
+          const raw = tok.slice(eq + 1);
+          params[key] = /^-?\d+$/.test(raw) ? Number(raw) : raw;
+          continue;
+        }
         const target = resolveEntity(state, tok);
         if (!target.ok) {
           return target;
@@ -29,7 +37,13 @@ export default defineCommand({
       }
       return {
         ok: true,
-        command: { kind: "startActivity", activity: kindTok, actor: actor.entity.id, targets },
+        command: {
+          kind: "startActivity",
+          activity: kindTok,
+          actor: actor.entity.id,
+          targets,
+          ...(Object.keys(params).length > 0 ? { params } : {}),
+        },
       };
     },
   },

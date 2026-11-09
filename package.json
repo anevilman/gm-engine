@@ -17,7 +17,8 @@
     "build:win": "bun run gen:registry && bun build packages/server/src/main.ts --compile --minify --sourcemap --bytecode --target=bun-windows-x64 --outfile dist/gm-engine.exe",
     "build:linux": "bun run gen:registry && bun build packages/server/src/main.ts --compile --minify --sourcemap --bytecode --target=bun-linux-x64 --outfile dist/gm-engine",
     "check:licensing": "bun run scripts/check-licensing.ts",
-    "check:denylist": "bun run packages/content/src/check-denylist.ts"
+    "check:denylist": "bun run packages/content/src/check-denylist.ts",
+    "check:import": "bun run packages/content/src/check-import.ts"
   },
   "dependencies": {
     "zod": "^3.24.2"

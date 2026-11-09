@@ -38,7 +38,7 @@ bun run lint              # ESLint
 bun test                  # unit/property tests, no network
 bun run check:licensing   # NOTICE / LICENSE / LICENSE-CONTENT gates
 bun run check:denylist    # scan packages/content/data
-bun run --filter content import -- --foundry /workspace/gm-engine-logs/pf2e-gm-archive-2026-11-02/research/foundry-pf2e   # M4
+bun run --filter @gm-engine/content import -- --foundry /workspace/gm-engine-logs/pf2e-gm-archive-2026-11-02/research/foundry-pf2e   # M4
 bun run dev               # server + web with --watch, no browser
 bun run build:win         # → dist/gm-engine.exe   (build:linux → dist/gm-engine)
 EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money)
@@ -63,6 +63,7 @@ Add `<kind>.step.ts` / `.command.ts` / `.hook.ts` / `.activity.ts`, `<op>.before
 - Headless debug page check: `google-chrome --headless=new --no-sandbox --virtual-time-budget=4000 --dump-dom http://127.0.0.1:<port>/`.
 - `grok` CLI: `grok --always-approve --cwd <repo> --prompt-file <file>`; watch `git status`.
 - Research clones live under `/workspace/gm-engine-logs/pf2e-gm-archive-2026-11-02/research/`; never commit them.
+- `bun run check:import` checks the committed goblin slice and does not need the Foundry clone. Spawn a shipped template with `/spawnEntity <templateId> <map> x=<n> y=<n> name=<name> side=<side>`. JSON `/spawnEntity {from,at}` still works. Strike a weapon with `/startActivity strike <actor> <target> weapon=<id>`. `/startEncounter <map> <participants...>` and `/endEncounter` run initiative.
 
 ## Testing expectations
 - Every command: schema accept/reject, policy per source, events, undo (fast path == rebuild), fold/rebuild equality.

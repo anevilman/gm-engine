@@ -185,6 +185,8 @@ describe("parseSlash", () => {
       unpin: { id: "ent_f", path: "fields.hp" },
       undo: {},
       rewind: { toSeq: 0 },
+      startEncounter: { mapId: "world", participants: ["ent_f"] },
+      endEncounter: {},
     };
     for (const kind of COMMAND_KINDS) {
       const flipped = kind[0] === kind[0]!.toLowerCase() ? kind.toUpperCase() : kind.toLowerCase();

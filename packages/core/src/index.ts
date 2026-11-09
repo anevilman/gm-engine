@@ -13,6 +13,9 @@ export {
   parseSlash,
 } from "./commands/index.ts";
 export { applyDamage, execute } from "./execute.ts";
+export type { ExecuteOptions } from "./execute.ts";
+export { creatureFromTemplate, latestTemplate, shippedTemplates } from "./templates.ts";
+export type { TemplateRecord, TemplateSource } from "./templates.ts";
 export { MAX_STEP_DEPTH, MAX_STEPS_PER_ACTION } from "./rules/steps.ts";
 export { RAISE_A_SHIELD, raiseAShieldEffect } from "./rules/core/raise-a-shield.ts";
 export { fold } from "./fold.ts";

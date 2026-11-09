@@ -179,6 +179,57 @@ describe("campaign store", () => {
     reopened.close();
   });
 
+  test("the next spawn reads a new template version and the older instance stays", () => {
+    const { store } = open();
+    const first = store.apply(
+      player(
+        { kind: "spawnEntity", from: { templateId: "goblin-warrior" }, at: { kind: "map", mapId: "world" }, name: "Old" },
+        "old",
+      ),
+    );
+    expect(first.ok).toBe(true);
+    const older = store.getState().entities["ent_old"];
+    expect(older?.templateId).toBe("goblin-warrior");
+    expect(older?.templateVersion).toBe(1);
+    expect(older?.kind).toBe("creature");
+    if (older && older.kind === "creature") {
+      expect(older.fields.hp.max).toBe(6);
+    }
+    const db = store.database();
+    const row = db.query("SELECT source, data FROM templates WHERE id = ? AND version = 1").get("goblin-warrior") as {
+      source: string;
+      data: string;
+    };
+    const data = JSON.parse(row.data) as { hp: { current: number; temp: number; max: number } };
+    data.hp = { current: 9, temp: 0, max: 9 };
+    db.run("INSERT INTO templates (id, kind, version, source, license, data) VALUES (?, ?, ?, ?, ?, ?)", [
+      "goblin-warrior",
+      "creature",
+      2,
+      row.source,
+      "ORC",
+      JSON.stringify(data),
+    ]);
+    const second = store.apply(
+      player(
+        { kind: "spawnEntity", from: { templateId: "goblin-warrior" }, at: { kind: "map", mapId: "world" }, name: "New" },
+        "new",
+      ),
+    );
+    expect(second.ok).toBe(true);
+    const still = store.getState().entities["ent_old"];
+    const newer = store.getState().entities["ent_new"];
+    expect(still?.templateVersion).toBe(1);
+    if (still && still.kind === "creature") {
+      expect(still.fields.hp.max).toBe(6);
+    }
+    expect(newer?.templateVersion).toBe(2);
+    if (newer && newer.kind === "creature") {
+      expect(newer.fields.hp.max).toBe(9);
+    }
+    store.close();
+  });
+
   test("a second template version does not retarget instances", () => {
     const { store } = open();
     const db = store.database();

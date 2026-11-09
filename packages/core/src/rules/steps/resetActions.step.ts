@@ -14,6 +14,7 @@ export default defineStep({
   run: (ctx: StepRunCtx) => {
     const who = idOf(ctx.step, ctx.actor);
     ctx.writer.engineSet(who, "fields.actions", { left: 3, reaction: true }, "actions pinned, turn reset skipped");
+    ctx.writer.engineSet(who, "fields.attacksThisTurn", 0, "attacks this turn pinned, not reset");
     return {
       ok: true,
       type: "actionsReset",

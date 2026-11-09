@@ -194,6 +194,13 @@ export function policy(state: WorldState, source: Source, _actor: Actor, cmd: Co
     return "allow";
   }
 
+  if (cmd.kind === "startEncounter" || cmd.kind === "endEncounter") {
+    if (source === "engine") {
+      return { deny: "useEngineAction" };
+    }
+    return "allow";
+  }
+
   if (NARRATIVE.has(cmd.kind)) {
     return "allow";
   }

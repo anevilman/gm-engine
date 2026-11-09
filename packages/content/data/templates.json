@@ -1,0 +1,121 @@
+{
+  "foundryCommit": "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+  "templates": [
+    {
+      "id": "goblin-warrior",
+      "kind": "creature",
+      "version": 1,
+      "source": {
+        "pack": "pathfinder-monster-core",
+        "foundryId": "fLLKuOXwPq1Iq0U4",
+        "foundryCommit": "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+        "license": "ORC"
+      },
+      "data": {
+        "name": "Goblin Warrior",
+        "level": -1,
+        "size": "sm",
+        "traits": [
+          "goblin",
+          "humanoid"
+        ],
+        "ac": 16,
+        "hp": {
+          "current": 6,
+          "temp": 0,
+          "max": 6
+        },
+        "perception": 2,
+        "initiative": "perception",
+        "saves": {
+          "fortitude": 5,
+          "reflex": 7,
+          "will": 3
+        },
+        "speed": 25,
+        "skills": {
+          "acrobatics": 5,
+          "athletics": 2,
+          "nature": 1,
+          "stealth": 5
+        },
+        "immunities": [],
+        "resistances": [],
+        "weaknesses": [],
+        "strikes": [
+          {
+            "id": "dogslicer",
+            "name": "Dogslicer",
+            "kind": "melee",
+            "attackBonus": 7,
+            "damage": [
+              {
+                "dice": "1d6",
+                "type": "slashing"
+              }
+            ],
+            "traits": [
+              "agile",
+              "backstabber",
+              "finesse"
+            ]
+          },
+          {
+            "id": "shortbow",
+            "name": "Shortbow",
+            "kind": "ranged",
+            "attackBonus": 7,
+            "damage": [
+              {
+                "dice": "1d6",
+                "type": "piercing"
+              }
+            ],
+            "traits": [
+              "deadly-d10",
+              "reload-0"
+            ],
+            "rangeIncrement": 60,
+            "ammo": "arrows"
+          }
+        ],
+        "effects": [
+          {
+            "id": "eff_goblin-scuttle",
+            "slug": "goblin-scuttle",
+            "kind": "other",
+            "duration": {
+              "kind": "unlimited"
+            },
+            "hooks": [
+              {
+                "kind": "reaction",
+                "on": "move",
+                "when": {
+                  "trait": "move",
+                  "allyTrait": "goblin",
+                  "adjacent": true
+                },
+                "reach": "aura",
+                "label": "Goblin Scuttle",
+                "offer": [
+                  {
+                    "kind": "startActivity",
+                    "params": {
+                      "kind": "goblin-scuttle",
+                      "actor": "$self"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "ammo": {
+          "arrows": 10
+        },
+        "rulesText": "Trigger: A goblin ally ends a move action adjacent to the goblin. Effect: The goblin warrior Steps."
+      }
+    }
+  ]
+}

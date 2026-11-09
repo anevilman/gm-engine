@@ -29,6 +29,8 @@ jobs:
         run: bun run check:licensing
       - name: Denylist
         run: bun run check:denylist
+      - name: Import check
+        run: bun run check:import
 
   windows:
     needs: linux

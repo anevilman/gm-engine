@@ -1,6 +1,6 @@
 import { resolveMapId } from "../location.ts";
 import { isCreature } from "../location.ts";
-import type { ActivityKind, CommandResult, Step } from "../types.ts";
+import type { ActivityKind, CommandResult, RejectReason, Step, StrikeTemplate } from "../types.ts";
 import {
   activityQuery,
   actorCanAct,
@@ -37,6 +37,28 @@ export function beginCommandActivity(
     prepared: args.prepared,
     preparedDone: args.preparedDone,
   });
+}
+
+function resolveWeapon(
+  strikes: readonly StrikeTemplate[],
+  weapon: unknown,
+): { ok: true; strike?: StrikeTemplate } | { ok: false; reason: RejectReason; detail: string } {
+  if (typeof weapon !== "string") {
+    return { ok: true, strike: strikes[0] };
+  }
+  const want = weapon.toLowerCase();
+  const byId = strikes.filter((item) => item.id.toLowerCase() === want);
+  if (byId.length === 1) {
+    return { ok: true, strike: byId[0] };
+  }
+  const byName = strikes.filter((item) => item.name.toLowerCase() === want);
+  if (byId.length === 0 && byName.length === 1) {
+    return { ok: true, strike: byName[0] };
+  }
+  if (byId.length === 0 && byName.length === 0) {
+    return { ok: false, reason: "unknownRef", detail: `unknown strike ${weapon}` };
+  }
+  return { ok: false, reason: "invariant", detail: `ambiguous strike ${weapon}` };
 }
 
 export function launchActivity(
@@ -78,18 +100,6 @@ export function launchActivity(
   if (unfinishedTopLevel(ctx.state, args.actor)) {
     return reject("actionPending", `${args.actor} already has an activity in flight`);
   }
-  if (def.requirements) {
-    const query = activityQuery(ctx.state, args.actor, args.targets);
-    if ("ok" in query && query.ok === false) {
-      return reject("invariant", query.why);
-    }
-    if (!("ok" in query)) {
-      const req = def.requirements(query);
-      if (req !== true) {
-        return reject("invariant", req);
-      }
-    }
-  }
   const actorEntity = ctx.state.entities[args.actor];
   if (!actorEntity) {
     return reject("unknownRef", `unknown entity ${args.actor}`);
@@ -97,10 +107,35 @@ export function launchActivity(
   const params: Record<string, unknown> = { ...(args.params ?? {}) };
   if (isCreature(actorEntity) && (args.kind === "strike" || args.kind === "power-attack")) {
     params["strikes"] = actorEntity.fields.strikes;
+    const pool =
+      args.kind === "power-attack" && typeof args.params?.["weapon"] !== "string"
+        ? actorEntity.fields.strikes.filter((item) => item.kind === "melee")
+        : actorEntity.fields.strikes;
+    const picked = resolveWeapon(pool.length > 0 ? pool : actorEntity.fields.strikes, args.params?.["weapon"]);
+    if (!picked.ok) {
+      return reject(picked.reason, picked.detail);
+    }
+    if (args.kind === "power-attack" && picked.strike && picked.strike.kind !== "melee") {
+      return reject("invariant", "Power Attack requires a melee weapon");
+    }
+    if (picked.strike && typeof args.params?.["weapon"] !== "object") {
+      params["strike"] = picked.strike;
+    }
   }
-  if (args.kind === "end-turn" && ctx.state.encounter) {
-    params["encounterOrder"] = ctx.state.encounter.order;
-    params["encounterTurnIndex"] = ctx.state.encounter.turnIndex;
+  if (def.requirements) {
+    const query = activityQuery(ctx.state, args.actor, args.targets, params);
+    if ("ok" in query && query.ok === false) {
+      return reject("invariant", query.why);
+    }
+    if (!("ok" in query)) {
+      const req = def.requirements(query);
+      if (req !== true) {
+        if (typeof req === "string") {
+          return reject("invariant", req);
+        }
+        return reject(req.reason, req.detail);
+      }
+    }
   }
   const session = runQueueSession(ctx);
   const rootSeq = ctx.state.version + 1;

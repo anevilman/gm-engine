@@ -8,15 +8,21 @@ import { policy } from "./policy.ts";
 import { beginCommandActivity } from "./commands/activity-command.ts";
 import { runQueue } from "./rules/runner.ts";
 import { authorityFor, finishQueue, fromPolicy, reject, stampRoot, unique, WORLD_MAP_ID } from "./runtime.ts";
+import type { TemplateRecord } from "./templates.ts";
+import { shippedTemplates } from "./templates.ts";
 import type { CommandResult, WorldState } from "./types.ts";
 import type { DamageOpts } from "./rules/damage.ts";
+
+export interface ExecuteOptions {
+  templates?: readonly TemplateRecord[];
+}
 
 /**
  * Policy, then the handler, then hard invariants.
  * `undo` / `rewind` return a directive; they do not append events.
  * Override applies inner patches and fires no consequences.
  */
-export function execute(state: WorldState, input: unknown): CommandResult {
+export function execute(state: WorldState, input: unknown, options?: ExecuteOptions): CommandResult {
   const parsed = parseEnvelope(input);
   if (!parsed.ok) {
     return reject("schema", parsed.detail);
@@ -44,6 +50,7 @@ export function execute(state: WorldState, input: unknown): CommandResult {
     authority: authorityFor(env.source, false),
     visibility,
     asOverride: false,
+    templates: options?.templates ?? shippedTemplates(),
   });
 }
 

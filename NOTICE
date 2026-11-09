@@ -16,6 +16,8 @@ Pathfinder Player Core © Paizo Inc. Designers/authors: to be completed per sour
 Pathfinder GM Core © Paizo Inc. Designers/authors: to be completed per source when imported.
 Pathfinder Monster Core © Paizo Inc. Designers/authors: to be completed per source when imported.
 
+The imported mechanical slice is the goblin warrior (Monster Core) and Stride and Step (Player Core). The Foundry commit is recorded in packages/content/data/templates.json.
+
 3. Our attribution
 
 gm-engine © 2026 the gm-engine contributors. All rights reserved pending a code

@@ -151,6 +151,7 @@ export const SpawnEntityCommandSchema = z
     ]),
     at: LocationSchema,
     name: z.string().min(1).max(200).optional(),
+    side: z.string().min(1).max(80).optional(),
   })
   .strict();
 
@@ -254,6 +255,16 @@ export const CancelActionCommandSchema = z
   })
   .strict();
 
+export const StartEncounterCommandSchema = z
+  .object({
+    kind: z.literal("startEncounter"),
+    mapId: IdSchema,
+    participants: z.array(IdSchema).min(1),
+  })
+  .strict();
+
+export const EndEncounterCommandSchema = z.object({ kind: z.literal("endEncounter") }).strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -295,6 +306,8 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     UnpinCommandSchema,
     UndoCommandSchema,
     RewindCommandSchema,
+    StartEncounterCommandSchema,
+    EndEncounterCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
@@ -382,6 +395,8 @@ export const COMMAND_SCHEMAS = {
   unpin: UnpinCommandSchema,
   undo: UndoCommandSchema,
   rewind: RewindCommandSchema,
+  startEncounter: StartEncounterCommandSchema,
+  endEncounter: EndEncounterCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

@@ -2,7 +2,7 @@
 
 An AI game master in the spirit of Friends & Fables on PF2e Remaster ORC rules, built so the AI **cannot** get rules or numbers wrong and players have the final say. Phase 1 (now): player-driven, no AI; Phase 2: AI over the same commands.
 
-**The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M4** (`docs/plan/milestones.md`; M0–M3.3 done). Read the plan file for the area you touch before changing it.
+**The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M5** (`docs/plan/milestones.md`; M0–M4 done). Read the plan file for the area you touch before changing it.
 
 ## Docs rule
 - Plan edits touch only the relevant `docs/plan/*.md` file, written as the current design in present tense.

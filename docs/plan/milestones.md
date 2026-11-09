@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`; CI also builds the Windows exe. Unit tests make no network calls.
 
-**Current milestone: M4.**
+**Current milestone: M5.**
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -12,6 +12,7 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`; C
 - M3.1: per-file registries, hooks on any bearer with reach — `f5f1885`
 - M3.2: activities (step-indexed `run`, shared queue, named outputs) — `ed79662`
 - M3.3: slash from the registry (no aliases), conditions as attributes, consequences as World hooks, turns as activities, no test content shipped — `de67bb7`
+- M4: ORC import, goblin warrior only (versioned templates, generated Goblin Scuttle, strike traits, MAP, Stride/Step, initiative) — `6c193aa`
 
 ## Phase 1: player-driven slice (no AI)
 | # | Milestone | Done when | Tests |

@@ -10,7 +10,7 @@
 
 ## ORC import (M4)
 The importer (`packages/content`) applies the licensing gates (overview.md: ORC + remaster only, Reserved Material strip, denylist) and loads versioned rows into `templates` with `source: {pack, foundryId, foundryCommit, license: "ORC"}`. Generated JSON is committed with the Foundry commit hash. The import report lists skipped OGL docs and unmapped rule elements. Re-import adds template versions without touching instances; `spawnEntity {templateId}` records the version.
-- **First content:** goblin warrior, kobold warrior, skeleton guard (Monster Core), condition data as attributes + hooks, and one hand-authored L1 fighter.
+- **First content:** goblin warrior (Monster Core) and the statuses it needs as attributes + hooks. Kobold warrior, skeleton guard and one hand-authored L1 fighter come later.
 - **Generated code:** the importer also writes first-class `*.activity.ts` / `*.step.ts` into `content/generated/` (marked generated, never hand-edited), discovered by `gen:registry`.
 - **No overrides.** Any duplicate kind, generated or hand-written, fails the build. Wrong imported content is fixed in the importer and regenerated; a generated file is never shadowed by a hand-written one.
 

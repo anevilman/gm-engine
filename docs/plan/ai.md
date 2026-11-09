@@ -26,7 +26,7 @@ Official docs: `docs.typesafe.ai` (`/llms.txt`); `jevplayground.com` is an indep
 ## Director (premium model)
 A tool loop over `directorTools` (JSON schemas generated from the command zod schemas; no hand-written duplicates).
 - Narrative tools write freely.
-- During an encounter, mechanical requests return `useEngineAction`; the director must start activities (e.g. strike) for creatures it controls, or `startEncounter` / `endEncounter`.
+- During an encounter, mechanical requests return `useEngineAction`; the director acts for creatures it controls with `startActivity {activity, actor, targets}` (e.g. `strike`, `end-turn`), or `startEncounter` / `endEncounter`.
 - Outside an encounter, `setField` is limited to an allow-list and still checked against invariants and pins.
 - It sees a state summary (fields + gm notes), never fields it could "fix" by restating them in notes; the notes lint catches that.
 
@@ -38,8 +38,8 @@ Each call gets only that NPC's persona, its own memories (memory.md) and events 
 export interface ToolDef { name: Command["kind"]; description: string; inputSchema: object /* JSON Schema */; kind: "narrative" | "engine" | "mechanical" }
 export const directorTools: Command["kind"][] = [
   "narrate", "say", "roll", "rollCheck", "createMap", "editMap", "moveMap", "spawnEntity", "removeEntity",
-  "moveEntity", "editNotes", "setField", "addEffect", "removeEffect", "startEncounter", "endEncounter", "resolveDecision", "override",
-];  // policy still applies per call; override is allowed (logged source ai); no pin/unpin/undo/rewind/kill
+  "moveEntity", "editNotes", "setField", "addEffect", "removeEffect", "startActivity", "startEncounter", "endEncounter", "resolveDecision", "override",
+];  // policy still applies per call; startActivity only for creatures it controls; override is allowed (logged source ai); no pin/unpin/undo/rewind/kill
 export const npcVoiceTools: Command["kind"][] = ["say"];   // + Jev-gated "wantsToAct" → engine actions for its own entity
 export interface DecisionPort {   // Jev
   choose<T extends string>(q: { state: unknown; instructions: string; options: Record<T, string> }): Promise<{ choice: T; probabilities: Record<T, number>; confidence: number }>;

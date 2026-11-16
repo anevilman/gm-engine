@@ -59,6 +59,8 @@ export default defineActivity({
   kind: "strike",
   cost: { actions: 1 },
   traits: ["attack"],
+  targets: { min: 1, max: 1, kind: "creature" },
+  weapons: "strikes",
   requirements: (q) => attackRequirements(q),
   run(a, step) {
     const weapon = weaponOf(a);

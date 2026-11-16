@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { VERSION } from "@gm-engine/core";
-import homepageHtml from "../../web/index.html" with { type: "text" };
+import ui from "../../web/index.html";
+import debugHtml from "../../web/debug.html" with { type: "text" };
 import noticeText from "../../../NOTICE" with { type: "text" };
 import { parseArgs, USAGE } from "./args.ts";
 import { resolveDataDir } from "./data-dir.ts";
@@ -17,7 +18,23 @@ export type StartedServer = {
   stop: () => void;
 };
 
-function listen(hostname: string, port: number, app: ReturnType<typeof createApp>) {
+function htmlBundle(value: unknown): object | undefined {
+  if (typeof value === "object" && value !== null) {
+    return value;
+  }
+  return undefined;
+}
+
+function listen(hostname: string, port: number, app: ReturnType<typeof createApp>, bundle?: object) {
+  if (bundle) {
+    return Bun.serve({
+      hostname,
+      port,
+      routes: { "/": bundle as never },
+      fetch: (req, server) => app.fetch(req, server),
+      websocket: app.websocket,
+    });
+  }
   return Bun.serve({
     hostname,
     port,
@@ -42,22 +59,24 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
   mkdirSync(join(dataDir, "campaigns"), { recursive: true });
 
   const hostname = opts.lan ? "0.0.0.0" : "127.0.0.1";
+  const bundle = htmlBundle(ui);
   const app = createApp({
     dataDir,
     version: VERSION,
-    homepageHtml: importedText(homepageHtml),
+    homepageHtml: typeof ui === "string" ? ui : "",
+    debugHtml: importedText(debugHtml),
     noticeText: importedText(noticeText),
   });
 
   let server: ReturnType<typeof listen>;
   try {
-    server = listen(hostname, opts.port, app);
+    server = listen(hostname, opts.port, app, bundle);
   } catch (err) {
     if (opts.portExplicit && opts.port !== 0) {
       throw err;
     }
     console.warn(`port ${opts.port} is busy; falling back to a free port`);
-    server = listen(hostname, 0, app);
+    server = listen(hostname, 0, app, bundle);
   }
 
   const port = server.port;

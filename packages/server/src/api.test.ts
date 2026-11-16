@@ -6,13 +6,15 @@ import { join } from "node:path";
 import { createApp, createHandler } from "./handler.ts";
 
 const notice = "NOTICE LINE FOR TEST";
-const homepage = "<html><body><pre>{{NOTICE}}</pre><a href=\"#legal\">Legal</a></body></html>";
+const homepage = '<!doctype html><html><body><div id="root"></div><script type="module" src="./src/main.tsx"></script></body></html>';
+const debugHtml = "<html><body><pre>{{NOTICE}}</pre><a href=\"#legal\">Legal</a></body></html>";
 
 function handlerFor(tmp: string) {
   return createHandler({
     dataDir: tmp,
     version: "0.0.0",
     homepageHtml: homepage,
+    debugHtml,
     noticeText: notice,
   });
 }
@@ -59,6 +61,12 @@ describe("campaign command API", () => {
     const list = await bodyOf(await handler(new Request("http://127.0.0.1/api/campaigns")));
     const campaigns = list["campaigns"] as { id: string; name: string }[];
     expect(campaigns.some((campaign) => campaign.id === id && campaign.name === "Table")).toBe(true);
+
+    const home = await handler(new Request("http://127.0.0.1/"));
+    expect(home.status).toBe(200);
+    const homeHtml = await home.text();
+    expect(homeHtml).toContain('id="root"');
+    expect(homeHtml).toContain("<script");
 
     const debug = await handler(new Request("http://127.0.0.1/debug"));
     expect(debug.status).toBe(200);
@@ -197,6 +205,7 @@ describe("campaign command API", () => {
       dataDir: tmp,
       version: "0.0.0",
       homepageHtml: homepage,
+      debugHtml,
       noticeText: notice,
     });
     const server = Bun.serve({
@@ -377,5 +386,211 @@ describe("campaign command API", () => {
     expect(atoms["ok"]).toBe(true);
     const after = await bodyOf(await second(new Request(`http://127.0.0.1/api/campaigns/${id}/state`)));
     expect((after as { pending: unknown }).pending).toBeNull();
+  });
+
+  test("GET /legal returns commands for an actor", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-legal-"));
+    const handler = handlerFor(tmp);
+    const created = await bodyOf(await handler(new Request("http://127.0.0.1/api/campaigns", { method: "POST" })));
+    const id = created["id"] as string;
+    const missing = await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/legal`));
+    expect(missing.status).toBe(400);
+    const empty = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/legal?actor=ent_missing`)));
+    expect(empty["actor"]).toBe("ent_missing");
+    expect(Array.isArray(empty["commands"])).toBe(true);
+    expect(
+      (
+        await handler(
+          new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
+            method: "POST",
+            body: JSON.stringify(
+              envelope(
+                {
+                  kind: "spawnEntity",
+                  from: { templateId: "goblin-warrior" },
+                  at: { kind: "map", mapId: "world" },
+                  name: "A",
+                },
+                "a",
+              ),
+            ),
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    const legal = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/legal?actor=ent_a`)));
+    expect(legal["actor"]).toBe("ent_a");
+    const commands = legal["commands"] as { activity: string }[];
+    expect(commands.some((cmd) => cmd.activity === "end-turn")).toBe(true);
+    expect(commands.some((cmd) => cmd.activity === "stride")).toBe(true);
+  });
+
+  test("resync-by-seq sends missing events or resync when ahead", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-seq-"));
+    const app = createApp({
+      dataDir: tmp,
+      version: "0.0.0",
+      homepageHtml: homepage,
+      debugHtml,
+      noticeText: notice,
+    });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, bunServer) => app.fetch(req, bunServer),
+      websocket: app.websocket,
+    });
+    function connect(id: string) {
+      const messages: { type?: string; events?: { seq: number }[] }[] = [];
+      const waiters: ((message: { type?: string; events?: { seq: number }[] }) => void)[] = [];
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/api/campaigns/${id}/ws`);
+      ws.onmessage = (ev) => {
+        const message = JSON.parse(String(ev.data)) as { type?: string; events?: { seq: number }[] };
+        const waiter = waiters.shift();
+        if (waiter) {
+          waiter(message);
+        } else {
+          messages.push(message);
+        }
+      };
+      function next() {
+        const queued = messages.shift();
+        if (queued) {
+          return Promise.resolve(queued);
+        }
+        return new Promise<{ type?: string; events?: { seq: number }[] }>((resolve) => {
+          waiters.push(resolve);
+        });
+      }
+      return { ws, next };
+    }
+    try {
+      const created = (await (
+        await fetch(`http://127.0.0.1:${server.port}/api/campaigns`, { method: "POST", body: JSON.stringify({ name: "Seq" }) })
+      ).json()) as { id: string };
+      await fetch(`http://127.0.0.1:${server.port}/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        body: JSON.stringify(envelope({ kind: "say", speaker: "gm", text: "one" }, "s1")),
+      });
+      const { ws, next } = connect(created.id);
+      await new Promise<void>((resolve, reject) => {
+        ws.addEventListener("open", () => resolve());
+        ws.addEventListener("error", () => reject(new Error("websocket failed")));
+      });
+      ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      const first = await next();
+      expect(first.type).toBe("events");
+      expect(first.events?.map((event) => event.seq)).toEqual([1]);
+
+      ws.send(JSON.stringify({ type: "sync", after: 1 }));
+      const atTip = await next();
+      expect(atTip.type).toBe("events");
+      expect(atTip.events).toEqual([]);
+
+      ws.send(JSON.stringify({ type: "sync", after: 99 }));
+      const ahead = await next();
+      expect(ahead.type).toBe("resync");
+
+      await fetch(`http://127.0.0.1:${server.port}/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        body: JSON.stringify(envelope({ kind: "say", speaker: "gm", text: "two" }, "s2")),
+      });
+      const pushed = await next();
+      expect(pushed.type).toBe("events");
+      expect(pushed.events?.map((event) => event.seq)).toEqual([2]);
+
+      ws.send(JSON.stringify({ type: "sync", after: 1 }));
+      const behind = await next();
+      expect(behind.type).toBe("events");
+      expect(behind.events?.map((event) => event.seq)).toEqual([2]);
+      ws.close();
+    } finally {
+      server.stop(true);
+      app.close();
+    }
+  });
+
+  test("two sockets see published events and undo resync", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-two-"));
+    const app = createApp({
+      dataDir: tmp,
+      version: "0.0.0",
+      homepageHtml: homepage,
+      debugHtml,
+      noticeText: notice,
+    });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, bunServer) => app.fetch(req, bunServer),
+      websocket: app.websocket,
+    });
+    function attach(id: string) {
+      const messages: { type?: string; events?: { seq: number }[]; cmdId?: string }[] = [];
+      const waiters: ((message: { type?: string; events?: { seq: number }[]; cmdId?: string }) => void)[] = [];
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/api/campaigns/${id}/ws`);
+      ws.onmessage = (ev) => {
+        const message = JSON.parse(String(ev.data)) as { type?: string; events?: { seq: number }[]; cmdId?: string };
+        const waiter = waiters.shift();
+        if (waiter) {
+          waiter(message);
+        } else {
+          messages.push(message);
+        }
+      };
+      function next() {
+        const queued = messages.shift();
+        if (queued) {
+          return Promise.resolve(queued);
+        }
+        return new Promise<{ type?: string; events?: { seq: number }[]; cmdId?: string }>((resolve) => {
+          waiters.push(resolve);
+        });
+      }
+      return { ws, next };
+    }
+    try {
+      const created = (await (
+        await fetch(`http://127.0.0.1:${server.port}/api/campaigns`, { method: "POST", body: JSON.stringify({ name: "Two" }) })
+      ).json()) as { id: string };
+      const a = attach(created.id);
+      const b = attach(created.id);
+      await Promise.all([
+        new Promise<void>((resolve, reject) => {
+          a.ws.addEventListener("open", () => resolve());
+          a.ws.addEventListener("error", () => reject(new Error("a failed")));
+        }),
+        new Promise<void>((resolve, reject) => {
+          b.ws.addEventListener("open", () => resolve());
+          b.ws.addEventListener("error", () => reject(new Error("b failed")));
+        }),
+      ]);
+      a.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      b.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      expect((await a.next()).type).toBe("events");
+      expect((await b.next()).type).toBe("events");
+
+      a.ws.send(JSON.stringify({ type: "command", envelope: envelope({ kind: "say", speaker: "gm", text: "shared" }, "live2") }));
+      const result = await a.next();
+      expect(result.type).toBe("result");
+      const fromA = await a.next();
+      const fromB = await b.next();
+      expect(fromA.type).toBe("events");
+      expect(fromB.type).toBe("events");
+      expect(fromA.events?.[0]?.seq).toBe(1);
+      expect(fromB.events?.[0]?.seq).toBe(1);
+
+      await fetch(`http://127.0.0.1:${server.port}/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        body: JSON.stringify(envelope({ kind: "undo" }, "undolive")),
+      });
+      expect((await a.next()).type).toBe("resync");
+      expect((await b.next()).type).toBe("resync");
+      a.ws.close();
+      b.ws.close();
+    } finally {
+      server.stop(true);
+      app.close();
+    }
   });
 });

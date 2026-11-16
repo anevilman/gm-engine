@@ -1,0 +1,88 @@
+type Down = { type: string; events?: unknown[]; cmdId?: string; result?: unknown; detail?: string };
+
+export type SocketHandlers = {
+  onEvents: (events: unknown[]) => void;
+  onResync: () => void;
+  onResult?: (cmdId: string, result: unknown) => void;
+  onError?: (detail: string) => void;
+};
+
+export type CampaignSocket = {
+  send: (message: unknown) => void;
+  close: () => void;
+  lastSeq: () => number;
+  setLastSeq: (seq: number) => void;
+};
+
+export function openCampaignSocket(campaignId: string, handlers: SocketHandlers, getAfter: () => number): CampaignSocket {
+  let socket: WebSocket | null = null;
+  let closed = false;
+  let attempt = 0;
+  let lastSeq = getAfter();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function connect() {
+    if (closed) {
+      return;
+    }
+    const proto = typeof location !== "undefined" && location.protocol === "https:" ? "wss" : "ws";
+    const host = typeof location !== "undefined" ? location.host : "127.0.0.1";
+    const ws = new WebSocket(`${proto}://${host}/api/campaigns/${encodeURIComponent(campaignId)}/ws`);
+    socket = ws;
+    ws.addEventListener("open", () => {
+      attempt = 0;
+      ws.send(JSON.stringify({ type: "sync", after: getAfter() }));
+    });
+    ws.addEventListener("message", (ev) => {
+      let msg: Down;
+      try {
+        msg = JSON.parse(String(ev.data)) as Down;
+      } catch {
+        return;
+      }
+      if (msg.type === "resync") {
+        handlers.onResync();
+        return;
+      }
+      if (msg.type === "events" && Array.isArray(msg.events)) {
+        handlers.onEvents(msg.events);
+        return;
+      }
+      if (msg.type === "result" && msg.cmdId) {
+        handlers.onResult?.(msg.cmdId, msg.result);
+        return;
+      }
+      if (msg.type === "error" && msg.detail) {
+        handlers.onError?.(msg.detail);
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (closed) {
+        return;
+      }
+      attempt += 1;
+      const delay = Math.min(8000, 400 * 2 ** Math.min(attempt, 4));
+      timer = setTimeout(connect, delay);
+    });
+  }
+
+  connect();
+  return {
+    send: (message) => {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify(message));
+      }
+    },
+    close: () => {
+      closed = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      socket?.close();
+    },
+    lastSeq: () => lastSeq,
+    setLastSeq: (seq) => {
+      lastSeq = seq;
+    },
+  };
+}

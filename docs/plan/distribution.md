@@ -10,7 +10,7 @@ gm-engine/                      (codename; rename before public)
     content/   # Foundry importer (ORC gate, Reserved-Material strip, denylist), core rules content, generated/
     store/     # one SQLite file per campaign: templates, events, event_perceivers, projections, snapshots; rewind/undo, backups, branch-by-copy
     server/    # Bun.serve + ws: CommandEnvelope in, events out, resync by seq; src/main.ts = binary entry (data dir, port, open browser)
-    web/       # debug page now; React F&F UI in M6 (index.html imported by the server, bundled by Bun)
+    web/       # debug.html (the debug page) and the React F&F UI (index.html imported by the server, bundled by Bun)
     cli/       # same commands in a terminal (`bun run play`)
     ai/        # Phase 2: jev/, director/, voice/, memory/, fakes/ — depends on core, never the reverse
   evals/       # Phase 2: intent, gate, director, memory cases

@@ -66,11 +66,23 @@ export interface ActivityQuery {
   wieldsWeapon(): boolean;
 }
 
+export interface ActivityTargets {
+  min: number;
+  max: number;
+  kind: "creature" | "square";
+}
+
 export interface ActivityDef {
   kind: string;
   cost?: ActivityCost;
   traits?: string[];
   requirements?: (q: ActivityQuery) => true | string | { reason: RejectReason; detail: string };
+  /** Target shape `legalCommands` reads. Absent means no targets. */
+  targets?: ActivityTargets;
+  /** Enumerate the actor's strikes as `params.weapon` options. */
+  weapons?: "strikes" | "melee";
+  /** Offer this activity from `legalCommands` even when the cost is free. */
+  offer?: boolean;
   run: (a: ActivityView, step: number) => RunResult | undefined;
 }
 
@@ -212,6 +224,116 @@ export function activityQuery(
 
 export function emptyPending(): null {
   return null;
+}
+
+function resolveWeapon(
+  strikes: readonly StrikeTemplate[],
+  weapon: unknown,
+): { ok: true; strike?: StrikeTemplate } | { ok: false; reason: RejectReason; detail: string } {
+  if (typeof weapon !== "string") {
+    return { ok: true, strike: strikes[0] };
+  }
+  const want = weapon.toLowerCase();
+  const byId = strikes.filter((item) => item.id.toLowerCase() === want);
+  if (byId.length === 1) {
+    return { ok: true, strike: byId[0] };
+  }
+  const byName = strikes.filter((item) => item.name.toLowerCase() === want);
+  if (byId.length === 0 && byName.length === 1) {
+    return { ok: true, strike: byName[0] };
+  }
+  if (byId.length === 0 && byName.length === 0) {
+    return { ok: false, reason: "unknownRef", detail: `unknown strike ${weapon}` };
+  }
+  return { ok: false, reason: "invariant", detail: `ambiguous strike ${weapon}` };
+}
+
+export type ActivityPrepareOk = { ok: true; params: Record<string, unknown> };
+export type ActivityPrepareFail = { ok: false; reason: RejectReason; detail: string };
+
+/**
+ * Single legality gate used by `launchActivity` and `legalCommands`.
+ * Checks existence, turn order, cost, unfinished activity, weapon resolve, and requirements.
+ */
+export function prepareActivity(
+  state: WorldState,
+  def: ActivityDef,
+  args: {
+    actor: string;
+    targets: readonly string[];
+    params?: Record<string, unknown>;
+    skipCanAct?: boolean;
+  },
+): ActivityPrepareOk | ActivityPrepareFail {
+  if (!state.entities[args.actor]) {
+    return { ok: false, reason: "unknownRef", detail: `unknown entity ${args.actor}` };
+  }
+  for (const id of args.targets) {
+    if (!state.entities[id]) {
+      return { ok: false, reason: "unknownRef", detail: `unknown entity ${id}` };
+    }
+  }
+  const cost = def.cost;
+  const free = !cost || "free" in cost;
+  const reaction = cost !== undefined && "reaction" in cost;
+  if (!args.skipCanAct && !free) {
+    const can = actorCanAct(state, args.actor);
+    if (!can.ok) {
+      return { ok: false, reason: "invariant", detail: can.why };
+    }
+  }
+  const encounter = state.encounter;
+  if (encounter) {
+    const current = encounter.order[encounter.turnIndex];
+    if (encounter.order.includes(args.actor) && current !== args.actor && !reaction && !free) {
+      return { ok: false, reason: "notYourTurn", detail: `${args.actor} is not the current turn` };
+    }
+  }
+  const pay = costPayable(state, args.actor, cost);
+  if (!pay.ok) {
+    return { ok: false, reason: "noActions", detail: pay.why };
+  }
+  if (unfinishedTopLevel(state, args.actor)) {
+    return { ok: false, reason: "actionPending", detail: `${args.actor} already has an activity in flight` };
+  }
+  const actorEntity = state.entities[args.actor];
+  if (!actorEntity) {
+    return { ok: false, reason: "unknownRef", detail: `unknown entity ${args.actor}` };
+  }
+  const params: Record<string, unknown> = { ...(args.params ?? {}) };
+  if (def.weapons && isCreature(actorEntity)) {
+    params["strikes"] = actorEntity.fields.strikes;
+    const pool =
+      def.weapons === "melee" && typeof args.params?.["weapon"] !== "string"
+        ? actorEntity.fields.strikes.filter((item) => item.kind === "melee")
+        : actorEntity.fields.strikes;
+    const picked = resolveWeapon(pool.length > 0 ? pool : actorEntity.fields.strikes, args.params?.["weapon"]);
+    if (!picked.ok) {
+      return picked;
+    }
+    if (def.weapons === "melee" && picked.strike && picked.strike.kind !== "melee") {
+      return { ok: false, reason: "invariant", detail: "Power Attack requires a melee weapon" };
+    }
+    if (picked.strike && typeof args.params?.["weapon"] !== "object") {
+      params["strike"] = picked.strike;
+    }
+  }
+  if (def.requirements) {
+    const query = activityQuery(state, args.actor, args.targets, params);
+    if ("ok" in query && query.ok === false) {
+      return { ok: false, reason: "invariant", detail: query.why };
+    }
+    if (!("ok" in query)) {
+      const req = def.requirements(query);
+      if (req !== true) {
+        if (typeof req === "string") {
+          return { ok: false, reason: "invariant", detail: req };
+        }
+        return { ok: false, reason: req.reason, detail: req.detail };
+      }
+    }
+  }
+  return { ok: true, params };
 }
 
 /** Output schemas live on each step def; this is the convention test helper. */

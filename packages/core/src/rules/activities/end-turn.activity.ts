@@ -4,6 +4,7 @@ import { expireEffects, startActivity, turnEnd } from "../step-builders.ts";
 export default defineActivity({
   kind: "end-turn",
   cost: { free: true },
+  offer: true,
   run(a, step) {
     switch (step) {
       case 0:

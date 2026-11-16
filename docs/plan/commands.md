@@ -59,6 +59,9 @@ export default defineCommand({
 - `/rollCheck <entity> <stat> [dc N]`; `/addEffect <bearer> <slug> [value]`; `/removeEffect <bearer> <effectId|slug>`; bearers by id or unique name.
 - `/damage <target> <formula|N> [type] [nonlethal]`; `/roll <formula> [label]`; `/pin <entity> <path>`; `/unpin <entity> <path>`.
 
+## `legalCommands`
+`legalCommands(state, actorId)` (core, pure) returns the activities that actor can start now, as serializable `{ kind: "startActivity", activity, label, actor, targetSets, params?, cost?, needs? }` rows the UI posts as `startActivity`. End-turn is the `end-turn` activity. Target activities list living creatures that pass `prepareActivity` (the same gate `execute` uses); stride/step return `{ needs: "square" }`. Free and command-owned activities are omitted unless `offer` is set on the definition. `GET /api/campaigns/:id/legal?actor=` exposes it.
+
 ## Clients
 The debug page, the CLI and server/API tests send canonical payloads (`startActivity`, `resolveDecision`, `cancelAction`) or canonical slash text, through the same registry parser.
 

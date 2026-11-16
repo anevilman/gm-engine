@@ -1,0 +1,656 @@
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  branchCampaign,
+  createCampaign,
+  getEffective,
+  getEvents,
+  getLegal,
+  getNotice,
+  getState,
+  listCampaigns,
+  postCommand,
+  postSlash,
+  type CommandResult,
+} from "./api.ts";
+import { Chat } from "./components/Chat.tsx";
+import { Drawers } from "./components/Drawers.tsx";
+import { LeftColumn } from "./components/LeftColumn.tsx";
+import { MapPane } from "./components/MapPane.tsx";
+import { actionsOf, breadcrumb, currentTurnId, isCreature } from "./creature.ts";
+import type { Drawer, Entity, LegalCommand, WorldState } from "./model.ts";
+import { projectFeed } from "./projection.ts";
+import { initialClient, reduce, type ClientState } from "./reducer.ts";
+import { openCampaignSocket, type CampaignSocket } from "./socket.ts";
+
+let cmdN = 0;
+function nextCmdId(): string {
+  cmdN += 1;
+  return (`c${Date.now().toString(36)}n${cmdN.toString(36)}`).slice(0, 80);
+}
+
+function readExpanded(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem("gm-engine.mapExpanded") === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function App(props: { initial?: ClientState } = {}) {
+  const [state, dispatch] = useReducer(reduce, props.initial ?? { ...initialClient, mapExpanded: readExpanded() });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const socket = useRef<CampaignSocket | null>(null);
+  const lastSeq = () => state.events.at(-1)?.seq ?? 0;
+
+  useEffect(() => {
+    listCampaigns()
+      .then((body) => dispatch({ type: "campaigns", campaigns: body.campaigns }))
+      .catch((err: Error) => dispatch({ type: "toast", text: err.message, bad: true }));
+    getNotice()
+      .then((body) => dispatch({ type: "notice", text: body.text }))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key === "Escape") {
+        dispatch({ type: "drawer", drawer: null });
+        dispatch({ type: "popover", popover: null });
+      }
+    }
+    if (typeof window === "undefined") {
+      return;
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function open(id: string) {
+    socket.current?.close();
+    const world = await getState(id);
+    const log = await getEvents(id, 0);
+    dispatch({ type: "opened", id, world, events: log.events });
+    const sock = openCampaignSocket(
+      id,
+      {
+        onEvents: (events) => {
+          dispatch({ type: "events", events: events as ClientState["events"] });
+          getState(id)
+            .then((next) => dispatch({ type: "world", world: next }))
+            .catch((err: Error) => dispatch({ type: "toast", text: err.message, bad: true }));
+        },
+        onResync: () => {
+          Promise.all([getState(id), getEvents(id, 0)])
+            .then(([next, ev]) => dispatch({ type: "resync", world: next, events: ev.events }))
+            .catch((err: Error) => dispatch({ type: "toast", text: err.message, bad: true }));
+        },
+        onError: (detail) => dispatch({ type: "toast", text: detail, bad: true }),
+      },
+      () => lastSeq(),
+    );
+    socket.current = sock;
+  }
+
+  const actorId = state.selectedId ?? (state.world ? currentTurnId(state.world) : undefined);
+
+  useEffect(() => {
+    if (!state.campaignId || !actorId) {
+      dispatch({ type: "legal", commands: [] });
+      return;
+    }
+    getLegal(state.campaignId, actorId)
+      .then((body) => dispatch({ type: "legal", commands: body.commands }))
+      .catch(() => dispatch({ type: "legal", commands: [] }));
+  }, [state.campaignId, actorId, state.world?.version, state.events.length]);
+
+  useEffect(() => {
+    if (!state.campaignId || !state.selectedId) {
+      dispatch({ type: "effective", stats: null });
+      return;
+    }
+    getEffective(state.campaignId, state.selectedId)
+      .then((body) => dispatch({ type: "effective", stats: body.stats }))
+      .catch(() => dispatch({ type: "effective", stats: null }));
+  }, [state.campaignId, state.selectedId, state.world?.version]);
+
+  function fail(err: unknown, result?: CommandResult) {
+    const body = result ?? (err as { result?: CommandResult }).result;
+    const text = body?.detail ?? body?.reason ?? (err instanceof Error ? err.message : String(err));
+    dispatch({ type: "toast", text, bad: true });
+    dispatch({ type: "reject", text: `reject ${text}` });
+  }
+
+  async function send(command: Record<string, unknown>) {
+    if (!state.campaignId) {
+      throw new Error("open a campaign first");
+    }
+    try {
+      const result = await postCommand(state.campaignId, {
+        cmdId: nextCmdId(),
+        source: "player",
+        actor: { kind: "player", playerId: state.playerId },
+        visibility: "all",
+        command,
+      });
+      if (!result.ok) {
+        fail(result.detail, result);
+        return;
+      }
+      if (result.resync) {
+        const [world, log] = await Promise.all([getState(state.campaignId), getEvents(state.campaignId, 0)]);
+        dispatch({ type: "resync", world, events: log.events });
+      } else {
+        if (result.state) {
+          dispatch({ type: "world", world: result.state });
+        }
+        if (result.events) {
+          dispatch({ type: "events", events: result.events });
+        }
+      }
+      dispatch({ type: "status", text: (result.warnings ?? []).join("; ") || `ok ${String(command["kind"])}` });
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  const items = useMemo(
+    () => projectFeed(state.events, state.world, state.rejects),
+    [state.events, state.world, state.rejects],
+  );
+  const selected = state.selectedId && state.world ? state.world.entities[state.selectedId] : undefined;
+  const mapName = state.world?.maps[state.currentMapId]?.name ?? "World";
+  const turnEntity = state.world && currentTurnId(state.world) ? state.world.entities[currentTurnId(state.world)!] : undefined;
+
+  return (
+    <div className={`app ${state.mapExpanded ? "expanded" : ""}`}>
+      <header className="topbar">
+        <select
+          value={state.campaignId ?? ""}
+          onChange={(ev) => {
+            if (ev.target.value) {
+              open(ev.target.value).catch((err: Error) => fail(err));
+            }
+          }}
+        >
+          <option value="">Campaign</option>
+          {state.campaigns.map((campaign) => (
+            <option key={campaign.id} value={campaign.id}>
+              {campaign.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => {
+            const name = typeof window !== "undefined" ? window.prompt("Campaign name", "Untitled") : "Untitled";
+            if (!name) {
+              return;
+            }
+            createCampaign(name)
+              .then(async (body) => {
+                const list = await listCampaigns();
+                dispatch({ type: "campaigns", campaigns: list.campaigns });
+                await open(body.id);
+              })
+              .catch((err: Error) => fail(err));
+          }}
+        >
+          Create
+        </button>
+        <button
+          type="button"
+          disabled={!state.campaignId}
+          onClick={() => {
+            if (!state.campaignId) {
+              return;
+            }
+            branchCampaign(state.campaignId)
+              .then(async (body) => {
+                const list = await listCampaigns();
+                dispatch({ type: "campaigns", campaigns: list.campaigns });
+                await open(body.id);
+              })
+              .catch((err: Error) => fail(err));
+          }}
+        >
+          Branch
+        </button>
+        <div className="grow crumb">
+          {state.world
+            ? breadcrumb(state.world, state.currentMapId).map((map) => map.name).join(" › ")
+            : mapName}
+        </div>
+        <div>
+          {state.world?.encounter
+            ? `⚔ Round ${state.world.encounter.round} · ${turnEntity?.name ?? "—"}'s turn`
+            : "No encounter"}
+        </div>
+        <button type="button" disabled={!state.campaignId} onClick={() => send({ kind: "undo" })}>
+          ↶ Undo
+        </button>
+        <button type="button" onClick={() => setMenuOpen(!menuOpen)}>
+          ☰
+        </button>
+        {menuOpen ? (
+          <div className="popover" style={{ right: 8, top: 36, left: "auto" }}>
+            {(["log", "maps", "spawn", "legal", "settings"] as Drawer[]).map((drawer) => (
+              <button
+                key={drawer}
+                type="button"
+                onClick={() => {
+                  dispatch({ type: "drawer", drawer });
+                  setMenuOpen(false);
+                }}
+              >
+                {drawer === "log" ? "Event log" : drawer === "maps" ? "Map tree" : drawer === "spawn" ? "Spawn & effects" : drawer === "legal" ? "Legal / NOTICE" : "Settings"}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </header>
+      <div className="columns">
+        {state.world ? (
+          <LeftColumn
+            world={state.world}
+            mapId={state.currentMapId}
+            selectedId={state.selectedId}
+            onSelect={(id) => dispatch({ type: "select", id })}
+            onOpenMap={(id) => dispatch({ type: "map", id })}
+          />
+        ) : (
+          <aside className="left muted">Open a campaign.</aside>
+        )}
+        <main className="center">
+          <Chat
+            items={items}
+            onUndo={() => send({ kind: "undo" })}
+            onDecide={(rootSeq, decisionId, optionId) => send({ kind: "resolveDecision", rootSeq, decisionId, answer: { optionId } })}
+            onCancel={() => send({ kind: "cancelAction" })}
+            paused={Boolean(state.world?.pending)}
+          />
+        </main>
+        <section className="right">
+          {state.world ? (
+            <MapPane
+              world={state.world}
+              mapId={state.currentMapId}
+              selectedId={state.selectedId}
+              armed={state.armed}
+              expanded={state.mapExpanded}
+              popover={state.popover}
+              onSelect={(id) => {
+                if (state.armed?.kind === "strike") {
+                  dispatch({ type: "strikePick", pick: { weapon: state.strikePick?.weapon ?? "", target: id } });
+                  dispatch({ type: "select", id });
+                  return;
+                }
+                dispatch({ type: "select", id });
+              }}
+              onExpand={() => {
+                const next = !state.mapExpanded;
+                dispatch({ type: "expanded", value: next });
+                try {
+                  localStorage.setItem("gm-engine.mapExpanded", next ? "1" : "0");
+                } catch {
+                  /* ignore */
+                }
+              }}
+              onSquare={(square, _client) => {
+                if (state.armed?.kind === "stride" || state.armed?.kind === "step") {
+                  send({
+                    kind: "startActivity",
+                    activity: state.armed.kind,
+                    actor: state.armed.actor,
+                    targets: [],
+                    params: { x: square.x, y: square.y },
+                  }).catch((err: Error) => fail(err));
+                  dispatch({ type: "armed", armed: null });
+                  return;
+                }
+                const actor = selected ?? (turnEntity as Entity | undefined);
+                if (actor && (!state.world?.encounter || actor.id === currentTurnId(state.world))) {
+                  dispatch({ type: "popover", popover: { x: square.x, y: square.y, square } });
+                }
+              }}
+              onStride={(square) => {
+                const actor = state.selectedId ?? currentTurnId(state.world!);
+                if (actor) {
+                  send({ kind: "startActivity", activity: "stride", actor, targets: [], params: { x: square.x, y: square.y } }).catch(
+                    (err: Error) => fail(err),
+                  );
+                }
+                dispatch({ type: "popover", popover: null });
+              }}
+              onStep={(square) => {
+                const actor = state.selectedId ?? currentTurnId(state.world!);
+                if (actor) {
+                  send({ kind: "startActivity", activity: "step", actor, targets: [], params: { x: square.x, y: square.y } }).catch(
+                    (err: Error) => fail(err),
+                  );
+                }
+                dispatch({ type: "popover", popover: null });
+              }}
+              onMove={(square) => {
+                const actor = state.selectedId;
+                if (actor) {
+                  send({ kind: "moveEntity", id: actor, to: { kind: "map", mapId: state.currentMapId, at: square } }).catch((err: Error) =>
+                    fail(err),
+                  );
+                }
+                dispatch({ type: "popover", popover: null });
+              }}
+              onClosePopover={() => dispatch({ type: "popover", popover: null })}
+            />
+          ) : null}
+          {selected ? (
+            <SelectedPanel
+              entity={selected}
+              effective={state.effective}
+              onEdit={(command) => send(command)}
+            />
+          ) : (
+            <div className="selected-panel muted">Select an entity.</div>
+          )}
+        </section>
+      </div>
+      <BottomBar
+        legal={state.legal}
+        world={state.world}
+        selectedId={state.selectedId}
+        strikePick={state.strikePick}
+        onArm={(activity, actor) => dispatch({ type: "armed", armed: { kind: activity, actor } })}
+        onStrikePick={(pick) => dispatch({ type: "strikePick", pick })}
+        onCommand={(command) => send(command)}
+        onSlash={async (text) => {
+          if (!state.campaignId) {
+            return;
+          }
+          try {
+            if (text.startsWith("/")) {
+              const result = await postSlash(state.campaignId, text, state.playerId);
+              if (!result.ok) {
+                fail(result.detail, result);
+                return;
+              }
+              if (result.resync) {
+                const [world, log] = await Promise.all([getState(state.campaignId), getEvents(state.campaignId, 0)]);
+                dispatch({ type: "resync", world, events: log.events });
+              } else {
+                if (result.state) {
+                  dispatch({ type: "world", world: result.state });
+                }
+                if (result.events) {
+                  dispatch({ type: "events", events: result.events });
+                }
+              }
+              return;
+            }
+            const speaker = state.selectedId && state.world?.entities[state.selectedId]?.kind === "pc" ? state.selectedId : "gm";
+            await send({ kind: "say", speaker, text });
+          } catch (err) {
+            fail(err);
+          }
+        }}
+      />
+      <Drawers
+        drawer={state.drawer}
+        world={state.world}
+        events={state.events}
+        notice={state.notice}
+        playerId={state.playerId}
+        onClose={() => dispatch({ type: "drawer", drawer: null })}
+        onPlayerId={(id) => dispatch({ type: "playerId", id })}
+        onCommand={(command) => send(command)}
+        onRewind={(toSeq, deleted) => {
+          const ok =
+            typeof window === "undefined"
+              ? true
+              : window.confirm(`Rewind to seq ${toSeq}? This deletes ${deleted} events; a backup is taken first.`);
+          if (ok) {
+            send({ kind: "rewind", toSeq }).catch((err: Error) => fail(err));
+          }
+        }}
+      />
+      <div className="toasts">
+        {state.toasts.map((toast) => (
+          <div key={toast.id} className="toast" onClick={() => dispatch({ type: "dismissToast", id: toast.id })}>
+            {toast.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BottomBar(props: {
+  legal: LegalCommand[];
+  world: WorldState | null;
+  selectedId: string | null;
+  strikePick: { weapon: string; target: string } | null;
+  onArm: (activity: "stride" | "step", actor: string) => void;
+  onStrikePick: (pick: { weapon: string; target: string }) => void;
+  onCommand: (command: Record<string, unknown>) => void;
+  onSlash: (text: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [openStrike, setOpenStrike] = useState(false);
+  const byActivity = new Map<string, LegalCommand[]>();
+  for (const cmd of props.legal) {
+    const list = byActivity.get(cmd.activity) ?? [];
+    list.push(cmd);
+    byActivity.set(cmd.activity, list);
+  }
+  const strikes = byActivity.get("strike") ?? [];
+  const actor = props.legal[0]?.actor;
+  return (
+    <footer className="bottom">
+      <div className="actions">
+        {strikes.length > 0 ? (
+          <span className="picker">
+            <button type="button" onClick={() => setOpenStrike(!openStrike)}>
+              Strike ▾
+            </button>
+            {openStrike ? (
+              <>
+                <select
+                  value={props.strikePick?.weapon ?? String(strikes[0]?.params?.[0]?.["weapon"] ?? "")}
+                  onChange={(ev) =>
+                    props.onStrikePick({ weapon: ev.target.value, target: props.strikePick?.target ?? strikes[0]?.targetSets[0]?.[0] ?? "" })
+                  }
+                >
+                  {strikes.map((cmd) => {
+                    const weapon = String(cmd.params?.[0]?.["weapon"] ?? "");
+                    return (
+                      <option key={weapon} value={weapon}>
+                        {weapon}
+                      </option>
+                    );
+                  })}
+                </select>
+                <select
+                  value={props.strikePick?.target ?? strikes.flatMap((cmd) => cmd.targetSets.flat())[0] ?? ""}
+                  onChange={(ev) =>
+                    props.onStrikePick({
+                      weapon: props.strikePick?.weapon ?? String(strikes[0]?.params?.[0]?.["weapon"] ?? ""),
+                      target: ev.target.value,
+                    })
+                  }
+                >
+                  {unique(strikes.flatMap((cmd) => cmd.targetSets.flat())).map((id) => (
+                    <option key={id} value={id}>
+                      {props.world?.entities[id]?.name ?? id}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const weapon = props.strikePick?.weapon ?? String(strikes[0]?.params?.[0]?.["weapon"] ?? "");
+                    const target = props.strikePick?.target ?? strikes.flatMap((cmd) => cmd.targetSets.flat())[0];
+                    if (actor && target) {
+                      props.onCommand({
+                        kind: "startActivity",
+                        activity: "strike",
+                        actor,
+                        targets: [target],
+                        params: { weapon },
+                      });
+                      setOpenStrike(false);
+                    }
+                  }}
+                >
+                  Go
+                </button>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+        {byActivity.has("stride") && actor ? (
+          <button type="button" onClick={() => props.onArm("stride", actor)}>
+            Stride
+          </button>
+        ) : null}
+        {byActivity.has("step") && actor ? (
+          <button type="button" onClick={() => props.onArm("step", actor)}>
+            Step
+          </button>
+        ) : null}
+        {byActivity.has("raise-a-shield") && actor ? (
+          <button type="button" onClick={() => props.onCommand({ kind: "startActivity", activity: "raise-a-shield", actor, targets: [] })}>
+            Raise a Shield
+          </button>
+        ) : null}
+        {byActivity.has("power-attack") && actor ? (
+          <button type="button" onClick={() => {
+            const cmd = byActivity.get("power-attack")![0]!;
+            const target = cmd.targetSets[0]?.[0];
+            props.onCommand({
+              kind: "startActivity",
+              activity: "power-attack",
+              actor,
+              targets: target ? [target] : [],
+              ...(cmd.params?.[0] ? { params: cmd.params[0] } : {}),
+            });
+          }}>
+            Power Attack
+          </button>
+        ) : null}
+        {byActivity.has("end-turn") && actor ? (
+          <button type="button" onClick={() => props.onCommand({ kind: "startActivity", activity: "end-turn", actor, targets: [] })}>
+            End Turn
+          </button>
+        ) : null}
+      </div>
+      <input
+        value={text}
+        placeholder="say something or /command"
+        onChange={(ev) => setText(ev.target.value)}
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" && text.trim()) {
+            props.onSlash(text);
+            setText("");
+          }
+        }}
+      />
+    </footer>
+  );
+}
+
+function unique(ids: string[]): string[] {
+  return [...new Set(ids)];
+}
+
+function SelectedPanel(props: {
+  entity: Entity;
+  effective: ClientState["effective"];
+  onEdit: (command: Record<string, unknown>) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [fields, setFields] = useState(JSON.stringify(props.entity.fields, null, 2));
+  const [notes, setNotes] = useState(props.entity.notes.public);
+  const hp = props.entity.fields.hp;
+  const acts = isCreature(props.entity) ? actionsOf(props.entity) : null;
+  return (
+    <div className="selected-panel">
+      <div>
+        <b>{props.entity.name}</b> <span className="muted">[{props.entity.kind}]</span>
+        <button type="button" onClick={() => setEditing(!editing)}>
+          Edit
+        </button>
+      </div>
+      {hp ? (
+        <div>
+          HP {hp.current}/{hp.max} · AC {props.entity.fields.ac}
+          {acts ? ` · actions ${acts.left}${acts.reaction ? " R" : ""}` : ""}
+        </div>
+      ) : null}
+      {props.effective ? (
+        <table>
+          <tbody>
+            {Object.entries(props.effective).map(([stat, info]) => (
+              <tr key={stat} title={info.applied.map((mod) => `${mod.value >= 0 ? "+" : ""}${mod.value} ${mod.from}`).join(", ")}>
+                <td>{stat}</td>
+                <td>{info.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {editing ? (
+        <div className="edit-box">
+          <p className="muted">Player override: this writes fields and does not fire rules.</p>
+          <textarea value={fields} onChange={(ev) => setFields(ev.target.value)} />
+          <div className="row">
+            <button
+              type="button"
+              onClick={() => {
+                const ok =
+                  typeof window === "undefined"
+                    ? true
+                    : window.confirm("This is a player override. Fields are written with no rules firing. Continue?");
+                if (!ok) {
+                  return;
+                }
+                props.onEdit({
+                  kind: "override",
+                  inner: { kind: "setField", id: props.entity.id, path: "fields", value: JSON.parse(fields) as unknown },
+                });
+              }}
+            >
+              Save fields
+            </button>
+            <input value={notes} onChange={(ev) => setNotes(ev.target.value)} />
+            <button
+              type="button"
+              onClick={() =>
+                props.onEdit({
+                  kind: "override",
+                  inner: { kind: "editNotes", id: props.entity.id, which: "public", text: notes },
+                })
+              }
+            >
+              Save notes
+            </button>
+            <button type="button" onClick={() => props.onEdit({ kind: "pin", id: props.entity.id, path: "fields.hp" })}>
+              Pin HP
+            </button>
+            <button type="button" onClick={() => props.onEdit({ kind: "unpin", id: props.entity.id, path: "fields.hp" })}>
+              Unpin HP
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ok = typeof window === "undefined" ? true : window.confirm("Kill this entity?");
+                if (ok) {
+                  props.onEdit({ kind: "killEntity", id: props.entity.id });
+                }
+              }}
+            >
+              Kill
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -12,8 +12,12 @@ export {
   parseEnvelope,
   parseSlash,
 } from "./commands/index.ts";
+export { ClientUpSchema, ServerDownSchema, parseClientUp, parseServerDown } from "./protocol.ts";
+export type { ClientUp, ServerDown } from "./protocol.ts";
 export { applyDamage, execute } from "./execute.ts";
 export type { ExecuteOptions } from "./execute.ts";
+export { legalCommands } from "./legal.ts";
+export type { LegalCommand } from "./legal.ts";
 export { creatureFromTemplate, latestTemplate, shippedTemplates } from "./templates.ts";
 export type { TemplateRecord, TemplateSource } from "./templates.ts";
 export { MAX_STEP_DEPTH, MAX_STEPS_PER_ACTION } from "./rules/steps.ts";

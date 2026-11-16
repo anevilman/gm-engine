@@ -2,7 +2,7 @@
 
 An AI game master in the spirit of Friends & Fables on PF2e Remaster ORC rules, built so the AI **cannot** get rules or numbers wrong and players have the final say. Phase 1 (now): player-driven, no AI; Phase 2: AI over the same commands.
 
-**The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M5** (`docs/plan/milestones.md`; M0–M4 done). Read the plan file for the area you touch before changing it.
+**The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M5** (`docs/plan/milestones.md`; M0–M4.2 done). Read the plan file for the area you touch before changing it.
 
 ## Docs rule
 - Plan edits touch only the relevant `docs/plan/*.md` file, written as the current design in present tense.
@@ -50,7 +50,8 @@ Add `<kind>.step.ts` / `.command.ts` / `.hook.ts` / `.activity.ts`, `<op>.before
 ## Gotchas
 - `process.argv` is `[exe, ...flags]` compiled and `[bun, script.ts, ...flags]` via Bun; skip the script path only when it is not a flag.
 - `--port` defaults to 7777 (free port if busy); `--port 0` random; an explicit busy port fails. Tests pass `--data-dir`.
-- `packages/web/index.html` and `NOTICE` are imported `with { type: "text" }` so `--compile` embeds them; `{{NOTICE}}` is injected at serve time; never read them from disk at runtime. `@types/bun` types `.html` as `HTMLBundle`; coerce with a runtime `typeof === "string"` check.
+- The play UI is `packages/web/src` (React, no Vite, no component library). Bun HTML-imports `packages/web/index.html` so `--compile` embeds the bundled JS/CSS; `main.ts` serves that bundle at `/`. `createApp` takes injected HTML strings (`homepageHtml`, `debugHtml`) so handler tests stay offline. The debug page is `packages/web/debug.html` at `/debug` (`with { type: "text" }`); `{{NOTICE}}` is injected there and `GET /api/notice` returns `{ text }`. `@types/bun` types `.html` as `HTMLBundle`; coerce text imports with a runtime `typeof === "string"` check.
+- Chat is a pure `projectFeed` (snapshot-tested). Quick actions come from `legalCommands` in `packages/core/src/legal.ts`, iterated from the activity registry through the same `prepareActivity` gate as `execute` — do not hard-code per-activity rules there.
 - API: `POST /api/campaigns/:id/commands` `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`; `POST /api/campaigns/:id/slash {text, playerId}`. `setField`/`pin` paths are entity-relative (`fields.hp.current`); a player `setField` is wrapped in `override {inner}`. Stored events expose `command.type` + `command.payload`.
 - Undo/rewind results set `resync: true` and the WebSocket sends `{type:"resync"}`; other commands push `{type:"events", events}`; clients may send `{type:"sync", after:seq}`.
 - Core stamps `ts` as `""`; the store writes the ISO time. Ids: `ent_<cmdId>`, `map_<cmdId>`; engine follow-up events use `eventCmdId` `${cmdId}:c<n>`.

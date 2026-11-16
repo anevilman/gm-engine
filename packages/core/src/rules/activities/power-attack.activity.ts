@@ -28,6 +28,8 @@ export default defineActivity({
   kind: "power-attack",
   cost: { actions: 2 },
   traits: ["flourish", "attack"],
+  targets: { min: 1, max: 1, kind: "creature" },
+  weapons: "melee",
   requirements: (q) => {
     if (!q.actor.fields.strikes.some((item) => item.kind === "melee")) {
       return "Power Attack requires a melee weapon";

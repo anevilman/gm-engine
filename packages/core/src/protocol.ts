@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { CommandEnvelopeSchema } from "./commands/schemas.ts";
+
+/** Client → server WebSocket messages. */
+export const ClientUpSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("command"),
+      envelope: CommandEnvelopeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("sync"),
+      after: z.number().int().nonnegative(),
+    })
+    .strict(),
+]);
+
+export type ClientUp = z.infer<typeof ClientUpSchema>;
+
+const EventWireSchema = z
+  .object({
+    seq: z.number().int().nonnegative(),
+  })
+  .passthrough();
+
+const CommandResultWireSchema = z.union([
+  z
+    .object({
+      ok: z.literal(true),
+      events: z.array(EventWireSchema).optional(),
+      resync: z.boolean().optional(),
+    })
+    .passthrough(),
+  z
+    .object({
+      ok: z.literal(false),
+      reason: z.string(),
+      detail: z.string(),
+    })
+    .passthrough(),
+]);
+
+/** Server → client WebSocket messages. */
+export const ServerDownSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("events"),
+      events: z.array(EventWireSchema),
+    })
+    .strict(),
+  z.object({ type: z.literal("resync") }).strict(),
+  z
+    .object({
+      type: z.literal("result"),
+      cmdId: z.string().min(1),
+      result: CommandResultWireSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("error"),
+      detail: z.string().min(1),
+    })
+    .strict(),
+]);
+
+export type ServerDown = z.infer<typeof ServerDownSchema>;
+
+export function parseClientUp(input: unknown): { ok: true; message: ClientUp } | { ok: false; detail: string } {
+  const parsed = ClientUpSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, detail: parsed.error.issues.map((issue) => issue.message).join("; ") || "invalid message" };
+  }
+  return { ok: true, message: parsed.data };
+}
+
+export function parseServerDown(input: unknown): { ok: true; message: ServerDown } | { ok: false; detail: string } {
+  const parsed = ServerDownSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, detail: parsed.error.issues.map((issue) => issue.message).join("; ") || "invalid message" };
+  }
+  return { ok: true, message: parsed.data };
+}

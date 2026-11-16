@@ -5,6 +5,7 @@ export default defineActivity({
   kind: "step",
   cost: { actions: 1 },
   traits: ["move"],
+  targets: { min: 1, max: 1, kind: "square" },
   requirements(q) {
     const x = q.params?.["x"];
     const y = q.params?.["y"];

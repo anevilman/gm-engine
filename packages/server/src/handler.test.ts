@@ -6,13 +6,15 @@ import { createHandler } from "./handler.ts";
 import { renderHomepage } from "./html.ts";
 
 const notice = "NOTICE LINE FOR TEST";
-const homepage = "<html><body><pre>{{NOTICE}}</pre></body></html>";
+const homepage = '<!doctype html><html><body><div id="root"></div><script type="module" src="./src/main.tsx"></script></body></html>';
+const debugHtml = "<html><body><pre>{{NOTICE}}</pre></body></html>";
 
 function handlerFor(tmp: string) {
   return createHandler({
     dataDir: tmp,
     version: "0.0.0",
     homepageHtml: homepage,
+    debugHtml,
     noticeText: notice,
   });
 }
@@ -38,13 +40,31 @@ describe("http handler", () => {
     expect(body.dataDir).toBe(tmp);
   });
 
-  test("GET / embeds NOTICE in the Legal section", async () => {
+  test("GET / serves the UI shell", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
     const res = await handlerFor(tmp)(new Request("http://127.0.0.1/"));
     expect(res.status).toBe(200);
     const html = await res.text();
+    expect(html).toContain('id="root"');
+    expect(html).toContain("<script");
+    expect(html).not.toContain(notice);
+  });
+
+  test("GET /debug embeds NOTICE in the Legal section", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(new Request("http://127.0.0.1/debug"));
+    expect(res.status).toBe(200);
+    const html = await res.text();
     expect(html).toContain(notice);
-    expect(html).toBe(renderHomepage(homepage, notice));
+    expect(html).toBe(renderHomepage(debugHtml, notice));
+  });
+
+  test("GET /api/notice returns NOTICE text", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(new Request("http://127.0.0.1/api/notice"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { text: string };
+    expect(body.text).toBe(notice);
   });
 
   test("POST /api/campaigns creates sqlite", async () => {

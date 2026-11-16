@@ -1,5 +1,5 @@
 declare module "*.html" {
-  const contents: string;
+  const contents: import("bun").HTMLBundle | string;
   export default contents;
 }
 

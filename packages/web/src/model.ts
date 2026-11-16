@@ -1,0 +1,111 @@
+export type EntityId = string;
+
+export type WireEvent = {
+  seq: number;
+  source: string;
+  actor: { kind: string; playerId?: string; agent?: string };
+  authority: string;
+  command: { type: string; payload: unknown; cmdId?: string };
+  patches: { op: string; path: (string | number)[]; value?: unknown }[];
+  inversePatches: { op: string; path: (string | number)[]; value?: unknown }[];
+  causedBy?: number;
+  dice: RollWire[] | null;
+};
+
+export type RollWire = {
+  formula: string;
+  faces: number[];
+  modifiers: { slug: string; value: number; source?: string }[];
+  total: number;
+  dc?: number;
+  degree?: string;
+  label?: string;
+};
+
+export type LegalCommand = {
+  kind: "startActivity";
+  activity: string;
+  label: string;
+  actor: string;
+  targetSets: string[][];
+  params?: Record<string, unknown>[];
+  cost?: { actions: number } | { reaction: true } | { free: true };
+  needs?: "square";
+  reason?: string;
+};
+
+export type EffectiveStat = {
+  stat: string;
+  base: number;
+  value: number;
+  applied: { slug: string; type: string; value: number; from: string }[];
+  ignored: { slug: string; from: string; why: string }[];
+};
+
+export type CreatureFields = {
+  ac: number;
+  hp: { current: number; temp: number; max: number };
+  actions?: { left: number; reaction: boolean };
+  attributes?: Record<string, number | boolean>;
+  effects?: { id: string; slug: string; value?: number }[];
+  strikes?: { id: string; name: string; kind: string }[];
+  shield?: { hardness: number; hp: { current: number; max: number } };
+  side?: string;
+  [key: string]: unknown;
+};
+
+export type Entity = {
+  id: string;
+  name: string;
+  kind: string;
+  location: { kind: "map"; mapId: string; at?: { x: number; y: number } } | { kind: "carried"; by: string };
+  notes: { public: string; gm: string };
+  persona?: string;
+  pins: string[];
+  controller: { kind: string; playerId?: string };
+  fields: CreatureFields;
+};
+
+export type MapNode = {
+  id: string;
+  parentId: string | null;
+  name: string;
+  kind: string;
+  grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
+  notes: { public: string; gm: string };
+  effects: { id: string; slug: string }[];
+};
+
+export type WorldState = {
+  version: number;
+  campaignId: string;
+  name: string;
+  maps: Record<string, MapNode>;
+  entities: Record<string, Entity>;
+  encounter: { mapId: string; round: number; order: string[]; turnIndex: number } | null;
+  pending: {
+    queue: { activityId: string; step: { kind: string }; id: string }[];
+    paused?: {
+      activityId: string;
+      stepId: string;
+      decision: {
+        id: string;
+        prompt: string;
+        rulesText?: string;
+        options?: { id: string; label: string }[];
+      };
+    };
+  } | null;
+};
+
+export type CampaignInfo = { id: string; name: string; path?: string };
+
+export type Toast = { id: string; text: string; bad?: boolean };
+
+export type Drawer = "log" | "maps" | "spawn" | "legal" | "settings" | null;
+
+export type Armed =
+  | { kind: "stride" | "step"; actor: string }
+  | { kind: "strike"; actor: string; weapon?: string; target?: string }
+  | { kind: "move"; actor: string }
+  | null;

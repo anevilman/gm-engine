@@ -1,7 +1,16 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { ACTIVITY_KINDS, effective, isCreature, parseEnvelope, parseSlash, STANDARD_STATS } from "@gm-engine/core";
+import {
+  ACTIVITY_KINDS,
+  effective,
+  isCreature,
+  legalCommands,
+  parseClientUp,
+  parseEnvelope,
+  parseSlash,
+  STANDARD_STATS,
+} from "@gm-engine/core";
 import type { ServerWebSocket } from "bun";
 import { createHub, type WsData } from "./hub.ts";
 import { renderHomepage } from "./html.ts";
@@ -20,10 +29,17 @@ const SlashBody = z
   })
   .strict();
 
+const LegalQuery = z
+  .object({
+    actor: z.string().min(1).max(80),
+  })
+  .strict();
+
 export type HandlerOpts = {
   dataDir: string;
   version: string;
   homepageHtml: string;
+  debugHtml: string;
   noticeText: string;
 };
 
@@ -70,17 +86,25 @@ export function createApp(opts: HandlerOpts) {
   mkdirSync(campaignsRoot, { recursive: true });
   const registry = new CampaignRegistry(campaignsRoot);
   const hub = createHub();
-  const homepage = () => renderHomepage(opts.homepageHtml, opts.noticeText);
+  const debugPage = () => renderHomepage(opts.debugHtml, opts.noticeText);
 
   const fetch = async (req: Request, server: UpgradeServer): Promise<Response | undefined> => {
     const url = new URL(req.url);
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/debug")) {
-      return new Response(homepage(), {
+    if (req.method === "GET" && url.pathname === "/") {
+      return new Response(opts.homepageHtml, {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/debug") {
+      return new Response(debugPage(), {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
     if (req.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, version: opts.version, dataDir: opts.dataDir });
+    }
+    if (req.method === "GET" && url.pathname === "/api/notice") {
+      return json({ text: opts.noticeText });
     }
     if (req.method === "GET" && url.pathname === "/api/campaigns") {
       return json({ campaigns: registry.list() });
@@ -127,6 +151,13 @@ export function createApp(opts: HandlerOpts) {
 
     if (req.method === "GET" && route.tail === "/state") {
       return json(store.getState());
+    }
+    if (req.method === "GET" && route.tail === "/legal") {
+      const parsed = LegalQuery.safeParse({ actor: url.searchParams.get("actor") ?? "" });
+      if (!parsed.success) {
+        return json({ ok: false, error: "actor query is required" }, 400);
+      }
+      return json({ actor: parsed.data.actor, commands: legalCommands(store.getState(), parsed.data.actor) });
     }
     if (req.method === "GET" && route.tail === "/events") {
       const raw = url.searchParams.get("after") ?? "0";
@@ -231,20 +262,46 @@ export function createApp(opts: HandlerOpts) {
       try {
         parsed = JSON.parse(typeof raw === "string" ? raw : raw.toString()) as unknown;
       } catch {
-        ws.send(JSON.stringify({ type: "resync" }));
+        ws.send(JSON.stringify({ type: "error", detail: "invalid json" }));
         return;
       }
-      if (!parsed || typeof parsed !== "object" || !("type" in parsed) || parsed.type !== "sync") {
+      const up = parseClientUp(parsed);
+      if (!up.ok) {
+        ws.send(JSON.stringify({ type: "error", detail: up.detail }));
         return;
       }
-      const afterRaw = "after" in parsed ? parsed.after : 0;
-      const after = typeof afterRaw === "number" && Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
       const store = registry.get(ws.data.campaignId);
       if (!store) {
         ws.send(JSON.stringify({ type: "resync" }));
         return;
       }
-      ws.send(JSON.stringify({ type: "events", events: store.eventsAfter(after) }));
+      if (up.message.type === "sync") {
+        const version = store.getState().version;
+        if (up.message.after > version) {
+          ws.send(JSON.stringify({ type: "resync" }));
+          return;
+        }
+        ws.send(JSON.stringify({ type: "events", events: store.eventsAfter(up.message.after) }));
+        return;
+      }
+      const envelope = up.message.envelope;
+      if (envelope.source !== "player") {
+        ws.send(
+          JSON.stringify({
+            type: "result",
+            cmdId: envelope.cmdId,
+            result: { ok: false, reason: "schema", detail: "only player commands are accepted" },
+          }),
+        );
+        return;
+      }
+      const result = store.apply(envelope);
+      ws.send(JSON.stringify({ type: "result", cmdId: envelope.cmdId, result }));
+      if (result.ok && result.resync) {
+        hub.publish(ws.data.campaignId, { type: "resync" });
+      } else if (result.ok) {
+        hub.publish(ws.data.campaignId, { type: "events", events: result.events });
+      }
     },
     close(ws: ServerWebSocket<WsData>) {
       hub.remove(ws);

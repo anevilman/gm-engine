@@ -81,7 +81,7 @@ When several hooks apply to one step:
 1. **Fixed order by hook kind:** before-hooks, resolve, after-hooks, then reaction prompts. Timing hooks run at their timing step, in effect-add order.
 2. **PF2e rules where they exist:** fortune and misfortune cancel; several fortune effects still roll only twice; immunity, then weakness, then resistance; modifiers follow stacking.
 3. **Commutative ops** (declared per `BeforeOp` / step kind, e.g. extra damage dice) apply in effect-add order.
-4. **Otherwise a decision pause** asks which order (Phase 1: any player acting as GM). Two reactions writing the same activity field also pause for order.
+4. **Otherwise a decision pause** asks which order (Phase 1: any player acting as GM). **Who decides:** a reaction prompt goes to the reacting creature's controller; any player may answer any decision, and the AI may answer when the decider is `gm` or a gm-controlled entity. Two reactions writing the same activity field also pause for order.
 
 Collected hooks are otherwise in scope-walk order, which is deterministic.
 

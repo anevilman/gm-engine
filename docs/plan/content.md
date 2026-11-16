@@ -32,7 +32,7 @@ There is no condition concept: no condition catalog, no `ConditionSlug`, no `kin
 ## Core rules content
 - The engine-needed attributes (`dying`, `wounded`, `doomed`, `unconscious` with its implications, `dead`, `off-guard`, `prone`, and anything Strike / Shield Block need) are ordinary content files in shipped core content: `packages/core/src/rules/core/<slug>.rules.ts` (data: attribute slug + hooks). They are loaded onto the World at campaign creation, so each campaign can inspect, pin or replace them. The rest (frightened's full selector list, clumsy, enfeebled, …) arrive the same way via the M4 import.
 - **Consequences are World `after` hooks** (one effect hook each, so a campaign can pin, disable or replace one; removing the death hook stops the death):
-  - On `applyDamage`, at 0 HP: a creature without PC rules → `die`; with `nonlethal` → `knockOut`; a PC → `startDying` at dying 1 (2 on a crit) plus wounded. Which damage counts: questions.md Q7.
+  - On `applyDamage`, at 0 HP: a creature without PC rules → `die`; with `nonlethal` → `knockOut`; a PC → `startDying` at dying 1 (2 on a crit) plus wounded. Only damage that actually reduced HP counts, or at least 1 damage to a creature already at 0; damage reduced to 0 by resistance does not.
   - On `setAttribute` / `adjustAttribute` of `dying` / `dead`: dying ≥ 4 − doomed → `die`; `dead` → `leaveInitiative`.
   - When a pin blocks the write, the follow-up is a `stepSkipped` note rather than a `died` event.
 - Overrides fire none of these (state.md).

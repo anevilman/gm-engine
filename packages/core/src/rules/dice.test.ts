@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { parseFormula, rollDice } from "./dice.ts";
+import { formatD20Formula } from "./rolls.ts";
 import { seedRng } from "./rng.ts";
+
+describe("d20 formula", () => {
+  test("roll-format-negative-modifier", () => {
+    expect(formatD20Formula(7)).toBe("1d20+7");
+    expect(formatD20Formula(0)).toBe("1d20+0");
+    expect(formatD20Formula(-3)).toBe("1d20-3");
+  });
+});
 
 describe("dice parser", () => {
   test("accepts NdX, dX, constants, and mixed terms", () => {

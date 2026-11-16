@@ -88,7 +88,13 @@ export interface ModifierDef {
   slug: string;
   type: ModifierType;
   selector: Selector;
-  value: number | "$value" | "-$value" | { attr: string; neg?: boolean };
+  value:
+    | number
+    | "$value"
+    | "-$value"
+    | { attr: string; neg?: boolean }
+    | { field: string; mul?: number }
+    | { derived: string; mul?: number };
 }
 
 /** Resolved modifier stored on a RollRecord. */
@@ -113,6 +119,7 @@ export const STEP_KINDS = [
   "spendActions",
   "attackRoll",
   "savingThrow",
+  "rollInitiative",
   "rollDamage",
   "applyDamage",
   "heal",
@@ -131,6 +138,8 @@ export const STEP_KINDS = [
   "turnEnd",
   "expireEffects",
   "resetActions",
+  "countAttack",
+  "spendAmmo",
   "reaction",
   "needsDecision",
   "move",
@@ -190,8 +199,16 @@ export interface HookWhen {
   /** Exact type, or "physical" (bludgeoning/piercing/slashing). */
   damageType?: string;
   trait?: string;
+  /** Step/activity traits do not include this slug. */
+  withoutTrait?: string;
   degree?: Degree[];
   attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
+  /** Numeric/flag path on the self entity (default actor), e.g. `fields.attacksThisTurn`. */
+  field?: { path: string; gt?: number; eq?: number | boolean; present?: boolean };
+  /** Step param by name. */
+  param?: { name: string; gt?: number; eq?: number | boolean; present?: boolean };
+  /** Distinct living sides remaining in the encounter. No `side` is its own side. */
+  encounterSides?: { lte?: number; eq?: number };
   /** Mover must be another creature with this trait and the same `side`. */
   allyTrait?: string;
   /** Mover and bearer are on the same grid, more than 0 ft and at most 5 ft apart. */
@@ -227,7 +244,7 @@ export type BeforeOpKind = (typeof BEFORE_OP_KINDS)[number];
 type HookReachField = { reach?: HookReach };
 
 export type Hook =
-  | ({ kind: "modifier"; mod: ModifierDef; when?: HookWhen } & HookReachField)
+  | ({ kind: "modifier"; on?: StepKind; mod: ModifierDef; when?: HookWhen } & HookReachField)
   | ({ kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
   | ({ kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
   | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; when?: HookWhen; push: StepAtom[] } & HookReachField)
@@ -487,11 +504,6 @@ export interface Encounter {
   round: number;
   order: EntityId[];
   turnIndex: number;
-  turn: {
-    actionsLeft: number;
-    reactionAvailable: Record<string, boolean>;
-    attacksThisTurn: number;
-  };
 }
 
 export interface RngState {
@@ -641,7 +653,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [

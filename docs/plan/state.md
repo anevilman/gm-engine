@@ -22,7 +22,7 @@
 | `event_perceivers` | `event_seq, entity_id`; PK both; FK → `events.seq ON DELETE CASCADE` | Indexed on `entity_id`. |
 | `entities` | `id PK, kind, template_id, template_version, map_id, x, y, carried_by, state JSON` | Projection; `carried_by` projects `location.by`; item/feature effects live in `state`. |
 | `maps` | `id PK, parent_id, name, kind, grid JSON, notes JSON, effects JSON` | Projection of the map tree. |
-| `encounters` | `id PK, map_id, round, order JSON, turn_index, turn JSON, active` | At most one active. |
+| `encounters` | `id PK, map_id, round, order JSON, turn_index, active` | At most one active. |
 | `snapshots` | `seq PK, state JSON` | Full projection every 200 events (`snapshotEvery`, configurable in tests), written inside the command transaction. |
 | `memories`, `memories_fts`, `memory_sources` | memory.md | Phase 2. |
 
@@ -51,7 +51,7 @@
 | Engine step or hook | yes | write skipped + note ("hp pinned, 8 damage not applied"), rest resolves |
 
   Engine writes go through `DraftWriter.engineSet(entityId, relPath, value, note)`.
-- **Hard invariants** run after every command, override included, and only reject, never write: schema, unknown refs, map-tree cycles, carry cycles, `hp.current < 0`, `hp.temp < 0`, `fields.actions.left` outside 0..3, encounter `turn.actionsLeft` outside 0..3, encounter refs. Soft clamps live in the steps (damage takes temp HP first and floors at 0; `spendActions` can't go below 0).
+- **Hard invariants** run after every command, override included, and only reject, never write: schema, unknown refs, map-tree cycles, carry cycles, `hp.current < 0`, `hp.temp < 0`, `fields.actions.left` outside 0..3, encounter refs. Soft clamps live in the steps (damage takes temp HP first and floors at 0; `spendActions` can't go below 0).
 - **No state-scanning fix-ups.** Consequences fire on the step that caused the change, as hooks (content.md). Hooks are tolerant: they check preconditions and do nothing if they don't hold; they never "fix" overridden state.
 
 ## Rewind, undo, branch, audit

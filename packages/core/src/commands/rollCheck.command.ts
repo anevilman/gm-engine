@@ -2,6 +2,7 @@ import { resolveMapId } from "../location.ts";
 import { degreeOf } from "../rules/check.ts";
 import { effective } from "../rules/effective.ts";
 import { int } from "../rules/rng.ts";
+import { formatD20Formula } from "../rules/rolls.ts";
 import { creatureOf, reject, runPatches, WORLD_MAP_ID } from "../runtime.ts";
 import type { Modifier, RollRecord, Selector } from "../types.ts";
 import { defineCommand } from "./command-def.ts";
@@ -83,7 +84,7 @@ export default defineCommand({
         { slug: "base", type: "untyped", selector, value: eff.base, source: "base" },
         ...eff.applied.map((mod) => ({ slug: mod.slug, type: mod.type, selector, value: mod.value, source: mod.from })),
       ];
-      const record: RollRecord = { formula: `1d20+${eff.value}`, faces: [face], modifiers, total };
+      const record: RollRecord = { formula: formatD20Formula(eff.value), faces: [face], modifiers, total };
       if (command.label !== undefined) {
         record.label = command.label;
       }

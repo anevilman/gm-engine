@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasAttribute, isCreature } from "../../location.ts";
 import type { ActivityKind } from "../../types.ts";
 import { getActivityRegistry } from "../../registry.ts";
 import type { ActivityDef } from "../activity-def.ts";
@@ -44,18 +45,23 @@ export default defineStep({
       }
       const current = activityOf(ctx.writer.working, ctx.activityId)?.fields.actor ?? ctx.actor;
       const idx = encounter.order.indexOf(current);
-      let nextIndex = encounter.turnIndex;
+      let nextIndex = idx >= 0 ? idx : encounter.turnIndex;
       let round = encounter.round;
-      if (idx >= 0) {
-        nextIndex = (idx + 1) % encounter.order.length;
+      const n = encounter.order.length;
+      let picked: string | undefined;
+      for (let step = 0; step < n; step += 1) {
+        nextIndex = (nextIndex + 1) % n;
         if (nextIndex === 0) {
           round += 1;
         }
-      } else if (nextIndex < 0 || nextIndex >= encounter.order.length) {
-        nextIndex = 0;
+        const candidate = encounter.order[nextIndex];
+        const entity = candidate ? ctx.writer.working.entities[candidate] : undefined;
+        if (candidate && entity && isCreature(entity) && !hasAttribute(entity, "dead")) {
+          picked = candidate;
+          break;
+        }
       }
-      const next = encounter.order[nextIndex];
-      if (!next || !ctx.writer.working.entities[next]) {
+      if (!picked) {
         return {
           ok: true,
           type: "stepSkipped",
@@ -67,8 +73,7 @@ export default defineStep({
       }
       ctx.writer.set(["encounter", "turnIndex"], nextIndex);
       ctx.writer.set(["encounter", "round"], round);
-      ctx.writer.set(["encounter", "turn", "actionsLeft"], 3);
-      actor = next;
+      actor = picked;
     }
     const rawTargets = ctx.step.params["targets"];
     const targets = Array.isArray(rawTargets) ? rawTargets.map(String) : [];

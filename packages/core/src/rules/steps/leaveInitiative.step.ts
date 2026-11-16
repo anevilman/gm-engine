@@ -53,16 +53,12 @@ export default defineStep({
       };
     }
     const order = encounter.order.filter((id) => id !== target);
-    if (order.length === 0) {
-      ctx.writer.set(["encounter"], null);
-    } else {
-      let turnIndex = encounter.turnIndex - (idx < encounter.turnIndex ? 1 : 0);
-      if (turnIndex >= order.length || turnIndex < 0) {
-        turnIndex = 0;
-      }
-      ctx.writer.set(["encounter", "order"], order);
-      ctx.writer.set(["encounter", "turnIndex"], turnIndex);
+    let turnIndex = encounter.turnIndex - (idx < encounter.turnIndex ? 1 : 0);
+    if (turnIndex >= order.length || turnIndex < 0) {
+      turnIndex = 0;
     }
+    ctx.writer.set(["encounter", "order"], order);
+    ctx.writer.set(["encounter", "turnIndex"], turnIndex);
     return {
       ok: true,
       type: "leftInitiative",

@@ -41,14 +41,14 @@ interface HookWhen {                  // closed set
 
 
 ## The five hook kinds
-1. **modifier**: plain data read when stats are computed (rules-engine.md). Typed bonus/penalty with a selector; the value may be `$value`, `-$value` or `{attr: <slug>}`.
+1. **modifier**: plain data read when stats are computed (rules-engine.md). Typed bonus/penalty with a selector; the value may be `$value`, `-$value`, `{attr: <slug>}`, `{field, mul?}` or `{derived, mul?}`. An optional `on` names an exact step kind (MAP and range-increment are World-root modifier hooks on `attackRoll`).
 2. **before**: changes a step before it resolves (IWR, fortune/misfortune roll twice, reduce damage). Fortune/misfortune apply to queue steps (`attackRoll`, `savingThrow`), not the standalone `rollCheck` command.
 3. **after**: pushes steps (persistent damage after a hit, drained lowering max HP, death at 0 HP).
 4. **timing**: `turnStart` / `turnEnd` (fire on the `turnStart` / `turnEnd` steps of the turn activities) and `expire`.
 5. **reaction**: pauses the queue with a use/decline decision (Attack of Opportunity, Shield Block). A reaction on an item or a map does not spend a reaction.
 
 ## Exact step kinds
-Every `before` / `after` / `reaction` hook names an exact step kind (`attackRoll`, `savingThrow`, …). There is no `on: "check"` or other umbrella value. Code hooks are checked against `STEP_KINDS` by `buildRegistry`; an unknown or missing kind fails the build. `addEffect` and `setField` reject a stored effect whose hook `on` is not a registered step kind (`schema`).
+Every `before` / `after` / `reaction` hook names an exact step kind (`attackRoll`, `savingThrow`, `rollInitiative`, …). Modifier hooks may name one too (`on: "attackRoll"` for MAP and range). There is no `on: "check"` or other umbrella value. Code hooks are checked against `STEP_KINDS` by `buildRegistry`; an unknown or missing kind fails the build. `addEffect` and `setField` reject a stored effect whose hook `on` is not a registered step kind (`schema`).
 
 ## Tolerant hooks
 Every hook checks its preconditions against current state and does nothing if they don't hold (frightened's decrement when an override already removed it; a recovery check on a PC an override made not dying). Hooks never "fix" overridden state.

@@ -121,13 +121,11 @@ describe("consequences", () => {
         round: 1,
         order: ["ent_pc", "ent_wolf"],
         turnIndex: 1,
-        turn: { actionsLeft: 3, reactionAvailable: {}, attacksThisTurn: 0 },
       },
     };
     const result = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k")));
     expect(hasAttribute(result.state.entities["ent_wolf"]!, "dead")).toBe(true);
-    expect(result.state.encounter?.order).toEqual(["ent_pc"]);
-    expect(result.state.encounter?.turnIndex).toBe(0);
+    expect(result.state.encounter).toBeNull();
     const follow = result.events.find((event) => event.causedBy === result.events[0]?.seq);
     expect(follow?.source).toBe("engine");
   });

@@ -63,7 +63,7 @@ Add `<kind>.step.ts` / `.command.ts` / `.hook.ts` / `.activity.ts`, `<op>.before
 - Headless debug page check: `google-chrome --headless=new --no-sandbox --virtual-time-budget=4000 --dump-dom http://127.0.0.1:<port>/`.
 - `grok` CLI: `grok --always-approve --cwd <repo> --prompt-file <file>`; watch `git status`.
 - Research clones live under `/workspace/gm-engine-logs/pf2e-gm-archive-2026-11-02/research/`; never commit them.
-- `bun run check:import` checks the committed goblin slice and does not need the Foundry clone. Spawn a shipped template with `/spawnEntity <templateId> <map> x=<n> y=<n> name=<name> side=<side>`. JSON `/spawnEntity {from,at}` still works. Strike a weapon with `/startActivity strike <actor> <target> weapon=<id>`. `/startEncounter <map> <participants...>` and `/endEncounter` run initiative.
+- `bun run check:import` checks the committed goblin slice and does not need the Foundry clone. Spawn a shipped template with `/spawnEntity <templateId> <map> x=<n> y=<n> name=<name> side=<side>`. JSON `/spawnEntity {from,at}` still works. Strike a weapon with `/startActivity strike <actor> <target> weapon=<id>`. `/startEncounter <map> <participants...>` and `/endEncounter` run initiative. Off-turn `startActivity` for a creature in the encounter is `notYourTurn` except reactions and free/command-owned activities.
 
 ## Testing expectations
 - Every command: schema accept/reject, policy per source, events, undo (fast path == rebuild), fold/rebuild equality.

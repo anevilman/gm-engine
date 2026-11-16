@@ -1,14 +1,30 @@
 import type { EffectInstance, Hook } from "../../types.ts";
 import type { CoreRule } from "./core-rule.ts";
+import backstabber from "./backstabber.rules.ts";
 import dead from "./dead.rules.ts";
 import doomed from "./doomed.rules.ts";
 import dying from "./dying.rules.ts";
+import encounterEnd from "./encounter-end.rules.ts";
+import multipleAttackPenalty from "./multiple-attack-penalty.rules.ts";
 import offGuard from "./off-guard.rules.ts";
 import prone from "./prone.rules.ts";
+import rangeIncrement from "./range-increment.rules.ts";
 import unconscious from "./unconscious.rules.ts";
 import wounded from "./wounded.rules.ts";
 
-const RULES: CoreRule[] = [dying, wounded, doomed, unconscious, dead, offGuard, prone];
+const RULES: CoreRule[] = [
+  dying,
+  wounded,
+  doomed,
+  unconscious,
+  dead,
+  offGuard,
+  prone,
+  multipleAttackPenalty,
+  rangeIncrement,
+  backstabber,
+  encounterEnd,
+];
 
 /** World effects loaded at campaign creation. Each slug is its own effect so one can be removed. */
 export function coreWorldEffects(): EffectInstance[] {

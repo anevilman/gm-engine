@@ -118,7 +118,6 @@ describe("M3.3 systems", () => {
       round: 1,
       order: ["ent_a", "ent_b"],
       turnIndex: 0,
-      turn: { actionsLeft: 3, reactionAvailable: {}, attacksThisTurn: 0 },
     };
     const a0 = state.entities["ent_a"];
     if (a0 && (a0.kind === "pc" || a0.kind === "npc" || a0.kind === "creature")) {

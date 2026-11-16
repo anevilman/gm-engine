@@ -4,14 +4,20 @@ import type {
   CreatureEntity,
   EffectiveStat,
   EntityId,
+  Modifier,
+  ModifierDef,
   ModifierSource,
   ModifierType,
   Selector,
+  Step,
+  StrikeTemplate,
   WorldState,
 } from "../types.ts";
 import { attributeNumber } from "../location.ts";
 import { effectLabel } from "./effects.ts";
-import { whenMatches } from "./hooks.ts";
+import { activityOf } from "./activity-def.ts";
+import { gridDistanceFt, rangeIncrementCount, squareOf } from "./grid.ts";
+import { involvedIds, whenMatches } from "./hooks.ts";
 import { collectHooks } from "./scope.ts";
 
 interface ResolvedMod {
@@ -93,10 +99,52 @@ function baseFor(entity: CreatureEntity, inner: string): number {
   return 0;
 }
 
+function numberAt(entity: object, path: string): number {
+  let cursor: unknown = entity;
+  for (const part of path.split(".")) {
+    if (cursor === null || typeof cursor !== "object") {
+      return 0;
+    }
+    cursor = (cursor as Record<string, unknown>)[part];
+  }
+  if (typeof cursor === "number") {
+    return cursor;
+  }
+  return cursor === true ? 1 : 0;
+}
+
+function rangeIncrementsBeyond(state: WorldState, step: Step, activityId?: string): number {
+  const who = typeof step.params["who"] === "string" ? step.params["who"] : undefined;
+  const vs = step.params["vs"];
+  const target =
+    typeof step.params["target"] === "string"
+      ? step.params["target"]
+      : vs && typeof vs === "object" && vs !== null && "target" in vs && typeof (vs as { target: unknown }).target === "string"
+        ? (vs as { target: string }).target
+        : undefined;
+  if (!who || !target) {
+    return 0;
+  }
+  const activity = activityId ? activityOf(state, activityId) : undefined;
+  const strike = activity?.fields["strike"] as StrikeTemplate | undefined;
+  const increment = strike?.kind === "ranged" ? (strike.rangeIncrement ?? 0) : 0;
+  if (increment <= 0) {
+    return 0;
+  }
+  const from = squareOf(state.entities[who]);
+  const to = squareOf(state.entities[target]);
+  if (!from || !to || from.mapId !== to.mapId || !state.maps[from.mapId]?.grid) {
+    return 0;
+  }
+  const feet = gridDistanceFt(from, to);
+  return Math.max(0, rangeIncrementCount(feet, increment) - 1);
+}
+
 function resolveValue(
-  raw: number | "$value" | "-$value" | { attr: string },
+  raw: ModifierDef["value"],
   effectValue: number | undefined,
   entity: CreatureEntity,
+  ctx?: { state: WorldState; step: Step; activityId?: string },
 ): number {
   if (raw === "$value") {
     return effectValue ?? 0;
@@ -108,6 +156,18 @@ function resolveValue(
     const spec = raw as { attr: string; neg?: boolean };
     const n = attributeNumber(entity, spec.attr);
     return spec.neg === true ? -n : n;
+  }
+  if (typeof raw === "object" && raw && "field" in raw) {
+    const spec = raw as { field: string; mul?: number };
+    return numberAt(entity, spec.field) * (spec.mul ?? 1);
+  }
+  if (typeof raw === "object" && raw && "derived" in raw) {
+    const spec = raw as { derived: string; mul?: number };
+    let n = 0;
+    if (spec.derived === "rangeIncrementsBeyond" && ctx) {
+      n = rangeIncrementsBeyond(ctx.state, ctx.step, ctx.activityId);
+    }
+    return n * (spec.mul ?? 1);
   }
   return raw;
 }
@@ -142,6 +202,9 @@ function collect(state: WorldState, entity: CreatureEntity, wanted: Set<string>)
   const dummyStep = { kind: "attackRoll" as const, params: { who: entity.id, target: entity.id } };
   for (const item of collectHooks(state, [entity.id])) {
     if (item.hook.kind !== "modifier") {
+      continue;
+    }
+    if (item.hook.on) {
       continue;
     }
     if (!wanted.has(item.hook.mod.selector)) {
@@ -257,4 +320,60 @@ export function effective(state: WorldState, id: EntityId, stat: string): Effect
   const addTen = dc && inner !== "ac" && inner !== "spell";
   const value = (addTen ? 10 + base : base) + bonus;
   return { stat, base: addTen ? 10 + base : base, value, applied, ignored };
+}
+
+/** Modifier hooks that name this step kind. Zero-value results are omitted. */
+export function collectStepModifiers(
+  state: WorldState,
+  step: Step,
+  who: string,
+  stat: string,
+  activityId?: string,
+): Modifier[] {
+  const entity = state.entities[who];
+  if (!entity || !isCreature(entity)) {
+    return [];
+  }
+  const { selectors } = selectorsFor(stat);
+  const ctx = { state, step, activityId };
+  const resolved: ResolvedMod[] = [];
+  for (const item of collectHooks(state, involvedIds(step, who))) {
+    if (item.hook.kind !== "modifier" || item.hook.on !== step.kind) {
+      continue;
+    }
+    if (!selectors.has(item.hook.mod.selector)) {
+      continue;
+    }
+    if (!whenMatches(item.hook.when, { actor: who, appliesTo: item.appliesToAll, step, state, bearerId: item.entityId })) {
+      continue;
+    }
+    const own = item.bearer.kind === "entity" && item.bearer.id === who && (item.hook.reach ?? "self") === "self";
+    const foreign = own ? undefined : foreignFrom(state, item);
+    const value = resolveValue(item.hook.mod.value, item.effect.value, entity, ctx);
+    if (value === 0) {
+      continue;
+    }
+    const mod: ResolvedMod = {
+      slug: item.hook.mod.slug,
+      type: item.hook.mod.type,
+      selector: item.hook.mod.selector,
+      value,
+      from: own ? effectLabel(item.effect) : (foreign?.from ?? effectLabel(item.effect)),
+    };
+    if (foreign) {
+      mod.source = foreign.source;
+    }
+    resolved.push(mod);
+  }
+  const { applied } = stack(resolved);
+  return applied.map((mod) => {
+    const src = resolved.find((row) => row.slug === mod.slug && row.value === mod.value);
+    return {
+      slug: mod.slug,
+      type: mod.type,
+      selector: src?.selector ?? ("all-checks" as Selector),
+      value: mod.value,
+      source: mod.from,
+    };
+  });
 }

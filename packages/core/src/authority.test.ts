@@ -207,11 +207,10 @@ describe("authority", () => {
       round: 1,
       order: ["ent_pc", "ent_wolf"],
       turnIndex: 0,
-      turn: { actionsLeft: 3, reactionAvailable: {}, attacksThisTurn: 0 },
     };
     let state = withEntities({ ent_pc: pc("ent_pc", 10), ent_wolf: pc("ent_wolf", 6, "creature") }, { encounter });
     const live = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k0")));
-    expect(live.state.encounter?.order).toEqual(["ent_pc"]);
+    expect(live.state.encounter).toBeNull();
     state = must(execute(state, env({ kind: "pin", id: "ent_wolf", path: "fields.attributes" }, "pe"))).state;
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_wolf" }, "k")));
     expect(hasAttribute(killed.state.entities["ent_wolf"]!, "dead")).toBe(false);

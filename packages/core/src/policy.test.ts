@@ -52,7 +52,6 @@ function fighting(state: WorldState): WorldState {
       round: 1,
       order: ["ent_pc"],
       turnIndex: 0,
-      turn: { actionsLeft: 3, reactionAvailable: {}, attacksThisTurn: 0 },
     },
   };
 }

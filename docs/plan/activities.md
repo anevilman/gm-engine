@@ -69,7 +69,7 @@ A command that needs engine steps runs them in an activity entity it owns, not a
 - `"command"` is not an activity kind: `/startActivity command …` is rejected `schema`.
 
 ## Shipped activities
-`strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step` (in `packages/core/src/rules/activities/`) and generated `goblin-scuttle` (in `packages/core/src/content/generated/`). `ACTIVITY_KINDS` equals exactly these.
+`strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step` (in `packages/core/src/rules/activities/`) and generated `goblin-scuttle` (in `packages/core/src/content/generated/`). `ACTIVITY_KINDS` equals exactly these. `strike` and `power-attack` run `countAttack` after the attack roll so MAP uses the count from earlier attacks this turn (a miss still counts); future attack-trait actions such as Trip and Grapple include that step too.
 - **Turns are activities.** `start-turn` / `end-turn` run the steps `turnStart` / `turnEnd` (timing hooks fire on them, e.g. frightened's decrement), `expireEffects` (duration expiry, matching `duration.of`) and `resetActions`. In an encounter, `end-turn` finishes with `startActivity(start-turn, next participant)`. They are real activities because a turn boundary is a game system content and the Phase 2 AI must see and hook.
 - `killEntity` is a command that sets `dead` through steps; World hooks do the rest (content.md).
 

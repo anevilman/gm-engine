@@ -15,14 +15,21 @@ export function spendActions(who: string, n: number, extra?: { as?: string }): S
 export function attackRoll(
   who: string,
   target: string,
-  extra?: { as?: string; stat?: string; dc?: "ac" | number },
+  extra?: { as?: string; stat?: string; dc?: "ac" | number; traits?: string[] },
 ): Step {
   const params: Record<string, unknown> = {
     who,
     stat: extra?.stat ?? "attack-roll",
     vs: { target, dc: extra?.dc ?? "ac" },
   };
+  if (extra?.traits !== undefined) {
+    params["traits"] = extra.traits;
+  }
   return withAs({ kind: "attackRoll", params }, extra);
+}
+
+export function rollInitiative(who: string, extra?: { as?: string; stat?: string }): Step {
+  return withAs({ kind: "rollInitiative", params: { who, stat: extra?.stat ?? "perception" } }, extra);
 }
 
 export function savingThrow(
@@ -56,7 +63,7 @@ export function rollDamage(
 export function applyDamage(
   target: string,
   amount: number | string,
-  extra?: { as?: string; type?: string; nonlethal?: boolean; crit?: boolean; path?: string },
+  extra?: { as?: string; type?: string; nonlethal?: boolean; crit?: boolean; path?: string; traits?: string[] },
 ): Step {
   const params: Record<string, unknown> = { target, amount };
   if (extra?.type !== undefined) {
@@ -70,6 +77,9 @@ export function applyDamage(
   }
   if (extra?.path !== undefined) {
     params["path"] = extra.path;
+  }
+  if (extra?.traits !== undefined) {
+    params["traits"] = extra.traits;
   }
   return withAs({ kind: "applyDamage", params }, extra);
 }
@@ -184,6 +194,14 @@ export function resetActions(who: string, extra?: { as?: string }): Step {
   return withAs({ kind: "resetActions", params: { who } }, extra);
 }
 
+export function countAttack(who: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "countAttack", params: { who } }, extra);
+}
+
+export function spendAmmo(who: string, ammo: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "spendAmmo", params: { who, ammo } }, extra);
+}
+
 export function adjustEffect(target: string, extra: { slug?: string; effectId?: string; by: number; as?: string }): Step {
   const params: Record<string, unknown> = { target, by: extra.by };
   if (extra.slug !== undefined) {
@@ -218,6 +236,7 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   spendActions,
   attackRoll,
   savingThrow,
+  rollInitiative,
   rollDamage,
   applyDamage,
   heal,
@@ -236,6 +255,8 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   turnEnd,
   expireEffects,
   resetActions,
+  countAttack,
+  spendAmmo,
   reaction,
   needsDecision,
   move,

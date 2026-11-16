@@ -203,13 +203,14 @@ describe("run(a, step) per index", () => {
     };
     expect(strike.run(a, 0)).toMatchObject({ next: 1 });
     expect(strike.run(a, 1)).toMatchObject({ next: 2 });
-    expect(strike.run({ ...a, attackRoll: { total: 5, dc: 16, degree: "failure", dice: [1], modifiers: [] } }, 2)).toEqual({
+    expect(strike.run(a, 2)).toMatchObject({ next: 3 });
+    expect(strike.run({ ...a, attackRoll: { total: 5, dc: 16, degree: "failure", dice: [1], modifiers: [] } }, 3)).toEqual({
       done: true,
     });
-    expect(strike.run({ ...a, attackRoll: { total: 20, dc: 16, degree: "success", dice: [13], modifiers: [] } }, 2)).toMatchObject({
-      next: 3,
+    expect(strike.run({ ...a, attackRoll: { total: 20, dc: 16, degree: "success", dice: [13], modifiers: [] } }, 3)).toMatchObject({
+      next: 4,
     });
-    expect(strike.run({ ...a, rollDamage: { total: 8, instances: [] } }, 3)).toMatchObject({ done: true });
+    expect(strike.run({ ...a, rollDamage: { total: 8, instances: [] } }, 4)).toMatchObject({ done: true });
   });
 
   test("power-attack, venom-bolt, raise-a-shield indexes", () => {
@@ -366,8 +367,9 @@ describe("child activity and reactions", () => {
       expect(actFields(mid.state, parentId).step).toBe(2);
       expect(watched.calls.map((call) => call.step)).toEqual([0, 1]);
       const done = decide(mid.state, "go", "go");
-      expect(watched.calls.map((call) => call.step)).toEqual([0, 1, 2]);
+      expect(watched.calls.map((call) => call.step)).toEqual([0, 1, 2, 3]);
       expect(watched.calls[2]?.cancelled).toBe(true);
+      expect(watched.calls[3]?.cancelled).toBe(true);
       expect(done.events.some((event) => event.command.type === "activityAdjusted")).toBe(true);
       expect(activityGone(done.state)).toBe(true);
       expect(cf(done.state.entities["ent_g"]).hp.current).toBe(40);
@@ -425,8 +427,9 @@ describe("child activity and reactions", () => {
       const queued = paused.state.pending!.queue.map((entry) => entry.step.kind);
       expect(queued).toContain("attackRoll");
       const done = decide(paused.state, "use", "use");
-      expect(watched.calls.map((call) => call.step)).toEqual([0, 1, 2]);
+      expect(watched.calls.map((call) => call.step)).toEqual([0, 1, 2, 3]);
       expect(watched.calls[2]?.cancelled).toBe(true);
+      expect(watched.calls[3]?.cancelled).toBe(true);
       expect(done.events.some((event) => event.command.type === "damageDealt" || event.command.type === "damageRolled")).toBe(false);
       expect(cf(done.state.entities["ent_g"]).hp.current).toBe(40);
       expect(done.state.pending).toBeNull();

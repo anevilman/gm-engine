@@ -1,7 +1,7 @@
 import type { ActivityView, RunResult } from "../activity-def.ts";
 import { attackRequirements } from "../strike-legality.ts";
 import { defineActivity } from "../activity-def.ts";
-import { applyDamage, attackRoll, rollDamage, spendActions } from "../step-builders.ts";
+import { applyDamage, attackRoll, countAttack, rollDamage, spendActions, spendAmmo } from "../step-builders.ts";
 
 interface WeaponView {
   formula: string;
@@ -10,11 +10,13 @@ interface WeaponView {
   traits: string[];
 }
 
-function asStrike(value: unknown): { id?: string; damage?: { dice: string; type: string }[]; traits?: string[] } | undefined {
+function asStrike(
+  value: unknown,
+): { id?: string; damage?: { dice: string; type: string }[]; traits?: string[]; ammo?: string } | undefined {
   if (!value || typeof value !== "object") {
     return undefined;
   }
-  return value as { id?: string; damage?: { dice: string; type: string }[]; traits?: string[] };
+  return value as { id?: string; damage?: { dice: string; type: string }[]; traits?: string[]; ammo?: string };
 }
 
 function weaponOf(a: ActivityView): WeaponView {
@@ -47,11 +49,10 @@ function finish(a: ActivityView, weapon: WeaponView): RunResult {
   const crit = a.attackRoll?.degree === "critSuccess";
   const weaponTotal = a.rollDamage?.total ?? 0;
   const deadlyTotal = a.deadly?.total ?? 0;
-  const steps = [applyDamage(target, weaponTotal + deadlyTotal, { type: weapon.type, crit })];
-  if (weapon.traits.includes("backstabber") && a.offGuard === true) {
-    steps.push(applyDamage(target, crit ? 2 : 1, { type: "precision", crit }));
-  }
-  return { do: steps, done: true };
+  return {
+    do: [applyDamage(target, weaponTotal + deadlyTotal, { type: weapon.type, crit, traits: weapon.traits })],
+    done: true,
+  };
 }
 
 export default defineActivity({
@@ -68,9 +69,17 @@ export default defineActivity({
         if (!a.target) {
           return { done: true };
         }
-        return { do: [attackRoll(a.actor, a.target, { stat: weapon.stat })], next: 2 };
+        return { do: [attackRoll(a.actor, a.target, { stat: weapon.stat, traits: weapon.traits })], next: 2 };
       }
       case 2: {
+        const steps = [countAttack(a.actor)];
+        const ammo = asStrike(a.strike)?.ammo;
+        if (ammo) {
+          steps.push(spendAmmo(a.actor, ammo));
+        }
+        return { do: steps, next: 3 };
+      }
+      case 3: {
         if (a.cancelled) {
           return { done: true };
         }
@@ -78,20 +87,20 @@ export default defineActivity({
         if (degree === "success" || degree === "critSuccess") {
           return {
             do: [rollDamage(a.target ?? a.actor, weapon.formula, { type: weapon.type, double: degree === "critSuccess" })],
-            next: 3,
+            next: 4,
           };
         }
         return { done: true };
       }
-      case 3: {
+      case 4: {
         const crit = a.attackRoll?.degree === "critSuccess";
         const sides = crit ? deadlySides(weapon.traits) : undefined;
         if (sides) {
-          return { do: [rollDamage(a.target ?? a.actor, `1d${sides}`, { type: weapon.type, as: "deadly" })], next: 4 };
+          return { do: [rollDamage(a.target ?? a.actor, `1d${sides}`, { type: weapon.type, as: "deadly" })], next: 5 };
         }
         return finish(a, weapon);
       }
-      case 4:
+      case 5:
         return finish(a, weapon);
       default:
         return { done: true };

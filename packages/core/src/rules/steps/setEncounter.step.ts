@@ -41,16 +41,11 @@ export default defineStep({
       }
     }
     const round = typeof ctx.step.params["round"] === "number" ? ctx.step.params["round"] : 1;
-    const reactionAvailable: Record<string, boolean> = {};
-    for (const id of ids) {
-      reactionAvailable[id] = true;
-    }
     ctx.writer.set(["encounter"], {
       mapId,
       round,
       order: ids,
       turnIndex: 0,
-      turn: { actionsLeft: 3, reactionAvailable, attacksThisTurn: 0 },
     });
     return {
       ok: true,

@@ -2,6 +2,14 @@ import type { WorldState } from "../types.ts";
 import type { FortuneMode } from "./before/rollTwice.beforeop.ts";
 import { int } from "./rng.ts";
 
+/** `1d20+7`, `1d20-3`, `1d20+0`. */
+export function formatD20Formula(bonus: number): string {
+  if (bonus < 0) {
+    return `1d20${bonus}`;
+  }
+  return `1d20+${bonus}`;
+}
+
 /** One d20, or two when fortune or misfortune is active. Both together cancel to one roll. */
 export function rollD20(
   rng: WorldState["rng"],

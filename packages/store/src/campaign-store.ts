@@ -185,9 +185,9 @@ export class CampaignStore {
       entities[row.id] = JSON.parse(row.state) as Entity;
     }
     const encounterRow = this.db
-      .query('SELECT map_id, round, "order" AS ord, turn_index, turn FROM encounters WHERE active = 1 LIMIT 1')
+      .query('SELECT map_id, round, "order" AS ord, turn_index FROM encounters WHERE active = 1 LIMIT 1')
       .get() as
-      | { map_id: string; round: number; ord: string; turn_index: number; turn: string }
+      | { map_id: string; round: number; ord: string; turn_index: number }
       | null;
     const state: WorldState = {
       version: this.maxSeq(),
@@ -203,7 +203,6 @@ export class CampaignStore {
             round: encounterRow.round,
             order: JSON.parse(encounterRow.ord) as string[],
             turnIndex: encounterRow.turn_index,
-            turn: JSON.parse(encounterRow.turn) as NonNullable<WorldState["encounter"]>["turn"],
           }
         : null,
       pending: parsePending(campaign.pending),
@@ -445,14 +444,13 @@ export class CampaignStore {
     }
     if (state.encounter) {
       this.db.run(
-        `INSERT INTO encounters (id, map_id, round, "order", turn_index, turn, active)
-         VALUES ('current', ?, ?, ?, ?, ?, 1)`,
+        `INSERT INTO encounters (id, map_id, round, "order", turn_index, active)
+         VALUES ('current', ?, ?, ?, ?, 1)`,
         [
           state.encounter.mapId,
           state.encounter.round,
           JSON.stringify(state.encounter.order),
           state.encounter.turnIndex,
-          JSON.stringify(state.encounter.turn),
         ],
       );
     }

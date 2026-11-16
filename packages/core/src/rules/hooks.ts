@@ -1,4 +1,4 @@
-import { attributeNumber, hasAttribute } from "../location.ts";
+import { attributeNumber, hasAttribute, isCreature } from "../location.ts";
 import type { Hook, HookWhen, Step, WorldState } from "../types.ts";
 import { typeMatches } from "./damage-type.ts";
 import { gridDistanceFt, squareOf } from "./grid.ts";
@@ -40,6 +40,84 @@ function moverId(step: Step, actor: string): string {
   return typeof step.params["who"] === "string" ? step.params["who"] : actor;
 }
 
+function stepTraits(step: Step): string[] {
+  const traits = step.params["traits"];
+  return Array.isArray(traits) ? traits.map(String) : [];
+}
+
+function stepTargetId(step: Step): string | undefined {
+  const direct = typeof step.params["target"] === "string" ? step.params["target"] : undefined;
+  const vs = step.params["vs"];
+  const vsTarget =
+    vs && typeof vs === "object" && vs !== null && "target" in vs && typeof (vs as { target: unknown }).target === "string"
+      ? (vs as { target: string }).target
+      : undefined;
+  return direct ?? vsTarget;
+}
+
+function valueAt(root: unknown, path: string): unknown {
+  let cursor: unknown = root;
+  for (const part of path.split(".")) {
+    if (cursor === null || typeof cursor !== "object") {
+      return undefined;
+    }
+    cursor = (cursor as Record<string, unknown>)[part];
+  }
+  return cursor;
+}
+
+function numericOrFlag(value: unknown): number {
+  if (typeof value === "number") {
+    return value;
+  }
+  return value === true ? 1 : 0;
+}
+
+function matchPresentEqGt(
+  value: unknown,
+  spec: { gt?: number; eq?: number | boolean; present?: boolean },
+): boolean {
+  if (spec.present === true) {
+    return value !== undefined && value !== false && value !== 0 && value !== null;
+  }
+  if (spec.present === false) {
+    return value === undefined || value === false || value === 0 || value === null;
+  }
+  if (spec.eq !== undefined) {
+    if (typeof spec.eq === "boolean") {
+      return value === spec.eq || (spec.eq === false && (value === undefined || value === 0));
+    }
+    return numericOrFlag(value) === spec.eq;
+  }
+  if (spec.gt !== undefined) {
+    return numericOrFlag(value) > spec.gt;
+  }
+  return value !== undefined && value !== false && value !== null;
+}
+
+/** Distinct living sides in the encounter. A creature with no side is its own side. */
+export function encounterSideCount(state: WorldState): number {
+  const encounter = state.encounter;
+  if (!encounter) {
+    return 0;
+  }
+  const named = new Set<string>();
+  let unique = 0;
+  for (const id of encounter.order) {
+    const entity = state.entities[id];
+    if (!entity || !isCreature(entity) || hasAttribute(entity, "dead")) {
+      continue;
+    }
+    const side = entity.fields.side;
+    if (!side) {
+      unique += 1;
+    } else {
+      named.add(side);
+    }
+  }
+  return named.size + unique;
+}
+
 export function whenMatches(
   when: HookWhen | undefined,
   args: {
@@ -59,13 +137,7 @@ export function whenMatches(
     return false;
   }
   if (when.self === "target") {
-    const direct = typeof args.step.params["target"] === "string" ? args.step.params["target"] : undefined;
-    const vs = args.step.params["vs"];
-    const vsTarget =
-      vs && typeof vs === "object" && vs !== null && "target" in vs && typeof (vs as { target: unknown }).target === "string"
-        ? (vs as { target: string }).target
-        : undefined;
-    const target = direct ?? vsTarget;
+    const target = stepTargetId(args.step);
     if (target === undefined || !reached.includes(target)) {
       return false;
     }
@@ -77,9 +149,12 @@ export function whenMatches(
     }
   }
   if (when.trait !== undefined) {
-    const traits = args.step.params["traits"];
-    const list = Array.isArray(traits) ? traits.map(String) : [];
-    if (!list.includes(when.trait)) {
+    if (!stepTraits(args.step).includes(when.trait)) {
+      return false;
+    }
+  }
+  if (when.withoutTrait !== undefined) {
+    if (stepTraits(args.step).includes(when.withoutTrait)) {
       return false;
     }
   }
@@ -157,6 +232,30 @@ export function whenMatches(
       return false;
     }
   }
+  if (when.field && args.state) {
+    const subjectId = when.self === "target" ? stepTargetId(args.step) : moverId(args.step, args.actor);
+    const subject = subjectId ? args.state.entities[subjectId] : undefined;
+    if (!subject || !matchPresentEqGt(valueAt(subject, when.field.path), when.field)) {
+      return false;
+    }
+  }
+  if (when.param) {
+    if (!matchPresentEqGt(args.step.params[when.param.name], when.param)) {
+      return false;
+    }
+  }
+  if (when.encounterSides) {
+    if (!args.state) {
+      return false;
+    }
+    const n = encounterSideCount(args.state);
+    if (when.encounterSides.lte !== undefined && n > when.encounterSides.lte) {
+      return false;
+    }
+    if (when.encounterSides.eq !== undefined && n !== when.encounterSides.eq) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -177,7 +276,7 @@ export function matchingHooks<K extends Hook["kind"]>(
       continue;
     }
     const hook = item.hook as Extract<Hook, { kind: K }>;
-    if ("on" in hook && !hookMatchesStep(hook.on, step.kind)) {
+    if ("on" in hook && typeof hook.on === "string" && !hookMatchesStep(hook.on, step.kind)) {
       continue;
     }
     const when = "when" in hook ? hook.when : undefined;

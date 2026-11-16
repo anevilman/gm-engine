@@ -82,7 +82,6 @@ CREATE TABLE IF NOT EXISTS encounters (
   round INTEGER NOT NULL,
   "order" TEXT NOT NULL,
   turn_index INTEGER NOT NULL,
-  turn TEXT NOT NULL,
   active INTEGER NOT NULL
 );
 

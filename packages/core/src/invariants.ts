@@ -123,10 +123,6 @@ export function hardInvariants(state: WorldState): { ok: true } | HardFailure {
         return fail("unknownRef", `encounter participant ${id} does not exist`);
       }
     }
-    const actionsLeft = state.encounter.turn.actionsLeft;
-    if (!Number.isInteger(actionsLeft) || actionsLeft < 0 || actionsLeft > 3) {
-      return fail("invariant", `encounter turn.actionsLeft must be 0..3, got ${actionsLeft}`);
-    }
   }
 
   return { ok: true };

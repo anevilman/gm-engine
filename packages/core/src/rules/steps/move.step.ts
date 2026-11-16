@@ -1,4 +1,4 @@
-import { isCreature, resolveMapId } from "../../location.ts";
+import { hasAttribute, isCreature, resolveMapId } from "../../location.ts";
 import type { Grid, Square, Step, WorldState } from "../../types.ts";
 import { isPinnedPath } from "../../policy.ts";
 import { effective } from "../effective.ts";
@@ -39,7 +39,7 @@ export function movementMasks(state: WorldState, mapId: string, selfId: string):
       continue;
     }
     const key = squareKey(entity.location.at.x, entity.location.at.y);
-    if (isCreature(entity)) {
+    if (isCreature(entity) && !hasAttribute(entity, "dead")) {
       occupied.add(key);
     }
     if (entity.kind === "feature" && entity.fields.blocksMovement) {

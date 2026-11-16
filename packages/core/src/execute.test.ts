@@ -326,16 +326,13 @@ describe("execute world commands", () => {
 
   test("actionsLeft outside 0..3 is a hard invariant", () => {
     const state = initialWorldState("camp", "Test");
+    const body = pc("ent_pc", 10);
+    if (body.kind === "pc") {
+      body.fields.actions = { left: 5, reaction: true };
+    }
     const illegal: WorldState = {
       ...state,
-      entities: { ent_pc: pc("ent_pc", 10) },
-      encounter: {
-        mapId: "world",
-        round: 1,
-        order: ["ent_pc"],
-        turnIndex: 0,
-        turn: { actionsLeft: 5, reactionAvailable: {}, attacksThisTurn: 0 },
-      },
+      entities: { ent_pc: body },
     };
     const result = execute(illegal, env({ kind: "say", speaker: "gm", text: "hi" }, "hi"));
     expect(result.ok).toBe(false);

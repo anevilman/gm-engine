@@ -87,10 +87,18 @@ export function launchActivity(
   }
   const cost = def.cost;
   const free = !cost || "free" in cost;
+  const reaction = cost !== undefined && "reaction" in cost;
   if (!args.skipCanAct && !free) {
     const can = actorCanAct(ctx.state, args.actor);
     if (!can.ok) {
       return reject("invariant", can.why);
+    }
+  }
+  const encounter = ctx.state.encounter;
+  if (encounter) {
+    const current = encounter.order[encounter.turnIndex];
+    if (encounter.order.includes(args.actor) && current !== args.actor && !reaction && !free) {
+      return reject("notYourTurn", `${args.actor} is not the current turn`);
     }
   }
   const pay = costPayable(ctx.state, args.actor, cost);

@@ -99,6 +99,8 @@ export const ModifierDefSchema = z
       z.literal("$value"),
       z.literal("-$value"),
       z.object({ attr: z.string().min(1), neg: z.boolean().optional() }).strict(),
+      z.object({ field: z.string().min(1), mul: z.number().finite().optional() }).strict(),
+      z.object({ derived: z.string().min(1), mul: z.number().finite().optional() }).strict(),
     ]),
   })
   .strict();
@@ -110,6 +112,7 @@ export const HookWhenSchema = z
     self: z.enum(["actor", "target"]).optional(),
     damageType: z.string().min(1).optional(),
     trait: z.string().min(1).optional(),
+    withoutTrait: z.string().min(1).optional(),
     degree: z.array(z.enum(["critFailure", "failure", "success", "critSuccess"])).optional(),
     attr: z
       .object({
@@ -117,6 +120,31 @@ export const HookWhenSchema = z
         gt: z.number().finite().optional(),
         eq: z.union([z.number().finite(), z.boolean()]).optional(),
         present: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    field: z
+      .object({
+        path: z.string().min(1),
+        gt: z.number().finite().optional(),
+        eq: z.union([z.number().finite(), z.boolean()]).optional(),
+        present: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    param: z
+      .object({
+        name: z.string().min(1),
+        gt: z.number().finite().optional(),
+        eq: z.union([z.number().finite(), z.boolean()]).optional(),
+        present: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    encounterSides: z
+      .object({
+        lte: z.number().int().nonnegative().optional(),
+        eq: z.number().int().nonnegative().optional(),
       })
       .strict()
       .optional(),
@@ -167,7 +195,15 @@ export const StepAtomSchema: z.ZodType<{
 const HookReachSchema = z.enum(["self", "carrier", "map", "aura"]).optional();
 
 export const HookSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("modifier"), mod: ModifierDefSchema, when: HookWhenSchema.optional(), reach: HookReachSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("modifier"),
+      on: StepKindSchema.optional(),
+      mod: ModifierDefSchema,
+      when: HookWhenSchema.optional(),
+      reach: HookReachSchema,
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("before"),

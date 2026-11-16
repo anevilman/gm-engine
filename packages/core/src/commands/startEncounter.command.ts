@@ -1,5 +1,5 @@
 import { isCreature, isUnconsciousOrDead, resolveMapId } from "../location.ts";
-import { savingThrow, setEncounter, startActivity } from "../rules/step-builders.ts";
+import { rollInitiative, setEncounter, startActivity } from "../rules/step-builders.ts";
 import { runQueue } from "../rules/runner.ts";
 import { finishQueue, reject, runQueueSession, stampRoot, unique } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
@@ -44,7 +44,7 @@ export default defineCommand({
     const stats = Array.isArray(a.initiativeStats) ? a.initiativeStats.map(String) : [];
     if (step < ids.length) {
       const who = ids[step] ?? a.actor;
-      return { do: [savingThrow(who, { stat: stats[step] ?? "perception", dc: 0, as: `init${step}` })], next: step + 1 };
+      return { do: [rollInitiative(who, { stat: stats[step] ?? "perception", as: `init${step}` })], next: step + 1 };
     }
     if (step === ids.length) {
       const mapId = typeof a.mapId === "string" ? a.mapId : "world";

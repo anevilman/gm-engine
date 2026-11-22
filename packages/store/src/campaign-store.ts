@@ -70,15 +70,20 @@ export class CampaignStore {
       throw new Error(`campaign ${id} already exists`);
     }
     const db = new Database(filePath);
-    configureDatabase(db, { create: true });
-    const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
-    const state = initialWorldState(id, name);
-    state.rng = seedRng(randomSeedString());
-    store.writeProjection(state);
-    store.seedTemplates();
-    store.db.run("INSERT OR REPLACE INTO snapshots (seq, state) VALUES (0, ?)", [canonicalJson(state)]);
-    store.state = state;
-    return store;
+    try {
+      configureDatabase(db, { create: true });
+      const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
+      const state = initialWorldState(id, name);
+      state.rng = seedRng(randomSeedString());
+      store.writeProjection(state);
+      store.seedTemplates();
+      store.db.run("INSERT OR REPLACE INTO snapshots (seq, state) VALUES (0, ?)", [canonicalJson(state)]);
+      store.state = state;
+      return store;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
   }
 
   static open(campaignsRoot: string, id: string, opts: StoreOptions = {}): CampaignStore {
@@ -88,10 +93,15 @@ export class CampaignStore {
       throw new Error(`campaign ${id} not found`);
     }
     const db = new Database(filePath);
-    configureDatabase(db, { create: false });
-    const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
-    store.state = store.rebuild();
-    return store;
+    try {
+      configureDatabase(db, { create: false });
+      const store = new CampaignStore(campaignsRoot, id, filePath, db, withDefaults(opts));
+      store.state = store.rebuild();
+      return store;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
   }
 
   getState(): WorldState {

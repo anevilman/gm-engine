@@ -52,6 +52,6 @@ Local NPC models (Ollama / llama.cpp) run as separate processes over their OpenA
 
 **Later option:** a Tauri wrapper (native window, tray, installer) around the same server binary as a sidecar. Not needed for Phase 1.
 
-## CI (GitHub Actions, `.github/workflows/ci.yml`, every push to main)
+## CI (GitHub Actions, `.github/workflows/ci.yml`, `workflow_dispatch` and `v*` tags)
 1. `ubuntu-latest`: `bun install --frozen-lockfile` → `check:registry` (before typecheck regenerates it) → typecheck → lint → `bun test` (includes rebuild == live) → licensing / denylist checks.
-2. `windows-latest`, after job 1: `check:registry`, registry tests on Windows paths, the FTS5 smoke test, then native `bun build --compile --target=bun-windows-x64 … --outfile dist/gm-engine.exe`; smoke test (`gm-engine.exe --no-browser --data-dir %RUNNER_TEMP%\gmdata --port 0`, `GET /health`, create a campaign, check the `.sqlite` exists, `POST` a `say`, `GET` events, exit); upload the exe as an artifact (plus a `.xex` copy, since Chrome blocks direct unsigned .exe downloads), and on `v*` tags attach it to a GitHub release.
+2. `windows-latest`, after job 1: `check:registry`, typecheck, lint, the full `bun test` suite, then native `bun build --compile --target=bun-windows-x64 … --outfile dist/gm-engine.exe`; smoke test (`gm-engine.exe --no-browser --data-dir %RUNNER_TEMP%\gmdata --port 0`, `GET /health`, create a campaign, check the `.sqlite` exists, `POST` a `say`, `GET` events, exit); upload `gm-engine.exe` as an artifact, and on `v*` tags attach it to a GitHub release.

@@ -1,1 +1,6 @@
+* text=auto eol=lf
 packages/core/src/registry.generated.ts text eol=lf
+*.png binary
+*.sqlite binary
+*.xex binary
+*.exe binary

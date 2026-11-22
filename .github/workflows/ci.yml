@@ -1,10 +1,9 @@
 name: ci
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
 
 permissions:
   contents: write
@@ -42,10 +41,12 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Registry fresh and Windows-safe
         run: bun run check:registry
-      - name: Registry tests on Windows paths
-        run: bun test packages/core/src/registry.test.ts
-      - name: FTS5 smoke test (bun:sqlite on Windows)
-        run: bun test packages/store/src/fts5.test.ts
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+      - name: Test
+        run: bun test
       - name: Build exe
         run: bun run build:win
       - name: Smoke test exe
@@ -85,12 +86,9 @@ jobs:
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
-      - name: Copy exe as .xex (Chrome blocks direct unsigned .exe downloads)
-        shell: pwsh
-        run: Copy-Item dist/gm-engine.exe dist/gm-engine.xex
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/gm-engine.xex
+          path: dist/gm-engine.exe
           archive: false
       - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/v')

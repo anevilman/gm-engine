@@ -9,6 +9,10 @@ const foundry = "/workspace/gm-engine-logs/pf2e-gm-archive-2026-11-02/research/f
 const denylistText = readFileSync(join(root, "packages/content/reserved-denylist.txt"), "utf8");
 const allowlistText = readFileSync(join(root, "packages/content/reserved-allowlist.txt"), "utf8");
 
+function withLf(text: string): string {
+  return text.replaceAll("\r\n", "\n");
+}
+
 function orcNpc(name: string, license = "ORC"): Record<string, unknown> {
   return {
     name,
@@ -74,7 +78,7 @@ describe("foundry import", () => {
     expect(strikes[0]).toMatchObject({ id: "dogslicer", attackBonus: 7, traits: ["agile", "backstabber", "finesse"] });
     expect(strikes[1]).toMatchObject({ id: "shortbow", attackBonus: 7, traits: ["deadly-d10", "reload-0"], rangeIncrement: 60, ammo: "arrows" });
     const activity = readFileSync(join(root, "packages/core/src/content/generated/goblin-scuttle.activity.ts"), "utf8");
-    expect(activity).toBe(renderScuttleActivity("goblin-scuttle"));
+    expect(withLf(activity)).toBe(withLf(renderScuttleActivity("goblin-scuttle")));
   });
 
   test("re-import of the same data keeps the version and a change adds one", () => {
@@ -119,6 +123,6 @@ describe("foundry import", () => {
     const result = importFoundryTree(foundry, { foundryCommit: commit, denylistText, allowlistText });
     const committed = JSON.parse(readFileSync(join(root, "packages/content/data/templates.json"), "utf8")) as CatalogFile;
     expect(result.catalog).toEqual(committed);
-    expect(result.activitySource).toBe(readFileSync(join(root, "packages/core/src/content/generated/goblin-scuttle.activity.ts"), "utf8"));
+    expect(withLf(result.activitySource)).toBe(withLf(readFileSync(join(root, "packages/core/src/content/generated/goblin-scuttle.activity.ts"), "utf8")));
   });
 });

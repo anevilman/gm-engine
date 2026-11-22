@@ -5,6 +5,7 @@ export default defineActivity({
   kind: "end-turn",
   cost: { free: true },
   offer: true,
+  turnBound: true,
   run(a, step) {
     switch (step) {
       case 0:

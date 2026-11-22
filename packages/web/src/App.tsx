@@ -24,6 +24,11 @@ import {
   goblinCellarSpawn,
   goblinCellarStartEncounter,
 } from "../../core/src/demos/goblin-cellar-fight.ts";
+import {
+  fighterSkeletonCreateMap,
+  fighterSkeletonSpawn,
+  fighterSkeletonStartEncounter,
+} from "../../core/src/demos/fighter-skeleton.ts";
 import { initialClient, reduce, type ClientState } from "./reducer.ts";
 import { openCampaignSocket, type CampaignSocket } from "./socket.ts";
 
@@ -185,6 +190,33 @@ export function App(props: { initial?: ClientState } = {}) {
     }
   }
 
+  async function loadFighterSkeletonDemo() {
+    try {
+      const created = await createCampaign("Fighter vs skeleton");
+      const list = await listCampaigns();
+      dispatch({ type: "campaigns", campaigns: list.campaigns });
+      await open(created.id);
+      const mapResult = await send(fighterSkeletonCreateMap(), created.id);
+      const cellar = mapResult?.state ? Object.values(mapResult.state.maps).find((map) => map.name === "Cellar" && map.background) : undefined;
+      if (!mapResult?.ok || !cellar) {
+        return;
+      }
+      const names = ["Fighter", "Skeleton", "Goblin A", "Goblin B"] as const;
+      const ids: string[] = [];
+      for (let index = 0; index < names.length; index += 1) {
+        const spawned = await send(fighterSkeletonSpawn(cellar.id, index as 0 | 1 | 2 | 3), created.id);
+        const entity = spawned?.state ? Object.values(spawned.state.entities).find((row) => row.name === names[index]) : undefined;
+        if (!spawned?.ok || !entity) {
+          return;
+        }
+        ids.push(entity.id);
+      }
+      await send(fighterSkeletonStartEncounter(cellar.id, ids), created.id);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   const items = useMemo(
     () => projectFeed(state.events, state.world, state.rejects),
     [state.events, state.world, state.rejects],
@@ -274,6 +306,15 @@ export function App(props: { initial?: ClientState } = {}) {
             >
               Load demo: goblin cellar fight
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                loadFighterSkeletonDemo().catch((err: Error) => fail(err));
+              }}
+            >
+              Load demo: fighter vs skeleton + goblins
+            </button>
             {(["log", "maps", "spawn", "legal", "settings"] as Drawer[]).map((drawer) => (
               <button
                 key={drawer}
@@ -321,7 +362,14 @@ export function App(props: { initial?: ClientState } = {}) {
               popover={state.popover}
               onSelect={(id) => {
                 if (state.armed?.kind === "strike") {
-                  dispatch({ type: "strikePick", pick: { weapon: state.strikePick?.weapon ?? "", target: id } });
+                  dispatch({
+                    type: "strikePick",
+                    pick: {
+                      weapon: state.strikePick?.weapon ?? "",
+                      target: id,
+                      ...(state.strikePick?.nonlethal ? { nonlethal: true } : {}),
+                    },
+                  });
                   dispatch({ type: "select", id });
                   return;
                 }
@@ -479,9 +527,9 @@ function BottomBar(props: {
   legal: LegalCommand[];
   world: WorldState | null;
   selectedId: string | null;
-  strikePick: { weapon: string; target: string } | null;
+  strikePick: { weapon: string; target: string; nonlethal?: boolean } | null;
   onArm: (activity: "stride" | "step", actor: string) => void;
-  onStrikePick: (pick: { weapon: string; target: string }) => void;
+  onStrikePick: (pick: { weapon: string; target: string; nonlethal?: boolean }) => void;
   onCommand: (command: Record<string, unknown>) => void;
   onSlash: (text: string) => void;
 }) {
@@ -495,6 +543,15 @@ function BottomBar(props: {
   }
   const strikes = byActivity.get("strike") ?? [];
   const actor = props.legal[0]?.actor;
+  const strikeKey = (params: Record<string, unknown> | undefined): string => {
+    const weapon = String(params?.["weapon"] ?? "");
+    return params?.["nonlethal"] === true ? `${weapon}|nonlethal` : weapon;
+  };
+  const selectedKey = props.strikePick
+    ? strikeKey({ weapon: props.strikePick.weapon, ...(props.strikePick.nonlethal ? { nonlethal: true } : {}) })
+    : strikeKey(strikes[0]?.params?.[0]);
+  const selectedStrike = strikes.find((cmd) => strikeKey(cmd.params?.[0]) === selectedKey) ?? strikes[0];
+  const selectedParams = selectedStrike?.params?.[0];
   return (
     <footer className="bottom">
       <div className="actions">
@@ -506,30 +563,40 @@ function BottomBar(props: {
             {openStrike ? (
               <>
                 <select
-                  value={props.strikePick?.weapon ?? String(strikes[0]?.params?.[0]?.["weapon"] ?? "")}
-                  onChange={(ev) =>
-                    props.onStrikePick({ weapon: ev.target.value, target: props.strikePick?.target ?? strikes[0]?.targetSets[0]?.[0] ?? "" })
-                  }
+                  value={selectedKey}
+                  onChange={(ev) => {
+                    const next = strikes.find((cmd) => strikeKey(cmd.params?.[0]) === ev.target.value);
+                    const params = next?.params?.[0];
+                    const weapon = String(params?.["weapon"] ?? "");
+                    const target = props.strikePick?.target ?? next?.targetSets[0]?.[0] ?? "";
+                    props.onStrikePick({
+                      weapon,
+                      target,
+                      ...(params?.["nonlethal"] === true ? { nonlethal: true } : {}),
+                    });
+                  }}
                 >
                   {strikes.map((cmd) => {
-                    const weapon = String(cmd.params?.[0]?.["weapon"] ?? "");
+                    const params = cmd.params?.[0];
+                    const key = strikeKey(params);
                     return (
-                      <option key={weapon} value={weapon}>
-                        {weapon}
+                      <option key={key} value={key}>
+                        {cmd.label}
                       </option>
                     );
                   })}
                 </select>
                 <select
-                  value={props.strikePick?.target ?? strikes.flatMap((cmd) => cmd.targetSets.flat())[0] ?? ""}
+                  value={props.strikePick?.target ?? selectedStrike?.targetSets[0]?.[0] ?? ""}
                   onChange={(ev) =>
                     props.onStrikePick({
-                      weapon: props.strikePick?.weapon ?? String(strikes[0]?.params?.[0]?.["weapon"] ?? ""),
+                      weapon: String(selectedParams?.["weapon"] ?? ""),
                       target: ev.target.value,
+                      ...(selectedParams?.["nonlethal"] === true ? { nonlethal: true } : {}),
                     })
                   }
                 >
-                  {unique(strikes.flatMap((cmd) => cmd.targetSets.flat())).map((id) => (
+                  {unique(selectedStrike?.targetSets.flat() ?? []).map((id) => (
                     <option key={id} value={id}>
                       {props.world?.entities[id]?.name ?? id}
                     </option>
@@ -538,15 +605,15 @@ function BottomBar(props: {
                 <button
                   type="button"
                   onClick={() => {
-                    const weapon = props.strikePick?.weapon ?? String(strikes[0]?.params?.[0]?.["weapon"] ?? "");
-                    const target = props.strikePick?.target ?? strikes.flatMap((cmd) => cmd.targetSets.flat())[0];
-                    if (actor && target) {
+                    const target = props.strikePick?.target ?? selectedStrike?.targetSets[0]?.[0];
+                    const allowed = selectedStrike?.targetSets.some((set) => set.length === 1 && set[0] === target);
+                    if (actor && target && selectedParams && allowed) {
                       props.onCommand({
                         kind: "startActivity",
                         activity: "strike",
                         actor,
                         targets: [target],
-                        params: { weapon },
+                        params: selectedParams,
                       });
                       setOpenStrike(false);
                     }
@@ -566,6 +633,16 @@ function BottomBar(props: {
         {byActivity.has("step") && actor ? (
           <button type="button" onClick={() => props.onArm("step", actor)}>
             Step
+          </button>
+        ) : null}
+        {byActivity.has("stand") && actor ? (
+          <button type="button" onClick={() => props.onCommand({ kind: "startActivity", activity: "stand", actor, targets: [] })}>
+            Stand
+          </button>
+        ) : null}
+        {byActivity.has("drop-prone") && actor ? (
+          <button type="button" onClick={() => props.onCommand({ kind: "startActivity", activity: "drop-prone", actor, targets: [] })}>
+            Drop Prone
           </button>
         ) : null}
         {byActivity.has("raise-a-shield") && actor ? (

@@ -73,7 +73,7 @@ interface DecisionRequest {
 - Who may answer: questions.md Q6. Undo during a pause: state.md and questions.md Q5.
 
 ## Effective stats and modifiers
-Effective stats (AC, saves, skills, Perception, attack, speed, DCs) are **computed by one pure function** from base fields plus collected modifier hooks; never stored.
+Effective stats (AC, saves, skills, Perception, attack, speed, DCs, and the `flat` check) are **computed by one pure function** from base fields plus collected modifier hooks; never stored. A `flat` check matches no selector, so `all-checks` and `all-dcs` hooks do not apply and its value stays 0.
 
 ```ts
 interface ModifierDef { slug: string; type: ModifierType; selector: Selector; value: number | "$value" | "-$value" | { attr: string } }
@@ -108,7 +108,7 @@ function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat
 | hook scope | Effects on any bearer, reach, scope walk | M3.1 | aura radius |
 | activities | Activity files, entities, named outputs, children, Shield Block reaction | M3.2 | |
 | slash + systems | Registry slash, attributes + hooks, consequences and turns as hooks/activities | M3.3 | |
-| content | 3 Monster Core creatures, attributes via import, 1 L1 fighter, rule-element mapping | M4 | PC builder, spells |
+| content | Goblin warrior and skeleton guard via import, one hand-authored L1 fighter, rule-element mapping, attribute IWR | M4–M5 | PC builder, spells, kobold warrior |
 | grid | 5-ft squares, 5/10 diagonals, size span, reach, range increments (−2 each, max 6) | M5 | walls/LOS/cover, difficult terrain |
 | encounter | Initiative (Perception; verify Remaster tie wording), rounds, 3 actions + reaction, MAP (−5/−10, agile −4/−8) | M5 | Delay/Ready |
 | strike/damage | Melee/ranged, crit ×2, deadly, IWR hooks, temp HP, min 1 damage after penalties (resistance may reduce to 0), nonlethal | M5 | fatal; persistent beyond one test effect |

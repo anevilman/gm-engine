@@ -1,0 +1,54 @@
+{
+  "foundryCommit": "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+  "templates": [
+    {
+      "id": "fighter",
+      "kind": "creature",
+      "version": 1,
+      "source": {
+        "pack": "player-core",
+        "foundryId": "hand-fighter-l1",
+        "foundryCommit": "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+        "license": "ORC"
+      },
+      "data": {
+        "name": "Fighter",
+        "entityKind": "pc",
+        "level": 1,
+        "size": "med",
+        "traits": ["human", "humanoid"],
+        "ac": 18,
+        "hp": { "current": 20, "temp": 0, "max": 20 },
+        "perception": 4,
+        "initiative": "perception",
+        "saves": { "fortitude": 7, "reflex": 4, "will": 4 },
+        "speed": 20,
+        "skills": { "athletics": 7 },
+        "immunities": [],
+        "resistances": [],
+        "weaknesses": [],
+        "shield": { "hardness": 5, "hp": { "current": 20, "max": 20 } },
+        "strikes": [
+          {
+            "id": "longsword",
+            "name": "Longsword",
+            "kind": "melee",
+            "attackBonus": 7,
+            "damage": [{ "dice": "1d8+4", "type": "slashing" }],
+            "traits": ["versatile-p"]
+          },
+          {
+            "id": "fist",
+            "name": "Fist",
+            "kind": "melee",
+            "attackBonus": 7,
+            "damage": [{ "dice": "1d4+4", "type": "bludgeoning" }],
+            "traits": ["agile", "finesse", "nonlethal", "unarmed"]
+          }
+        ],
+        "effects": [],
+        "rulesText": "Level 1 human fighter. Chain mail, steel shield, longsword. Hand-authored from Player Core Remaster character creation; not a named iconic."
+      }
+    }
+  ]
+}

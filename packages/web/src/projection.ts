@@ -137,6 +137,37 @@ const SKIP = new Set([
   "activityAdjusted",
 ]);
 
+const CONDITION_SLUGS = new Set(["dying", "wounded", "frightened", "unconscious", "prone", "dead", "off-guard"]);
+
+function conditionLine(event: WireEvent, state: WorldState | null | undefined): string | undefined {
+  const type = event.command.type;
+  const payload = payloadOf(event);
+  if (type === "attributeChanged" || type === "attributeSet") {
+    const slug = String(payload["slug"] ?? "");
+    if (!CONDITION_SLUGS.has(slug)) {
+      return undefined;
+    }
+    const who = nameOf(state, String(payload["target"] ?? "")) || String(payload["target"] ?? "");
+    const to = payload["to"] ?? payload["value"];
+    if (to === false || to === 0 || to === undefined) {
+      return `${who} loses ${slug}`;
+    }
+    if (typeof to === "number") {
+      return `${who} ${slug} ${to}`;
+    }
+    return `${who} is ${slug}`;
+  }
+  if (type === "effectAdded" && payload["reason"] === "startDying") {
+    const who = nameOf(state, String(payload["target"] ?? "")) || String(payload["target"] ?? "");
+    return `${who} is dying ${String(payload["dying"] ?? "")}`;
+  }
+  if (type === "knockedOut") {
+    const who = nameOf(state, String(payload["target"] ?? "")) || String(payload["target"] ?? "");
+    return `${who} is unconscious`;
+  }
+  return undefined;
+}
+
 function systemText(event: WireEvent, state: WorldState | null | undefined): string | undefined {
   const type = event.command.type;
   const payload = payloadOf(event);
@@ -307,13 +338,41 @@ export function projectFeed(
           authority: died.authority,
         });
       }
+      for (const event of ordered) {
+        if (event.command.type === "died") {
+          continue;
+        }
+        const extra = conditionLine(event, state);
+        if (!extra) {
+          continue;
+        }
+        items.push({
+          id: `e${event.seq}-cond`,
+          seq: event.seq,
+          kind: "system",
+          text: extra,
+          source: event.source,
+          authority: event.authority,
+        });
+      }
+      const ended = ordered.find((event) => event.command.type === "encounterEnded");
+      if (ended) {
+        items.push({
+          id: `e${ended.seq}-end`,
+          seq: ended.seq,
+          kind: "system",
+          text: "Encounter ended",
+          source: ended.source,
+          authority: ended.authority,
+        });
+      }
       continue;
     }
     for (const event of ordered) {
       if (SKIP.has(event.command.type)) {
         continue;
       }
-      const line = systemText(event, state);
+      const line = conditionLine(event, state) ?? systemText(event, state);
       if (line === undefined && event.authority !== "override") {
         // Plumbing events (createMap, spawnEntity, ...) live in the log drawer, not the chat.
         continue;

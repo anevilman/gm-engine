@@ -234,6 +234,15 @@ export const DamageCommandSchema = z
   })
   .strict();
 
+export const HealCommandSchema = z
+  .object({
+    kind: z.literal("heal"),
+    target: IdSchema,
+    formula: z.string().min(1).max(100).optional(),
+    amount: z.number().finite().nonnegative().optional(),
+  })
+  .strict();
+
 const DecisionAnswerSchema = z.union([
   z.object({ optionId: z.string().min(1) }).strict(),
   z.object({ steps: z.array(StepAtomSchema).min(1) }).strict(),
@@ -294,6 +303,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     RemoveEffectCommandSchema,
     StartActivityCommandSchema,
     DamageCommandSchema,
+    HealCommandSchema,
     ResolveDecisionCommandSchema,
     CancelActionCommandSchema,
     z
@@ -390,6 +400,7 @@ export const COMMAND_SCHEMAS = {
   removeEffect: RemoveEffectCommandSchema,
   startActivity: StartActivityCommandSchema,
   damage: DamageCommandSchema,
+  heal: HealCommandSchema,
   resolveDecision: ResolveDecisionCommandSchema,
   cancelAction: CancelActionCommandSchema,
   pin: PinCommandSchema,

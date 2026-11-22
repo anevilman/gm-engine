@@ -13,18 +13,26 @@ export function isDead(entity: Entity): boolean {
   return attrs["dead"] === true || (typeof attrs["dead"] === "number" && attrs["dead"] > 0);
 }
 
+const NUMBERED = new Set(["frightened", "dying", "wounded"]);
+
 export function conditionsOf(entity: Entity): string[] {
   const out: string[] = [];
   const attrs = entity.fields.attributes ?? {};
   for (const [slug, value] of Object.entries(attrs)) {
-    if (value === true || (typeof value === "number" && value > 0)) {
-      out.push(typeof value === "number" && value !== 1 ? `${slug} ${value}` : slug);
+    if (value === true) {
+      out.push(slug);
+    } else if (typeof value === "number" && value > 0) {
+      out.push(NUMBERED.has(slug) ? `${slug} ${value}` : value === 1 ? slug : `${slug} ${value}`);
     }
   }
   for (const effect of entity.fields.effects ?? []) {
     if (["frightened", "off-guard", "prone", "dying", "dead", "unconscious", "wounded"].includes(effect.slug) && !out.some((row) => row.startsWith(effect.slug))) {
       out.push(effect.value !== undefined ? `${effect.slug} ${effect.value}` : effect.slug);
     }
+  }
+  const impliedOffGuard = out.some((row) => row === "prone" || row.startsWith("prone ") || row === "unconscious" || row.startsWith("unconscious "));
+  if (impliedOffGuard && !out.some((row) => row === "off-guard" || row.startsWith("off-guard "))) {
+    out.push("off-guard");
   }
   return out;
 }

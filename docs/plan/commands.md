@@ -6,7 +6,7 @@ Commands are the single API for players, CLI, UI and AI. Every command has a zod
 interface CommandEnvelope { cmdId: CmdId; source: Source; actor: Actor; expectedVersion: number; command: Command }
 type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: false; reason: RejectReason; detail: string };
 ```
-`source` and `actor` travel in the envelope set by the transport, never inside the command payload. HTTP: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`; `POST /api/campaigns/:id/slash {text, playerId}` parses in core and executes as a player command. `RejectReason` is the closed list in `types.ts` (`schema`, `unknownRef`, `mapCycle`, `staleVersion`, `pinnedByPlayer`, `useEngineAction`, `requiresOverride`, `invariant`, `backupFailed`, `actionPending`, `noPendingAction`, `badDecision`, `depthLimit`, and the M5 turn/reach reasons). Opening an older campaign file is a store error, `unsupportedSchema`, not a command reject.
+`source` and `actor` travel in the envelope set by the transport, never inside the command payload. HTTP: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`; `POST /api/campaigns/:id/slash {text, playerId}` parses in core and executes as a player command. `RejectReason` is the closed list in `types.ts` (`schema`, `unknownRef`, `mapCycle`, `staleVersion`, `pinnedByPlayer`, `useEngineAction`, `requiresOverride`, `invariant`, `backupFailed`, `actionPending`, `noPendingAction`, `badDecision`, `depthLimit`, `notYourTurn`, `outOfReach`). Opening an older campaign file is a store error, `unsupportedSchema`, not a command reject. Campaign HTTP routes, including the `/ws` upgrade, answer that with status 409 and `{ ok: false, reason: "unsupportedSchema", found, supported }`. A socket that is already open receives `{ type: "error", reason, found, supported }`. Listing campaign files does not open them.
 
 ## Command groups
 | Group | Commands | Kind | Player | AI in encounter (Phase 2) | AI outside encounter |
@@ -19,10 +19,10 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 | Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✓ (not player-pinned notes) | ✓ |
 | Fields | `setField {entity, path, value}` | mechanical | ✓ (as override; no rules fire) | ✗ `useEngineAction` | ✓ limited allow-list (`gold`, `inventory`, healing via `rest`), validated |
 | Effects | `addEffect {target, effect}`, `removeEffect {target, effectId}` | engine (command-owned activity: hooks run) | ✓ | ✗ `useEngineAction` | ✓ validated |
-| Damage | `damage {target, formula or amount, type?, nonlethal?}` | engine (command-owned activity) | ✓ | ✗ | ✓ |
+| Damage | `damage {target, formula or amount, type?, nonlethal?}`, `heal {target, formula or amount}` | engine (command-owned activity) | ✓ | ✗ | ✓ |
 | Decisions | `resolveDecision {rootSeq, decisionId, answer}`, `cancelAction {activityId}` | engine | ✓ (cancel is player-only) | ✓ `resolveDecision` for decisions it owns | ✓ |
-| Encounter | `startEncounter {mapId, participants}`, `endEncounter` (M5) | engine | ✓ | ✓ | ✓ |
-| Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, and in M5 `stride`, `step`, `stand`, `drop-prone` (+ stretch `demoralize`, `trip`) | engine | ✓ own PC / any as override | ✓ creatures it controls | n/a |
+| Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✓ | ✓ |
+| Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step`, `stand`, `drop-prone`, `goblin-scuttle`, `recovery-check` (+ stretch `demoralize`, `trip`) | engine | ✓ own PC / any as override | ✓ creatures it controls | n/a |
 | Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✓ (logged `source: ai`, flagged, player-undoable; not `pin: true` or player-only inner) | ✓ same |
 | Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` (M4) | override | ✓ | ✗ | ✗ |
 
@@ -57,10 +57,10 @@ export default defineCommand({
 - `/cancelAction [activityId]`, defaulting to the paused activity.
 - `/killEntity <entity>`.
 - `/rollCheck <entity> <stat> [dc N]`; `/addEffect <bearer> <slug> [value]`; `/removeEffect <bearer> <effectId|slug>`; bearers by id or unique name.
-- `/damage <target> <formula|N> [type] [nonlethal]`; `/roll <formula> [label]`; `/pin <entity> <path>`; `/unpin <entity> <path>`.
+- `/damage <target> <formula|N> [type] [nonlethal]`; `/heal <target> <formula|N>`; `/roll <formula> [label]`; `/pin <entity> <path>`; `/unpin <entity> <path>`. `/heal` rejects unless exactly one of formula or amount is set.
 
 ## `legalCommands`
-`legalCommands(state, actorId)` (core, pure) returns the activities that actor can start now, as serializable `{ kind: "startActivity", activity, label, actor, targetSets, params?, cost?, needs? }` rows the UI posts as `startActivity`. End-turn is the `end-turn` activity. Target activities list living creatures that pass `prepareActivity` (the same gate `execute` uses); stride/step return `{ needs: "square" }`. Free and command-owned activities are omitted unless `offer` is set on the definition. `GET /api/campaigns/:id/legal?actor=` exposes it.
+`legalCommands(state, actorId)` (core, pure) returns the activities that actor can start now, as serializable `{ kind: "startActivity", activity, label, actor, targetSets, params?, cost?, needs? }` rows the UI posts as `startActivity`. End Turn is the `end-turn` activity (`offer: true`). On the current creature's turn the list is Strike (one row per weapon, plus a nonlethal row for each melee weapon that lacks the trait), Stride, Step, Stand only while prone, Drop Prone only while not prone, Raise a Shield when the creature has a shield, and End Turn. Reactions appear only as decision cards. Target activities list living creatures that pass `prepareActivity` (the same gate `execute` uses); stride/step return `{ needs: "square" }`. Free and command-owned activities are omitted unless `offer` is set. `turnBound` activities are omitted off-turn. `GET /api/campaigns/:id/legal?actor=` exposes it. A property test posts every offered command through `execute`.
 
 ## Clients
 The debug page, the CLI and server/API tests send canonical payloads (`startActivity`, `resolveDecision`, `cancelAction`) or canonical slash text, through the same registry parser.

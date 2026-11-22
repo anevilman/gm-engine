@@ -11,6 +11,13 @@ const hooks: Hook[] = [
     push: [{ kind: "knockOut", params: { target: "$target" } }],
   },
   {
+    kind: "after",
+    on: "heal",
+    reach: "map",
+    when: { self: "target", attr: { slug: "unconscious", present: true }, field: { path: "fields.hp.current", gt: 0 } },
+    push: [{ kind: "setAttribute", params: { target: "$target", slug: "unconscious", value: false } }],
+  },
+  {
     kind: "modifier",
     reach: "map",
     when: { attr: { slug: "unconscious", present: true } },

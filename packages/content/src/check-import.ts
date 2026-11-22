@@ -40,6 +40,13 @@ if (data["level"] !== -1 || data["ac"] !== 16 || hp?.max !== 6) {
   console.error("goblin-warrior template numbers drifted");
   process.exit(1);
 }
+const skeleton = catalog.templates.find((row) => row.id === "skeleton-guard");
+const skeletonHp = skeleton?.data["hp"] as { max?: number } | undefined;
+const skeletonRes = skeleton?.data["resistances"] as { type: string; value: number }[] | undefined;
+if (!skeleton || skeleton.source.license !== "ORC" || skeletonHp?.max !== 4 || !skeletonRes?.some((row) => row.type === "slashing" && row.value === 5)) {
+  console.error("skeleton-guard template is missing its ORC resistances");
+  process.exit(1);
+}
 const expected = renderScuttleActivity("goblin-scuttle");
 const actual = readFileSync(paths.activityPath, "utf8");
 if (actual !== expected) {

@@ -31,7 +31,7 @@ export default defineStep({
     const activity = activityOf(ctx.writer.working, ctx.activityId);
     const apply = activity?.fields["applyDamage"] as { nonlethal?: boolean } | undefined;
     const nonlethal = apply?.nonlethal === true || activity?.fields["nonlethal"] === true;
-    if (entity.kind === "pc" || entity.fields.hp.current > 0 || !nonlethal) {
+    if (entity.fields.hp.current > 0 || !nonlethal) {
       return {
         ok: true,
         type: "stepSkipped",

@@ -16,8 +16,13 @@ export function expandAfter(
   const out: Step[] = [];
   for (const item of matched) {
     const hydrated = hydrateAtoms(item.hook.push);
-    const self = item.bearer.kind === "map" ? item.appliesTo : (extra?.self ?? item.entityId);
     const triggerTarget = typeof step.params["target"] === "string" ? step.params["target"] : extra?.target;
+    const self =
+      item.hook.when?.self === "target" && triggerTarget
+        ? triggerTarget
+        : item.bearer.kind === "map"
+          ? item.appliesTo
+          : (extra?.self ?? item.entityId);
     const withParams = hydrated.map((child) => ({
       ...child,
       params: resolveParams(

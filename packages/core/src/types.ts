@@ -162,6 +162,9 @@ export const ACTIVITY_KINDS = [
   "end-turn",
   "stride",
   "step",
+  "stand",
+  "drop-prone",
+  "recovery-check",
   "goblin-scuttle",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
@@ -628,6 +631,12 @@ export type Command =
       nonlethal?: boolean;
     }
   | {
+      kind: "heal";
+      target: EntityId;
+      formula?: string;
+      amount?: number;
+    }
+  | {
       kind: "resolveDecision";
       rootSeq?: number;
       decisionId?: string;
@@ -681,6 +690,7 @@ export const COMMAND_KINDS = [
   "removeEffect",
   "startActivity",
   "damage",
+  "heal",
   "resolveDecision",
   "cancelAction",
   "override",

@@ -74,7 +74,7 @@ Breadth-first; at each depth children are sorted by entity id; `MAX_CARRY_DEPTH 
 - `effective()` uses the same collection for modifier hooks (labels in rules-engine.md).
 
 ## Timing and expiry
-`turnStart` / `turnEnd` timing hooks fire for the actor whose turn it is: its own effects and, from M3.3, the World core-rules hooks that reach it with reach `map` (frightened's decrement). Duration expiry (`expireEffects` step) scans every entity and every map and matches `duration.of`. Creature-only rules (spending a reaction, dying) no-op on items and maps.
+`turnStart` / `turnEnd` timing hooks fire for the actor whose turn it is: its own effects and the World core-rules hooks that reach it with reach `map` (frightened's decrement on `turnEnd`; the recovery-check child on `turnStart` while dying). Those pushes are queued in front of the rest of the turn activity. Duration expiry (`expireEffects` step) scans every entity and every map and matches `duration.of`. Creature-only rules (spending a reaction, dying) no-op on items and maps. A `heal` after-hook wakes a dying or unconscious creature whose HP is above 0; `{ attr, neg, add }` on that hook reads the target when `when.self` is `"target"`.
 
 ## Ordering
 When several hooks apply to one step:

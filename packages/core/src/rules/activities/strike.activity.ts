@@ -1,7 +1,8 @@
-import type { ActivityView, RunResult } from "../activity-def.ts";
+import type { ActivityQuery, ActivityView, RunResult } from "../activity-def.ts";
 import { attackRequirements } from "../strike-legality.ts";
 import { defineActivity } from "../activity-def.ts";
 import { applyDamage, attackRoll, countAttack, rollDamage, spendActions, spendAmmo } from "../step-builders.ts";
+import type { StrikeTemplate } from "../../types.ts";
 
 interface WeaponView {
   formula: string;
@@ -44,15 +45,63 @@ function deadlySides(traits: string[]): number | undefined {
   return undefined;
 }
 
+function nonlethalStrike(a: ActivityView, traits: string[]): boolean {
+  return a.nonlethal === true || traits.includes("nonlethal");
+}
+
 function finish(a: ActivityView, weapon: WeaponView): RunResult {
   const target = a.target ?? a.actor;
   const crit = a.attackRoll?.degree === "critSuccess";
   const weaponTotal = a.rollDamage?.total ?? 0;
   const deadlyTotal = a.deadly?.total ?? 0;
+  const nonlethal = nonlethalStrike(a, weapon.traits);
   return {
-    do: [applyDamage(target, weaponTotal + deadlyTotal, { type: weapon.type, crit, traits: weapon.traits })],
+    do: [applyDamage(target, weaponTotal + deadlyTotal, { type: weapon.type, crit, traits: weapon.traits, nonlethal })],
     done: true,
   };
+}
+
+function strikeOf(q: ActivityQuery): StrikeTemplate | undefined {
+  const strike = q.params?.["strike"];
+  if (!strike || typeof strike !== "object") {
+    return undefined;
+  }
+  return strike as StrikeTemplate;
+}
+
+function strikeRequirements(q: ActivityQuery) {
+  const base = attackRequirements(q);
+  if (base !== true) {
+    return base;
+  }
+  const strike = strikeOf(q);
+  if (!strike) {
+    return true;
+  }
+  const innate = strike.traits.includes("nonlethal");
+  const flagged = q.params?.["nonlethal"] === true;
+  if (innate && !flagged) {
+    return "this weapon is nonlethal";
+  }
+  if (flagged && !innate && strike.kind !== "melee") {
+    return "a ranged weapon without the nonlethal trait cannot Strike nonlethally";
+  }
+  return true;
+}
+
+function strikeVariants(q: ActivityQuery): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const strike of q.actor.fields.strikes) {
+    if (strike.traits.includes("nonlethal")) {
+      out.push({ weapon: strike.id, nonlethal: true });
+      continue;
+    }
+    out.push({ weapon: strike.id });
+    if (strike.kind === "melee") {
+      out.push({ weapon: strike.id, nonlethal: true });
+    }
+  }
+  return out;
 }
 
 export default defineActivity({
@@ -61,9 +110,11 @@ export default defineActivity({
   traits: ["attack"],
   targets: { min: 1, max: 1, kind: "creature" },
   weapons: "strikes",
-  requirements: (q) => attackRequirements(q),
+  variants: strikeVariants,
+  requirements: (q) => strikeRequirements(q),
   run(a, step) {
     const weapon = weaponOf(a);
+    const nonlethal = nonlethalStrike(a, weapon.traits);
     switch (step) {
       case 0:
         return { do: [spendActions(a.actor, 1)], next: 1 };
@@ -71,7 +122,10 @@ export default defineActivity({
         if (!a.target) {
           return { done: true };
         }
-        return { do: [attackRoll(a.actor, a.target, { stat: weapon.stat, traits: weapon.traits })], next: 2 };
+        return {
+          do: [attackRoll(a.actor, a.target, { stat: weapon.stat, traits: weapon.traits, nonlethal })],
+          next: 2,
+        };
       }
       case 2: {
         const steps = [countAttack(a.actor)];

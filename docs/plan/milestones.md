@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`; CI also builds the Windows exe. Unit tests make no network calls.
 
-**Current milestone: M5.**
+**Current milestone: M6.**
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -14,11 +14,11 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`; C
 - M3.3: slash from the registry (no aliases), conditions as attributes, consequences as World hooks, turns as activities, no test content shipped — `de67bb7`
 - M4: ORC import, goblin warrior only (versioned templates, generated Goblin Scuttle, strike traits, MAP, Stride/Step, initiative) — `6c193aa`
 - M4.2: real UI + minimal `legalCommands` (React F&F layout at `/`, debug page at `/debug`, WebSocket seq resync)
+- M5: one combat (Stand, Drop Prone, recovery checks, frightened, nonlethal, dying/wounded, skeleton resistance, `legalCommands`, fighter vs skeleton demo)
 
 ## Phase 1: player-driven slice (no AI)
 | # | Milestone | Done when | Tests |
 |---|---|---|---|
-| M5 | **One combat**, mostly content on top of M2–M3.3: `startEncounter`, initiative, turns (turn-start/end timing), 3 actions + reaction, MAP, Strike/Stride/Step/Stand/Drop Prone/End Turn as activities, damage + IWR, nonlethal, dying/wounded/recovery, off-guard/prone/frightened; `killEntity` as an action; `legalCommands` | CLI or debug page fight: fighter vs 2 goblins to a winner; a player can `killEntity` a goblin mid-fight and the engine removes it from initiative and ends combat; an override that sets goblin HP 0 just sets HP 0 | Scripted-dice scenario tests; skeleton resistance; `legalCommands` ⊆ accepted by `execute`; event-driven death (damage to 0 → dead, nonlethal → unconscious, PC → dying 1 / 2 on crit); frightened decrements at end of turn and tolerates an override removing it |
 | M6 | **Two tabs + browser smoke**: anything from the M4.2 UI not built yet (extend the quick actions and cards to the M5 content) | Two browser tabs on the compiled `gm-engine.exe` play the M5 fight with the same state; every UI action is visible as a command in the log | One Playwright smoke test of the fight (two tabs); any missing UI projection snapshot tests |
 
 Phase 1 exit check: one player can explore three nested maps, start the fight, play it out or end it by fiat, answer a reaction prompt, undo, rewind, branch (copy the file), and reload. All of that through commands, with nothing UI-only.

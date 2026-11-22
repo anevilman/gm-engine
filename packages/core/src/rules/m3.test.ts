@@ -591,29 +591,6 @@ describe("timing", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_t"] = creature("ent_t");
     cf(state.entities["ent_t"]).attributes = { frightened: 2 };
-    state.maps["world"]!.effects = [
-      ...state.maps["world"]!.effects,
-      {
-        id: "fx_fr",
-        slug: "frightened",
-        kind: "other",
-        duration: { kind: "unlimited" },
-        hooks: [
-          {
-            kind: "modifier",
-            reach: "map",
-            when: { attr: { slug: "frightened", present: true } },
-            mod: { slug: "frightened", type: "status", selector: "all-checks", value: { attr: "frightened", neg: true } },
-          },
-          {
-            kind: "timing",
-            at: "turnEnd",
-            reach: "map",
-            push: [{ kind: "adjustAttribute", params: { target: "$actor", slug: "frightened", by: -1 } }],
-          },
-        ],
-      },
-    ];
     const ended = must(execute(state, env({ kind: "startActivity", activity: "end-turn", actor: "ent_t", targets: [] }, "e")));
     expect(attributeNumber(ended.state.entities["ent_t"]!, "frightened")).toBe(1);
     const stripped = must(

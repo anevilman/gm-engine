@@ -1,5 +1,5 @@
 import type { Armed, Entity, WorldState } from "../model.ts";
-import { currentTurnId, initials, isCreature, isDead, onMap, sideColor } from "../creature.ts";
+import { conditionsOf, currentTurnId, initials, isCreature, isDead, onMap, sideColor } from "../creature.ts";
 
 export function MapPane(props: {
   world: WorldState;
@@ -66,7 +66,7 @@ export function MapPane(props: {
       <svg
         className={background ? "grid has-art" : "grid"}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ touchAction: "manipulation" }}
+        style={{ touchAction: "manipulation", ["--cols" as string]: String(cols) }}
         onPointerUp={(ev) => {
           if (ev.button !== 0) {
             return;
@@ -151,6 +151,7 @@ function Token(props: { entity: Entity; size: number; current: boolean; selected
   const dead = isCreature(props.entity) && isDead(props.entity);
   const color = dead ? "#9aa3b2" : sideColor(props.entity.fields.side);
   const labelSize = Math.max(8, props.size * 0.38);
+  const badges = isCreature(props.entity) ? conditionsOf(props.entity) : [];
   return (
     <g className={dead ? "token dead" : "token"}>
       {props.current ? <circle cx={cx} cy={cy} r={r + 3} fill="none" stroke={props.selected ? "#fff" : "#8ec8ff"} strokeWidth="2" /> : null}
@@ -174,6 +175,12 @@ function Token(props: { entity: Entity; size: number; current: boolean; selected
       >
         {dead ? "✕" : initials(props.entity.name)}
       </text>
+      {badges.length > 0 ? (
+        <text x={cx} y={cy + r + Math.max(6, props.size * 0.28)} textAnchor="middle" fontSize={Math.max(6, props.size * 0.22)} fill="#ffe08a">
+          <title>{badges.join(", ")}</title>
+          {badges.join(" ")}
+        </text>
+      ) : null}
     </g>
   );
 }

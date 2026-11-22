@@ -220,6 +220,25 @@ describe("legalCommands", () => {
     expect(n).toBeGreaterThan(0);
   });
 
+  test("legal-stand-only-when-prone-and-nonlethal-strike-variants", () => {
+    const { state, a } = twoGoblins();
+    const weapons = legalCommands(state, a).filter((cmd) => cmd.activity === "strike");
+    expect(weapons.some((cmd) => cmd.params?.[0]?.["weapon"] === "dogslicer" && cmd.params?.[0]?.["nonlethal"] === true)).toBe(true);
+    expect(weapons.some((cmd) => cmd.params?.[0]?.["weapon"] === "shortbow" && cmd.params?.[0]?.["nonlethal"] === true)).toBe(false);
+    expect(kinds(state, a)).toContain("drop-prone");
+    expect(kinds(state, a)).not.toContain("stand");
+    expect(kinds(state, a)).toContain("stride");
+    const prone = run(
+      state,
+      { kind: "override", inner: { kind: "setField", id: a, path: "fields.attributes", value: { prone: true } } },
+      "prone",
+    );
+    expect(kinds(prone.state, a)).toContain("stand");
+    expect(kinds(prone.state, a)).not.toContain("drop-prone");
+    expect(kinds(prone.state, a)).not.toContain("stride");
+    expect(kinds(prone.state, a)).not.toContain("step");
+  });
+
   test("legal-is-data-driven", () => {
     const { state, a } = twoGoblins();
     withTestActivities(

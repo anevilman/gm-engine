@@ -5,7 +5,9 @@ import dead from "./dead.rules.ts";
 import doomed from "./doomed.rules.ts";
 import dying from "./dying.rules.ts";
 import encounterEnd from "./encounter-end.rules.ts";
+import frightened from "./frightened.rules.ts";
 import multipleAttackPenalty from "./multiple-attack-penalty.rules.ts";
+import nonlethal from "./nonlethal.rules.ts";
 import offGuard from "./off-guard.rules.ts";
 import prone from "./prone.rules.ts";
 import rangeIncrement from "./range-increment.rules.ts";
@@ -20,6 +22,8 @@ const RULES: CoreRule[] = [
   dead,
   offGuard,
   prone,
+  frightened,
+  nonlethal,
   multipleAttackPenalty,
   rangeIncrement,
   backstabber,

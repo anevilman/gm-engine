@@ -19,7 +19,7 @@ export type ClientState = {
   notice: string;
   status: string;
   popover: { x: number; y: number; square: { x: number; y: number } } | null;
-  strikePick: { weapon: string; target: string } | null;
+  strikePick: { weapon: string; target: string; nonlethal?: boolean } | null;
 };
 
 export const initialClient: ClientState = {

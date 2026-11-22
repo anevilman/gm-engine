@@ -39,10 +39,21 @@ export default defineStep({
       };
     }
     const activity = activityOf(ctx.writer.working, ctx.activityId);
-    const apply = activity?.fields["applyDamage"] as { crit?: boolean } | undefined;
+    const apply = activity?.fields["applyDamage"] as { crit?: boolean; nonlethal?: boolean } | undefined;
+    const nonlethal = apply?.nonlethal === true || activity?.fields["nonlethal"] === true;
+    const existing = hasAttribute(entity, "dying") ? attributeNumber(entity, "dying") : undefined;
+    if (existing === undefined && nonlethal) {
+      return {
+        ok: true,
+        type: "stepSkipped",
+        payload: { kind: "stepSkipped", why: "nonlethal", target },
+        output: { ok: true as const },
+        perceiverIds: [target],
+        actorEntityId: target,
+      };
+    }
     const crit = ctx.step.params["crit"] === true || apply?.crit === true;
     const wounded = attributeNumber(entity, "wounded");
-    const existing = hasAttribute(entity, "dying") ? attributeNumber(entity, "dying") : undefined;
     const bump = crit ? 2 : 1;
     const nextValue = existing === undefined ? bump + wounded : existing + bump;
     writeAttribute(ctx.writer, target, "dying", nextValue, `attributes pinned, dying ${nextValue} not applied`);

@@ -34,6 +34,9 @@ describe("shipped content", () => {
       "end-turn",
       "stride",
       "step",
+      "stand",
+      "drop-prone",
+      "recovery-check",
       "goblin-scuttle",
     ]);
     expect(activityRegistry.size).toBe(ACTIVITY_KINDS.length);

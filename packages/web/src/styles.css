@@ -219,7 +219,12 @@ svg.grid { touch-action: manipulation; }
     min-height: 0;
     overflow: auto;
   }
-  .app.tab-map svg.grid { flex: 1; width: 100%; height: auto; max-height: 100%; }
+  .app.tab-map svg.grid {
+    flex: none;
+    width: max(100%, calc(var(--cols, 16) * 40px));
+    height: auto;
+    max-height: none;
+  }
   .app.tab-party .left {
     display: flex;
     flex-direction: column;

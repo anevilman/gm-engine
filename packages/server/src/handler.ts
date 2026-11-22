@@ -21,6 +21,7 @@ import manifestText from "../../web/manifest.webmanifest" with { type: "text" };
 import { importedText, renderHomepage } from "./html.ts";
 import { isOriginAllowed, type OriginPolicy } from "./origin.ts";
 import { CampaignRegistry } from "./registry.ts";
+import { UnsupportedSchemaError, type CampaignStore } from "@gm-engine/store";
 import { SERVICE_WORKER_SOURCE } from "../../web/src/sw-routing.ts";
 
 const BUNDLED_ASSETS: Record<string, { path: string; type: string }> = {
@@ -129,6 +130,24 @@ export function createApp(opts: HandlerOpts) {
   const debugPage = () => renderHomepage(opts.debugHtml, opts.noticeText);
   const manifestBody = importedText(manifestText);
 
+  function openStore(id: string): CampaignStore | Response {
+    try {
+      const store = registry.get(id);
+      if (!store) {
+        return json({ ok: false, error: "not found" }, 404);
+      }
+      return store;
+    } catch (error) {
+      if (error instanceof UnsupportedSchemaError) {
+        return json(
+          { ok: false, reason: "unsupportedSchema", found: error.found, supported: error.supported },
+          409,
+        );
+      }
+      throw error;
+    }
+  }
+
   const fetch = async (req: Request, server: UpgradeServer): Promise<Response | undefined> => {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/") {
@@ -198,8 +217,9 @@ export function createApp(opts: HandlerOpts) {
     }
 
     if (req.method === "GET" && route.tail === "/ws") {
-      if (!registry.get(route.id)) {
-        return json({ ok: false, error: "not found" }, 404);
+      const opened = openStore(route.id);
+      if (opened instanceof Response) {
+        return opened;
       }
       if (!isOriginAllowed(req, originPolicy)) {
         return json({ ok: false, error: "origin not allowed" }, 403);
@@ -211,10 +231,11 @@ export function createApp(opts: HandlerOpts) {
       return undefined;
     }
 
-    const store = registry.get(route.id);
-    if (!store) {
-      return json({ ok: false, error: "not found" }, 404);
+    const opened = openStore(route.id);
+    if (opened instanceof Response) {
+      return opened;
     }
+    const store = opened;
 
     if (req.method === "GET" && route.tail === "/state") {
       return json(store.getState());
@@ -337,7 +358,16 @@ export function createApp(opts: HandlerOpts) {
         ws.send(JSON.stringify({ type: "error", detail: up.detail }));
         return;
       }
-      const store = registry.get(ws.data.campaignId);
+      let store: CampaignStore | undefined;
+      try {
+        store = registry.get(ws.data.campaignId);
+      } catch (error) {
+        if (error instanceof UnsupportedSchemaError) {
+          ws.send(JSON.stringify({ type: "error", reason: "unsupportedSchema", found: error.found, supported: error.supported }));
+          return;
+        }
+        throw error;
+      }
       if (!store) {
         ws.send(JSON.stringify({ type: "resync" }));
         return;

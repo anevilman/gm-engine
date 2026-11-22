@@ -36,9 +36,23 @@ export function resolveParams(params: Record<string, unknown>, ctx: PlaceholderC
   return out;
 }
 
-function isAttrRef(value: object): value is { attr: string; neg?: boolean } {
-  const record = value as { attr?: unknown; neg?: unknown };
-  return typeof record.attr === "string" && (record.neg === undefined || typeof record.neg === "boolean");
+function isAttrRef(value: object): value is { attr: string; neg?: boolean; add?: number } {
+  const record = value as Record<string, unknown>;
+  if (typeof record["attr"] !== "string") {
+    return false;
+  }
+  for (const key of Object.keys(record)) {
+    if (key !== "attr" && key !== "neg" && key !== "add") {
+      return false;
+    }
+  }
+  if (record["neg"] !== undefined && typeof record["neg"] !== "boolean") {
+    return false;
+  }
+  if (record["add"] !== undefined && typeof record["add"] !== "number") {
+    return false;
+  }
+  return true;
 }
 
 function resolveDeep(value: unknown, ctx: PlaceholderCtx): unknown {
@@ -50,7 +64,10 @@ function resolveDeep(value: unknown, ctx: PlaceholderCtx): unknown {
   }
   if (value !== null && typeof value === "object") {
     if (isAttrRef(value)) {
-      return resolvePlaceholder("{attr}", { ...ctx, attrSlug: value.attr });
+      const raw = resolvePlaceholder("{attr}", { ...ctx, attrSlug: value.attr });
+      const n = typeof raw === "number" ? raw : Number(raw);
+      const signed = value.neg === true ? -n : n;
+      return signed + (value.add ?? 0);
     }
     const record = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};

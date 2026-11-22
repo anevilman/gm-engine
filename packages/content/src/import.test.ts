@@ -98,6 +98,24 @@ describe("foundry import", () => {
     expect(versions[1]?.data["hp"]).toEqual({ current: 9, temp: 0, max: 9 });
   });
 
+  test("attribute immunities and resistances are copied onto the template", () => {
+    const doc = orcNpc("Bone Guard");
+    const system = doc["system"] as { attributes: Record<string, unknown> };
+    system.attributes["immunities"] = [{ type: "poison", exceptions: [] }];
+    system.attributes["resistances"] = [{ type: "slashing", value: 5, exceptions: ["magic"] }];
+    system.attributes["weaknesses"] = [{ type: "bludgeoning", value: 2 }];
+    const result = importDocuments([{ path: "bone.json", doc }], {
+      foundryCommit: "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+      denylistText,
+      allowlistText,
+    });
+    const data = result.catalog.templates[0]?.data ?? {};
+    expect(data["immunities"]).toEqual(["poison"]);
+    expect(data["resistances"]).toEqual([{ type: "slashing", value: 5 }]);
+    expect(data["weaknesses"]).toEqual([{ type: "bludgeoning", value: 2 }]);
+    expect(result.report.ignored.some((row) => row.field === "resistances" && String(row.detail).includes("exceptions"))).toBe(true);
+  });
+
   test("FlatModifier and Resistance map; anything else is unmapped", () => {
     expect(mapRuleElement({ key: "FlatModifier", selector: "ac", type: "circumstance", value: 1, slug: "cover" }).hook).toMatchObject({
       kind: "modifier",

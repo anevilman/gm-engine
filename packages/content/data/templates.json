@@ -116,6 +116,135 @@
         },
         "rulesText": "Trigger: A goblin ally ends a move action adjacent to the goblin. Effect: The goblin warrior Steps."
       }
+    },
+    {
+      "id": "skeleton-guard",
+      "kind": "creature",
+      "version": 1,
+      "source": {
+        "pack": "pathfinder-monster-core",
+        "foundryId": "trchDxbDR2TiPMxT",
+        "foundryCommit": "be4ab21be8ffed44385c0038c05d41b61dceb68b",
+        "license": "ORC"
+      },
+      "data": {
+        "name": "Skeleton Guard",
+        "level": -1,
+        "size": "med",
+        "traits": [
+          "mindless",
+          "skeleton",
+          "undead",
+          "unholy"
+        ],
+        "ac": 16,
+        "hp": {
+          "current": 4,
+          "temp": 0,
+          "max": 4
+        },
+        "perception": 2,
+        "initiative": "perception",
+        "saves": {
+          "fortitude": 2,
+          "reflex": 8,
+          "will": 2
+        },
+        "speed": 25,
+        "skills": {
+          "acrobatics": 6,
+          "athletics": 3
+        },
+        "immunities": [
+          "death-effects",
+          "disease",
+          "paralyzed",
+          "poison",
+          "unconscious",
+          "bleed"
+        ],
+        "resistances": [
+          {
+            "type": "cold",
+            "value": 5
+          },
+          {
+            "type": "electricity",
+            "value": 5
+          },
+          {
+            "type": "fire",
+            "value": 5
+          },
+          {
+            "type": "piercing",
+            "value": 5
+          },
+          {
+            "type": "slashing",
+            "value": 5
+          }
+        ],
+        "weaknesses": [],
+        "strikes": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "kind": "melee",
+            "attackBonus": 6,
+            "damage": [
+              {
+                "dice": "1d6+2",
+                "type": "slashing"
+              }
+            ],
+            "traits": [
+              "forceful",
+              "sweep"
+            ]
+          },
+          {
+            "id": "claw",
+            "name": "Claw",
+            "kind": "melee",
+            "attackBonus": 6,
+            "damage": [
+              {
+                "dice": "1d4+2",
+                "type": "slashing"
+              }
+            ],
+            "traits": [
+              "agile",
+              "finesse",
+              "unarmed"
+            ]
+          },
+          {
+            "id": "shortbow",
+            "name": "Shortbow",
+            "kind": "ranged",
+            "attackBonus": 6,
+            "damage": [
+              {
+                "dice": "1d6",
+                "type": "piercing"
+              }
+            ],
+            "traits": [
+              "deadly-d10",
+              "reload-0"
+            ],
+            "rangeIncrement": 60,
+            "ammo": "arrows"
+          }
+        ],
+        "effects": [],
+        "ammo": {
+          "arrows": 20
+        },
+        "rulesText": ""
+      }
     }
   ]
 }

@@ -178,6 +178,7 @@ describe("parseSlash", () => {
       removeEffect: { target: "ent_f", effectId: "eff_old" },
       startActivity: { activity: "strike", actor: "ent_f", targets: [] },
       damage: { target: "ent_f", amount: 1, type: "fire" },
+      heal: { target: "ent_f", amount: 1 },
       resolveDecision: { answer: { optionId: "use" } },
       cancelAction: {},
       override: { inner: { kind: "setField", id: "ent_f", path: "fields.hp.current", value: 1 } },

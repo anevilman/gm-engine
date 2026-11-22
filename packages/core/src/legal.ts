@@ -1,6 +1,6 @@
 import { isCreature, isUnconsciousOrDead } from "./location.ts";
 import { getActivityRegistry } from "./registry.ts";
-import { prepareActivity, type ActivityDef } from "./rules/activity-def.ts";
+import { prepareActivity, type ActivityDef, type ActivityQuery } from "./rules/activity-def.ts";
 import type { TemplateRecord } from "./templates.ts";
 import type { ActivityCost, EntityId, WorldState } from "./types.ts";
 
@@ -78,6 +78,33 @@ function weaponChoices(def: ActivityDef, actorId: EntityId, state: WorldState): 
   return pool.map((item) => item.id);
 }
 
+function paramChoices(def: ActivityDef, actorId: EntityId, state: WorldState): Record<string, unknown>[] {
+  if (def.variants) {
+    const actor = state.entities[actorId];
+    if (!actor || !isCreature(actor)) {
+      return [];
+    }
+    const query: ActivityQuery = {
+      actor,
+      targets: [],
+      state,
+      hasShield: () => actor.fields.shield !== undefined,
+      wieldsWeapon: () => actor.fields.strikes.length > 0,
+    };
+    return def.variants(query);
+  }
+  return weaponChoices(def, actorId, state).map((weapon) => (weapon === undefined ? {} : { weapon }));
+}
+
+function commandLabel(kind: string, params: Record<string, unknown> | undefined): string {
+  let label = labelOf(kind);
+  const weapon = params?.["weapon"];
+  if (typeof weapon === "string" && weapon.length > 0) {
+    label = params?.["nonlethal"] === true ? `${label} (${weapon}, nonlethal)` : `${label} (${weapon})`;
+  }
+  return label;
+}
+
 /**
  * Activities the actor can start right now. Data-driven from the activity registry:
  * cost, turn order and `requirements` go through `prepareActivity` (the same gate
@@ -114,12 +141,12 @@ export function legalCommands(
       out.push(command);
       continue;
     }
-    const weapons = weaponChoices(def, actorId, state);
-    if (weapons.length === 0) {
+    const choices = paramChoices(def, actorId, state);
+    if (choices.length === 0) {
       continue;
     }
-    for (const weapon of weapons) {
-      const params = weapon === undefined ? undefined : { weapon };
+    for (const choice of choices) {
+      const params = Object.keys(choice).length > 0 ? choice : undefined;
       const targetSets: EntityId[][] = [];
       if (def.targets?.kind === "creature") {
         for (const target of livingCreatures(state)) {
@@ -144,7 +171,7 @@ export function legalCommands(
       const command: LegalCommand = {
         kind: "startActivity",
         activity: def.kind,
-        label: labelOf(def.kind),
+        label: commandLabel(def.kind, params),
         actor: actorId,
         targetSets,
       };

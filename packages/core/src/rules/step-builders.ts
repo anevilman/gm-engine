@@ -15,7 +15,7 @@ export function spendActions(who: string, n: number, extra?: { as?: string }): S
 export function attackRoll(
   who: string,
   target: string,
-  extra?: { as?: string; stat?: string; dc?: "ac" | number; traits?: string[] },
+  extra?: { as?: string; stat?: string; dc?: "ac" | number; traits?: string[]; nonlethal?: boolean },
 ): Step {
   const params: Record<string, unknown> = {
     who,
@@ -24,6 +24,9 @@ export function attackRoll(
   };
   if (extra?.traits !== undefined) {
     params["traits"] = extra.traits;
+  }
+  if (extra?.nonlethal === true) {
+    params["nonlethal"] = true;
   }
   return withAs({ kind: "attackRoll", params }, extra);
 }
@@ -34,9 +37,13 @@ export function rollInitiative(who: string, extra?: { as?: string; stat?: string
 
 export function savingThrow(
   who: string,
-  extra: { stat: string; dc: number | string; as?: string },
+  extra: { stat: string; dc: number | string; as?: string; label?: string },
 ): Step {
-  return withAs({ kind: "savingThrow", params: { who, stat: extra.stat, dc: extra.dc } }, extra);
+  const params: Record<string, unknown> = { who, stat: extra.stat, dc: extra.dc };
+  if (extra.label !== undefined) {
+    params["label"] = extra.label;
+  }
+  return withAs({ kind: "savingThrow", params }, extra);
 }
 
 export function rollDamage(

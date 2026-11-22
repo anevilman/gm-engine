@@ -61,6 +61,8 @@ function selectorsFor(stat: string): { selectors: Set<string>; dc: boolean; inne
     selectors.add("all-dcs");
   } else if (inner === "speed") {
     selectors.add("speed");
+  } else if (inner === "flat") {
+    // Player Core, Flat Checks: no bonuses or penalties. `all-checks` does not match.
   } else {
     selectors.add(inner);
     selectors.add(dc ? "all-dcs" : "all-checks");
@@ -305,7 +307,8 @@ function pickBest(
 /**
  * Pure effective-stat computation. Never stored. `stat` is `ac`, `perception`,
  * `fortitude`/`reflex`/`will`, `skill:<name>`, `attack:<strikeId>`, `speed`,
- * or `dc:<stat>` (10 + the check, using all-dcs not all-checks).
+ * `flat` (base 0, no modifier selectors), or `dc:<stat>` (10 + the check,
+ * using all-dcs not all-checks).
  */
 export function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat {
   const entity = state.entities[id];
@@ -317,7 +320,7 @@ export function effective(state: WorldState, id: EntityId, stat: string): Effect
   const { applied, ignored } = stack(collect(state, entity, selectors));
   const bonus = applied.reduce((sum, mod) => sum + mod.value, 0);
   // `dc:spell` stores the actual DC (e.g. 17), not a bonus that needs +10.
-  const addTen = dc && inner !== "ac" && inner !== "spell";
+  const addTen = dc && inner !== "ac" && inner !== "spell" && inner !== "flat";
   const value = (addTen ? 10 + base : base) + bonus;
   return { stat, base: addTen ? 10 + base : base, value, applied, ignored };
 }

@@ -5,6 +5,7 @@ export {
   CommandSchema,
   CreateMapCommandSchema,
   DamageCommandSchema,
+  HealCommandSchema,
   EditMapCommandSchema,
   EditNotesCommandSchema,
   KillEntityCommandSchema,

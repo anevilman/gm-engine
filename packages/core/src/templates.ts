@@ -1,4 +1,5 @@
 import catalog from "../../content/data/templates.json" with { type: "json" };
+import handAuthored from "../../content/data/hand-authored.json" with { type: "json" };
 import type { CreatureFields, FreeformEntity } from "./types.ts";
 import { materializeFreeform } from "./state.ts";
 
@@ -36,6 +37,7 @@ const FIELD_KEYS = [
   "resistances",
   "weaknesses",
   "strikes",
+  "shield",
   "effects",
   "initiative",
   "ammo",
@@ -43,7 +45,7 @@ const FIELD_KEYS = [
 ] as const;
 
 export function shippedTemplates(): TemplateRecord[] {
-  return (catalog as CatalogFile).templates;
+  return [...(catalog as CatalogFile).templates, ...(handAuthored as CatalogFile).templates];
 }
 
 export function latestTemplate(id: string, rows: readonly TemplateRecord[]): TemplateRecord | undefined {
@@ -81,9 +83,10 @@ export function creatureFromTemplate(
     fields["side"] = args.side;
   }
   const name = args.name ?? (typeof data["name"] === "string" ? data["name"] : row.id);
+  const kind = data["entityKind"] === "pc" ? "pc" : "creature";
   const freeform: FreeformEntity = {
     name,
-    kind: "creature",
+    kind,
     fields: fields as unknown as CreatureFields,
     templateId: row.id,
     templateVersion: row.version,

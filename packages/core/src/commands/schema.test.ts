@@ -67,6 +67,8 @@ describe("command schemas", () => {
     expect(parseCommand({ kind: "endTurn", actor: "ent_a" }).ok).toBe(false);
     expect(parseCommand({ kind: "damage", target: "ent_a", amount: 8, type: "slashing" }).ok).toBe(true);
     expect(parseCommand({ kind: "damage", target: "ent_a", formula: "2d6", type: "poison", nonlethal: true }).ok).toBe(true);
+    expect(parseCommand({ kind: "heal", target: "ent_a", amount: 4 }).ok).toBe(true);
+    expect(parseCommand({ kind: "heal", target: "ent_a", formula: "1d8" }).ok).toBe(true);
     expect(parseCommand({ kind: "startActivity", activity: "start-turn", actor: "ent_a", targets: [] }).ok).toBe(true);
     expect(parseCommand({ kind: "startActivity", activity: "end-turn", actor: "ent_a", targets: [] }).ok).toBe(true);
     expect(

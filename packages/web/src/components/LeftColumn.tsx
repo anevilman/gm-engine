@@ -33,8 +33,15 @@ export function LeftColumn(props: {
                   <button type="button" className="link" onClick={() => props.onSelect(id)}>
                     {id === turn ? "▶ " : ""}
                     {entity?.name ?? id}
+                    {dead ? " ☠" : ""}
                   </button>
-                  <span>{dead ? "☠" : ""}</span>
+                  {entity
+                    ? conditionsOf(entity).map((slug) => (
+                        <span key={slug} className="badge">
+                          {slug}
+                        </span>
+                      ))
+                    : null}
                 </li>
               );
             })}

@@ -1,0 +1,8 @@
+# Load the cellar battlemap, a level-1 fighter, a skeleton guard, and two goblin warriors, then start the encounter.
+# The menu item "Load demo: fighter vs skeleton + goblins" posts the same commands (display names may include a space).
+/createMap world Cellar battlemap grid={"cols":16,"rows":12,"squareFt":5,"blocked":[{"x":0,"y":0},{"x":0,"y":11},{"x":1,"y":0},{"x":1,"y":11},{"x":2,"y":0},{"x":2,"y":11},{"x":3,"y":0},{"x":3,"y":11},{"x":4,"y":0},{"x":4,"y":11},{"x":5,"y":0},{"x":5,"y":11},{"x":6,"y":0},{"x":6,"y":11},{"x":7,"y":0},{"x":7,"y":11},{"x":8,"y":0},{"x":8,"y":11},{"x":9,"y":0},{"x":9,"y":11},{"x":10,"y":0},{"x":10,"y":11},{"x":11,"y":0},{"x":11,"y":11},{"x":12,"y":0},{"x":12,"y":11},{"x":13,"y":0},{"x":13,"y":11},{"x":14,"y":0},{"x":14,"y":11},{"x":15,"y":0},{"x":15,"y":11},{"x":0,"y":1},{"x":15,"y":1},{"x":0,"y":2},{"x":15,"y":2},{"x":0,"y":3},{"x":15,"y":3},{"x":0,"y":4},{"x":15,"y":4},{"x":0,"y":5},{"x":15,"y":5},{"x":0,"y":6},{"x":15,"y":6},{"x":0,"y":7},{"x":15,"y":7},{"x":0,"y":8},{"x":15,"y":8},{"x":0,"y":9},{"x":15,"y":9},{"x":0,"y":10},{"x":15,"y":10},{"x":1,"y":1},{"x":1,"y":2},{"x":2,"y":1},{"x":2,"y":2},{"x":3,"y":1},{"x":3,"y":2},{"x":4,"y":1},{"x":4,"y":2},{"x":9,"y":7},{"x":9,"y":8},{"x":9,"y":9},{"x":10,"y":7},{"x":10,"y":8},{"x":10,"y":9},{"x":11,"y":7},{"x":11,"y":8},{"x":11,"y":9}]} background={"asset":"/assets/placeholder-battlemap-cellar.jpg"}
+/spawnEntity fighter Cellar x=6 y=6 name=Fighter side=a
+/spawnEntity skeleton-guard Cellar x=7 y=6 name=Skeleton side=b
+/spawnEntity goblin-warrior Cellar x=8 y=6 name=GoblinA side=b
+/spawnEntity goblin-warrior Cellar x=7 y=5 name=GoblinB side=b
+/startEncounter Cellar Fighter Skeleton GoblinA GoblinB

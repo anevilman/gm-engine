@@ -165,7 +165,14 @@ export function whenMatches(
   }
   if (when.attr && args.state) {
     const slug = when.attr.slug;
-    const hit = reached.some((id) => {
+    let subjects = reached;
+    if (when.self === "target") {
+      const target = stepTargetId(args.step);
+      subjects = target ? [target] : [];
+    } else if (when.self === "actor") {
+      subjects = [args.actor];
+    }
+    const hit = subjects.some((id) => {
       const entity = args.state!.entities[id];
       if (!entity) {
         return false;

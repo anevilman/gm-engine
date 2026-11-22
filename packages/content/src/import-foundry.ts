@@ -6,6 +6,7 @@ import { orcImportGate } from "./orc-gate.ts";
 /** CLI allowlist. The pipeline itself accepts any Foundry-shaped doc. */
 export const IMPORT_TARGETS = [
   "packs/pf2e/pathfinder-monster-core/goblin-warrior.json",
+  "packs/pf2e/pathfinder-monster-core/skeleton-guard.json",
   "packs/pf2e/actions/basic/step.json",
   "packs/pf2e/actions/basic/stride.json",
 ] as const;
@@ -225,6 +226,53 @@ function rarityOf(system: Record<string, unknown> | undefined): string | undefin
     return traits["rarity"];
   }
   return undefined;
+}
+
+function attributeIwr(
+  attributes: Record<string, unknown> | undefined,
+  path: string,
+  report: ImportReport,
+): {
+  immunities: string[];
+  resistances: { type: string; value: number }[];
+  weaknesses: { type: string; value: number }[];
+} {
+  const immunities: string[] = [];
+  const resistances: { type: string; value: number }[] = [];
+  const weaknesses: { type: string; value: number }[] = [];
+  const read = (key: "immunities" | "resistances" | "weaknesses"): void => {
+    const raw = attributes?.[key];
+    if (!Array.isArray(raw)) {
+      return;
+    }
+    for (const item of raw) {
+      if (!isRecord(item) || typeof item["type"] !== "string" || item["type"].length === 0) {
+        continue;
+      }
+      const exceptions = item["exceptions"];
+      if (Array.isArray(exceptions) && exceptions.length > 0) {
+        report.ignored.push({ path, field: key, detail: `${item["type"]} exceptions are not applied` });
+      }
+      if (key === "immunities") {
+        immunities.push(item["type"]);
+        continue;
+      }
+      const value = Number(item["value"] ?? 0);
+      if (!Number.isFinite(value)) {
+        continue;
+      }
+      const row = { type: item["type"], value };
+      if (key === "resistances") {
+        resistances.push(row);
+      } else {
+        weaknesses.push(row);
+      }
+    }
+  };
+  read("immunities");
+  read("resistances");
+  read("weaknesses");
+  return { immunities, resistances, weaknesses };
 }
 
 function damageRolls(system: Record<string, unknown>): { dice: string; type: string }[] {
@@ -508,6 +556,7 @@ function buildCreature(
     report.ignored.push({ path, field: "skills", detail: "stored on the creature and not read by the goblin fight" });
   }
   report.ignored.push({ path, field: "publicNotes", detail: "flavor stripped" });
+  const iwr = attributeIwr(attributes, path, report);
   const publication = details && isRecord(details["publication"]) ? details["publication"] : {};
   const title = typeof publication["title"] === "string" ? publication["title"] : "";
   const pack = title.toLowerCase().includes("monster") ? "pathfinder-monster-core" : slugify(title || "orc");
@@ -524,9 +573,9 @@ function buildCreature(
     saves: { fortitude: saveValue("fortitude"), reflex: saveValue("reflex"), will: saveValue("will") },
     speed,
     skills,
-    immunities: [],
-    resistances: [],
-    weaknesses: [],
+    immunities: iwr.immunities,
+    resistances: iwr.resistances,
+    weaknesses: iwr.weaknesses,
     strikes,
     effects,
     ammo: { arrows },

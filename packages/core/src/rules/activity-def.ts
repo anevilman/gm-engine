@@ -48,6 +48,8 @@ export interface ActivityView {
   x?: number;
   y?: number;
   offGuard?: boolean;
+  dying?: number;
+  dc?: number;
   strike?: StrikeTemplate;
   deadly?: { total?: number };
   participants?: string[];
@@ -83,6 +85,10 @@ export interface ActivityDef {
   weapons?: "strikes" | "melee";
   /** Offer this activity from `legalCommands` even when the cost is free. */
   offer?: boolean;
+  /** Reject this activity off-turn even when the cost is free. End Turn and start-turn. */
+  turnBound?: boolean;
+  /** Extra param objects `legalCommands` offers, such as a nonlethal Strike. */
+  variants?: (q: ActivityQuery) => Record<string, unknown>[];
   run: (a: ActivityView, step: number) => RunResult | undefined;
 }
 
@@ -285,7 +291,8 @@ export function prepareActivity(
   const encounter = state.encounter;
   if (encounter) {
     const current = encounter.order[encounter.turnIndex];
-    if (encounter.order.includes(args.actor) && current !== args.actor && !reaction && !free) {
+    const turnBound = def.turnBound === true;
+    if (encounter.order.includes(args.actor) && current !== args.actor && (turnBound || (!reaction && !free))) {
       return { ok: false, reason: "notYourTurn", detail: `${args.actor} is not the current turn` };
     }
   }

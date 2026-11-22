@@ -29,7 +29,7 @@
 - **One transaction per command**: event rows, perceiver rows and projection updates commit or roll back together.
 - **Rebuild** = latest snapshot ≤ target, then fold the rest (`CampaignStore.rebuild()`). CI property test: for random command sequences, rebuild is byte-equal (canonical JSON) to the live projection.
 - **Templates are never mutated.** Instances record `(template_id, template_version)`; only an explicit, logged `upgradeTemplate` changes an instance.
-- **Pre-release: no migrations.** There are no live campaigns before v1. A schema change bumps `schema_version`; opening an older file fails with `unsupportedSchema`. No migrations, read-compat shims or old-campaign tests. From the first release, never delete prod data and migrations are additive.
+- **Pre-release: no migrations.** There are no live campaigns before v1. The current `SCHEMA_VERSION` is 8. A schema change bumps `schema_version`; opening an older file fails with `unsupportedSchema` (`found` and `supported` on the error). The HTTP API returns that as status 409 JSON, including the WebSocket upgrade. No migrations, read-compat shims or old-campaign tests. From the first release, never delete prod data and migrations are additive.
 
 ## Events
 - `source ∈ engine | ai | player`; `actor` = player id, AI agent (`director`, `npc:<id>`, `jev`) or `engine`; `authority ∈ ai < engine < player < override`.

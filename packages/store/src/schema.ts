@@ -5,9 +5,12 @@ export const SNAPSHOT_EVERY = 200;
 
 export class UnsupportedSchemaError extends Error {
   readonly reason = "unsupportedSchema" as const;
+  readonly found: number;
+  readonly supported = SCHEMA_VERSION;
   constructor(found: number) {
     super(`unsupportedSchema: file is schema ${found}, expected ${SCHEMA_VERSION}`);
     this.name = "UnsupportedSchemaError";
+    this.found = found;
   }
 }
 

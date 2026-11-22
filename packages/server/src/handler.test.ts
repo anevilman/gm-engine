@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHandler } from "./handler.ts";
+import { createApp, createHandler } from "./handler.ts";
 import { renderHomepage } from "./html.ts";
 
 const notice = "NOTICE LINE FOR TEST";
@@ -88,5 +88,61 @@ describe("http handler", () => {
     expect(bytes.length).toBeGreaterThan(1000);
     expect(bytes[0]).toBe(0xff);
     expect(bytes[1]).toBe(0xd8);
+  });
+
+  test("GET /manifest.webmanifest and /sw.js and icons", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const handle = handlerFor(tmp);
+
+    const manifest = await handle(new Request("http://127.0.0.1/manifest.webmanifest"));
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get("content-type")).toBe("application/manifest+json; charset=utf-8");
+    const body = (await manifest.json()) as { name: string; display: string; icons: { src: string }[] };
+    expect(body.name).toBe("gm-engine");
+    expect(body.display).toBe("standalone");
+    expect(body.icons.some((icon) => icon.src === "/icons/icon-192.png")).toBe(true);
+    expect(body.icons.some((icon) => icon.src === "/icons/icon-512.png")).toBe(true);
+
+    const sw = await handle(new Request("http://127.0.0.1/sw.js"));
+    expect(sw.status).toBe(200);
+    expect(sw.headers.get("content-type")).toBe("application/javascript; charset=utf-8");
+    const source = await sw.text();
+    expect(source).toContain('path.startsWith("/api/")');
+    expect(source).toContain("network-first");
+
+    const icon = await handle(new Request("http://127.0.0.1/icons/icon-192.png"));
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("content-type")).toBe("image/png");
+    const png = new Uint8Array(await icon.arrayBuffer());
+    expect(png[0]).toBe(0x89);
+    expect(png[1]).toBe(0x50);
+    expect(png[2]).toBe(0x4e);
+    expect(png[3]).toBe(0x47);
+  });
+
+  test("WebSocket upgrade rejects a foreign Origin when not on loopback policy", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const app = createApp({
+      dataDir: tmp,
+      version: "0.0.0",
+      homepageHtml: homepage,
+      debugHtml,
+      noticeText: notice,
+      allowAnyOrigin: false,
+      allowedOrigins: [],
+    });
+    const created = await app.fetch(
+      new Request("http://127.0.0.1/api/campaigns", { method: "POST" }),
+      { upgrade() { return false; } },
+    );
+    expect(created?.status).toBe(201);
+    const { id } = (await created!.json()) as { id: string };
+    const res = await app.fetch(
+      new Request(`http://192.168.1.5:7777/api/campaigns/${id}/ws`, {
+        headers: { origin: "https://evil.example", host: "192.168.1.5:7777" },
+      }),
+      { upgrade() { return true; } },
+    );
+    expect(res?.status).toBe(403);
   });
 });

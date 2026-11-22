@@ -13,7 +13,7 @@
   --right: 420px;
 }
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+html, body, #root { height: 100%; height: 100dvh; margin: 0; }
 body {
   font-family: ui-sans-serif, system-ui, sans-serif;
   background: var(--bg);
@@ -181,18 +181,64 @@ svg.grid.has-art { background: #07080c; }
 .token.dead { opacity: 0.45; }
 .here button { display: block; margin: 0.15rem 0; }
 .picker { display: flex; gap: 0.3rem; align-items: center; }
-@media (max-width: 1100px) {
-  .columns { flex-wrap: wrap; }
-  .left {
-    flex: 1 1 100%;
-    width: 100%;
+.mobile-tabs { display: none; }
+svg.grid { touch-action: manipulation; }
+@media (max-width: 900px) {
+  .mobile-tabs {
     display: flex;
-    gap: 0.8rem;
-    overflow: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    max-height: 8rem;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
   }
-  .left .col-block { min-width: 12rem; }
-  .center, .right { flex: 1 1 50%; width: auto; }
+  .mobile-tabs button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 44px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .mobile-tabs button.active {
+    color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .columns { display: flex; flex-direction: column; }
+  .left, .center, .right {
+    display: none;
+    width: 100%;
+    flex: 1 1 auto;
+    max-height: none;
+    border: 0;
+  }
+  .app.tab-chat .center { display: flex; }
+  .app.tab-map .right { display: flex; }
+  .app.tab-map .selected-panel { display: none; }
+  .app.tab-map .map-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+  }
+  .app.tab-map svg.grid { flex: 1; width: 100%; height: auto; max-height: 100%; }
+  .app.tab-party .left {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    gap: 0;
+  }
+  .app.tab-party .right { display: flex; flex: 1; min-height: 0; }
+  .app.tab-party .map-wrap { display: none; }
+  .app.expanded .center,
+  .app.expanded .right { flex: 1; width: 100%; }
+  button, select, .bottom input, .popover button, .topbar button, .topbar select {
+    min-height: 40px;
+  }
+  .bottom {
+    flex-wrap: wrap;
+    padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
+  }
+  .bottom .actions { width: 100%; }
+  .topbar { flex-wrap: wrap; gap: 0.4rem; }
+  .toasts { bottom: 8rem; }
+  .drawer { width: 100%; }
 }

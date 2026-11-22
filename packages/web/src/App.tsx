@@ -44,6 +44,7 @@ function readExpanded(): boolean {
 export function App(props: { initial?: ClientState } = {}) {
   const [state, dispatch] = useReducer(reduce, props.initial ?? { ...initialClient, mapExpanded: readExpanded() });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"chat" | "map" | "party">("chat");
   const socket = useRef<CampaignSocket | null>(null);
   const lastSeq = () => state.events.at(-1)?.seq ?? 0;
 
@@ -193,7 +194,7 @@ export function App(props: { initial?: ClientState } = {}) {
   const turnEntity = state.world && currentTurnId(state.world) ? state.world.entities[currentTurnId(state.world)!] : undefined;
 
   return (
-    <div className={`app ${state.mapExpanded ? "expanded" : ""}`}>
+    <div className={`app ${state.mapExpanded ? "expanded" : ""} tab-${mobileTab}`}>
       <header className="topbar">
         <select
           value={state.campaignId ?? ""}
@@ -393,6 +394,18 @@ export function App(props: { initial?: ClientState } = {}) {
           )}
         </section>
       </div>
+      <nav className="mobile-tabs" aria-label="Views">
+        {(["chat", "map", "party"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            className={mobileTab === tab ? "active" : undefined}
+            onClick={() => setMobileTab(tab)}
+          >
+            {tab === "chat" ? "Chat" : tab === "map" ? "Map" : "Party"}
+          </button>
+        ))}
+      </nav>
       <BottomBar
         legal={state.legal}
         world={state.world}

@@ -17,3 +17,13 @@ declare module "*.jpg" {
   const contents: string;
   export default contents;
 }
+
+declare module "*.png" {
+  const contents: string;
+  export default contents;
+}
+
+declare module "*.webmanifest" {
+  const contents: string;
+  export default contents;
+}

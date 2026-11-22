@@ -5,7 +5,7 @@ import { VERSION } from "@gm-engine/core";
 import ui from "../../web/index.html";
 import debugHtml from "../../web/debug.html" with { type: "text" };
 import noticeText from "../../../NOTICE" with { type: "text" };
-import { parseArgs, USAGE } from "./args.ts";
+import { fallbackPortWarning, parseArgs, USAGE } from "./args.ts";
 import { resolveDataDir } from "./data-dir.ts";
 import { createApp } from "./handler.ts";
 import { importedText, publicUrl } from "./html.ts";
@@ -66,6 +66,8 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
     homepageHtml: typeof ui === "string" ? ui : "",
     debugHtml: importedText(debugHtml),
     noticeText: importedText(noticeText),
+    allowAnyOrigin: !opts.lan,
+    allowedOrigins: opts.allowedOrigins,
   });
 
   let server: ReturnType<typeof listen>;
@@ -75,7 +77,7 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
     if (opts.portExplicit && opts.port !== 0) {
       throw err;
     }
-    console.warn(`port ${opts.port} is busy; falling back to a free port`);
+    console.warn(fallbackPortWarning(opts.port));
     server = listen(hostname, 0, app, bundle);
   }
 

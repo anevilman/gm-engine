@@ -6,8 +6,32 @@ export type CliOptions = {
   noBrowser: boolean;
   dataDir: string | undefined;
   lan: boolean;
+  allowedOrigins: string[];
   help: boolean;
 };
+
+export function fallbackPortWarning(requestedPort: number): string {
+  return (
+    `port ${requestedPort} is busy; falling back to a free port. ` +
+    `The Tailscale URL (https://<host>:10000) proxies 127.0.0.1:${requestedPort} and will not reach this process.`
+  );
+}
+
+function parseOriginFlag(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`invalid --allowed-origin ${value}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`invalid --allowed-origin ${value}`);
+  }
+  if (url.pathname !== "/" || url.search || url.hash) {
+    throw new Error(`invalid --allowed-origin ${value}`);
+  }
+  return url.origin;
+}
 
 /**
  * Drop the runtime/exe path and, when running via bun, the script path.
@@ -43,6 +67,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     noBrowser: false,
     dataDir: undefined,
     lan: false,
+    allowedOrigins: [],
     help: false,
   };
 
@@ -65,6 +90,12 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     if (flag === "--lan") {
       opts.lan = true;
       i += 1;
+      continue;
+    }
+    if (flag === "--allowed-origin" || flag.startsWith("--allowed-origin=")) {
+      const { value, next } = takeValue(flags, i, "--allowed-origin");
+      opts.allowedOrigins.push(parseOriginFlag(value));
+      i = next;
       continue;
     }
     if (flag === "--port" || flag.startsWith("--port=")) {
@@ -91,8 +122,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
 }
 
 export const USAGE = `gm-engine
-  --port N        listen port (default ${DEFAULT_PORT}; 0 = random free)
-  --no-browser    do not open the default browser
-  --data-dir PATH user data folder override
-  --lan           bind 0.0.0.0 instead of 127.0.0.1
+  --port N              listen port (default ${DEFAULT_PORT}; 0 = random free)
+  --no-browser          do not open the default browser
+  --data-dir PATH       user data folder override
+  --lan                 bind 0.0.0.0 instead of 127.0.0.1
+  --allowed-origin URL  extra allowed Origin when using --lan (repeatable).
+                        Loopback binds accept any Origin (Tailscale Serve).
 `;

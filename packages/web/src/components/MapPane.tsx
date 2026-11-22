@@ -66,7 +66,11 @@ export function MapPane(props: {
       <svg
         className={background ? "grid has-art" : "grid"}
         viewBox={`0 0 ${width} ${height}`}
-        onClick={(ev) => {
+        style={{ touchAction: "manipulation" }}
+        onPointerUp={(ev) => {
+          if (ev.button !== 0) {
+            return;
+          }
           const svg = ev.currentTarget;
           const rect = svg.getBoundingClientRect();
           const x = Math.floor(((ev.clientX - rect.left) / rect.width) * cols);

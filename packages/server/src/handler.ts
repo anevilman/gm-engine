@@ -14,11 +14,20 @@ import {
 import type { ServerWebSocket } from "bun";
 import { createHub, type WsData } from "./hub.ts";
 import cellarJpgPath from "../../web/assets/placeholder-battlemap-cellar.jpg" with { type: "file" };
-import { renderHomepage } from "./html.ts";
+import icon192Path from "../../web/assets/icons/icon-192.png" with { type: "file" };
+import icon512Path from "../../web/assets/icons/icon-512.png" with { type: "file" };
+import iconMaskablePath from "../../web/assets/icons/icon-maskable-512.png" with { type: "file" };
+import manifestText from "../../web/manifest.webmanifest" with { type: "text" };
+import { importedText, renderHomepage } from "./html.ts";
+import { isOriginAllowed, type OriginPolicy } from "./origin.ts";
 import { CampaignRegistry } from "./registry.ts";
+import { SERVICE_WORKER_SOURCE } from "../../web/src/sw-routing.ts";
 
 const BUNDLED_ASSETS: Record<string, { path: string; type: string }> = {
   "/assets/placeholder-battlemap-cellar.jpg": { path: cellarJpgPath, type: "image/jpeg" },
+  "/icons/icon-192.png": { path: icon192Path, type: "image/png" },
+  "/icons/icon-512.png": { path: icon512Path, type: "image/png" },
+  "/icons/icon-maskable-512.png": { path: iconMaskablePath, type: "image/png" },
 };
 
 const bundledBodies = new Map<string, ArrayBuffer>();
@@ -66,6 +75,8 @@ export type HandlerOpts = {
   homepageHtml: string;
   debugHtml: string;
   noticeText: string;
+  allowAnyOrigin?: boolean;
+  allowedOrigins?: readonly string[];
 };
 
 export type UpgradeServer = {
@@ -111,7 +122,12 @@ export function createApp(opts: HandlerOpts) {
   mkdirSync(campaignsRoot, { recursive: true });
   const registry = new CampaignRegistry(campaignsRoot);
   const hub = createHub();
+  const originPolicy: OriginPolicy = {
+    allowAnyOrigin: opts.allowAnyOrigin ?? true,
+    allowedOrigins: opts.allowedOrigins ?? [],
+  };
   const debugPage = () => renderHomepage(opts.debugHtml, opts.noticeText);
+  const manifestBody = importedText(manifestText);
 
   const fetch = async (req: Request, server: UpgradeServer): Promise<Response | undefined> => {
     const url = new URL(req.url);
@@ -127,6 +143,23 @@ export function createApp(opts: HandlerOpts) {
     }
     if (req.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, version: opts.version, dataDir: opts.dataDir });
+    }
+    if (req.method === "GET" && url.pathname === "/manifest.webmanifest") {
+      return new Response(manifestBody, {
+        headers: {
+          "content-type": "application/manifest+json; charset=utf-8",
+          "cache-control": "no-cache",
+        },
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/sw.js") {
+      return new Response(SERVICE_WORKER_SOURCE, {
+        headers: {
+          "content-type": "application/javascript; charset=utf-8",
+          "cache-control": "no-cache",
+          "service-worker-allowed": "/",
+        },
+      });
     }
     if (req.method === "GET") {
       const asset = await bundledAssetResponse(url.pathname);
@@ -167,6 +200,9 @@ export function createApp(opts: HandlerOpts) {
     if (req.method === "GET" && route.tail === "/ws") {
       if (!registry.get(route.id)) {
         return json({ ok: false, error: "not found" }, 404);
+      }
+      if (!isOriginAllowed(req, originPolicy)) {
+        return json({ ok: false, error: "origin not allowed" }, 403);
       }
       const upgraded = server.upgrade(req, { data: { campaignId: route.id } });
       if (!upgraded) {

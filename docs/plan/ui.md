@@ -35,3 +35,6 @@ An ugly HTML page embedded in the exe at `/debug` (`packages/web/debug.html`). E
   - Legal / NOTICE.
 - **No UI-only logic:** every control posts a command. The old debug page stays at `/debug`.
 - **Stack:** React + TS, bundled by Bun (HTML import, no Vite) and embedded in the binary. One `Bun.serve` WebSocket carrying `CommandEnvelope` up and events down with `seq` for resync: commands push `{type:"events", events}`, undo/rewind push `{type:"resync"}`, a client may send `{type:"sync", after: seq}`. Messages are zod-validated. No canvas library in Phase 1.
+- **PWA:** the UI is installable. The manifest name is `gm-engine` (never "Pathfinder"), `display` is standalone, and the theme is dark (`#12141a`). Icons are a d20 glyph with the `gm` initials (192, 512, and a maskable 512). A service worker at `/sw.js` is registered only in a secure context. It caches the app shell (HTML, JS, CSS, icons, battlemap art) with network-first HTML so a new build shows up, and it never intercepts `/api` or the WebSocket.
+- **Mobile:** below ~900px the three columns become a single pane with Chat / Map / Party tabs at the bottom, above the quick-action bar and command input. Tap targets are at least 40px; tapping a token or square on the map works with touch.
+

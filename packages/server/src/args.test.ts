@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { DEFAULT_PORT, flagsFromArgv, parseArgs } from "./args.ts";
+import { DEFAULT_PORT, fallbackPortWarning, flagsFromArgv, parseArgs } from "./args.ts";
 
 describe("flagsFromArgv", () => {
   test("drops bun script path", () => {
@@ -21,6 +21,7 @@ describe("parseArgs", () => {
     expect(opts.portExplicit).toBe(false);
     expect(opts.noBrowser).toBe(false);
     expect(opts.lan).toBe(false);
+    expect(opts.allowedOrigins).toEqual([]);
     expect(opts.dataDir).toBeUndefined();
   });
 
@@ -40,6 +41,27 @@ describe("parseArgs", () => {
     expect(opts.noBrowser).toBe(true);
     expect(opts.dataDir).toBe("/tmp/gmdata");
     expect(opts.lan).toBe(true);
+    expect(opts.allowedOrigins).toEqual([]);
+  });
+
+  test("parses --allowed-origin, repeatable", () => {
+    const opts = parseArgs([
+      "exe",
+      "--allowed-origin",
+      "https://np-48875-s10.tail7a2485.ts.net:10000",
+      "--allowed-origin=http://localhost:7777",
+    ]);
+    expect(opts.allowedOrigins).toEqual([
+      "https://np-48875-s10.tail7a2485.ts.net:10000",
+      "http://localhost:7777",
+    ]);
+  });
+
+  test("rejects an invalid --allowed-origin", () => {
+    expect(() => parseArgs(["exe", "--allowed-origin", "not-a-url"])).toThrow(/invalid --allowed-origin/);
+    expect(() => parseArgs(["exe", "--allowed-origin", "https://example.com/path"])).toThrow(
+      /invalid --allowed-origin/,
+    );
   });
 
   test("parses --port=N", () => {
@@ -61,5 +83,14 @@ describe("parseArgs", () => {
       }),
       { numRuns: 50 },
     );
+  });
+});
+
+describe("fallbackPortWarning", () => {
+  test("mentions the requested port and Tailscale", () => {
+    const text = fallbackPortWarning(DEFAULT_PORT);
+    expect(text).toContain(String(DEFAULT_PORT));
+    expect(text).toContain("Tailscale");
+    expect(text).toContain("will not reach this process");
   });
 });

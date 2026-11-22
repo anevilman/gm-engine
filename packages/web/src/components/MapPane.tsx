@@ -13,6 +13,7 @@ export function MapPane(props: {
   onSquare: (square: { x: number; y: number }, client: { x: number; y: number }) => void;
   onStride: (square: { x: number; y: number }) => void;
   onStep: (square: { x: number; y: number }) => void;
+  onCrawl: (square: { x: number; y: number }) => void;
   onMove: (square: { x: number; y: number }) => void;
   onClosePopover: () => void;
 }) {
@@ -127,6 +128,9 @@ export function MapPane(props: {
           </button>
           <button type="button" onClick={() => props.onStep(props.popover!.square)}>
             Step
+          </button>
+          <button type="button" onClick={() => props.onCrawl(props.popover!.square)}>
+            Crawl
           </button>
           <button type="button" onClick={() => props.onMove(props.popover!.square)}>
             Move (moveEntity)

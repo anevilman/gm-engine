@@ -2,6 +2,7 @@ import type { DraftWriter } from "../draft.ts";
 import { resolveMapId } from "../location.ts";
 import { WORLD_MAP_ID, type ActivityEntity, type ActivityFields, type ActivityKind, type RejectReason } from "../types.ts";
 import { activityOf, type ActivityDef } from "./activity-def.ts";
+import { activityStartStep, forbidReason } from "./before/forbid.beforeop.ts";
 import { getActivityRegistry } from "../registry.ts";
 import type { StepRunCtx } from "./step-def.ts";
 
@@ -70,6 +71,10 @@ export function spawnChildActivity(
   const def = getActivityRegistry<ActivityDef>().get(args.kind);
   if (!def) {
     return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
+  }
+  const forbidden = forbidReason(ctx.writer.working, args.actor, activityStartStep(args.kind, args.actor, args.targets));
+  if (forbidden) {
+    return { ok: false, reason: "invariant", detail: forbidden };
   }
   const parent = activityOf(ctx.writer.working, args.parent);
   if (!parent) {

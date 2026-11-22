@@ -13,6 +13,7 @@ import type {
   StrikeTemplate,
   WorldState,
 } from "../types.ts";
+import { activityStartStep, forbidReason } from "./before/forbid.beforeop.ts";
 import { creatureActions } from "./effects.ts";
 
 export interface ActivityView {
@@ -259,7 +260,8 @@ export type ActivityPrepareFail = { ok: false; reason: RejectReason; detail: str
 
 /**
  * Single legality gate used by `launchActivity` and `legalCommands`.
- * Checks existence, turn order, cost, unfinished activity, weapon resolve, and requirements.
+ * Checks existence, turn order, cost, unfinished activity, weapon resolve, requirements,
+ * and `forbid` before-hooks on the `startActivity` step. `legalCommands` and `execute` share it.
  */
 export function prepareActivity(
   state: WorldState,
@@ -339,6 +341,10 @@ export function prepareActivity(
         return { ok: false, reason: req.reason, detail: req.detail };
       }
     }
+  }
+  const forbidden = forbidReason(state, args.actor, activityStartStep(def.kind, args.actor, args.targets));
+  if (forbidden) {
+    return { ok: false, reason: "invariant", detail: forbidden };
   }
   return { ok: true, params };
 }

@@ -19,6 +19,7 @@ import type { CommandDef } from "../commands/command-def.ts";
 import type { ActivityDef, ActivityView, RunResult } from "./activity-def.ts";
 import { activityOf, activityView, childrenOf, rootActivityId } from "./activity-def.ts";
 import { makeActivityEntity, nextActivityId } from "./activity-spawn.ts";
+import { activityStartStep, forbidReason } from "./before/forbid.beforeop.ts";
 import { expandAfter } from "./hooks/after.hook.ts";
 import { expandTiming } from "./hooks/timing.hook.ts";
 import { applyBefore } from "./hooks/before.hook.ts";
@@ -418,6 +419,10 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   const alreadyResolved = (pending.resolvedStepIds ?? []).includes(entry.id);
 
   if (!alreadyResolved) {
+    const forbidden = forbidReason(session.working, activity.fields.actor, resolved);
+    if (forbidden) {
+      return rejectHalt("invariant", forbidden);
+    }
     const pre = preconditions(session.working, activity.fields.actor, resolved);
     if (!pre.ok) {
       if (opts.cancelOnPreFail) {
@@ -678,6 +683,10 @@ export function beginActivity(session: Session, opts: QueueOpts, args: BeginActi
     if (!def) {
       return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
     }
+  }
+  const forbidden = forbidReason(session.working, args.actor, activityStartStep(args.kind, args.actor, args.targets));
+  if (forbidden) {
+    return { ok: false, reason: "invariant", detail: forbidden };
   }
   const writer = session.begin();
   const activityId = nextActivityId(writer, session.cmdId);

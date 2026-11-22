@@ -106,7 +106,7 @@ export type Toast = { id: string; text: string; bad?: boolean };
 export type Drawer = "log" | "maps" | "spawn" | "legal" | "settings" | null;
 
 export type Armed =
-  | { kind: "stride" | "step"; actor: string }
+  | { kind: "stride" | "step" | "crawl"; actor: string }
   | { kind: "strike"; actor: string; weapon?: string; target?: string }
   | { kind: "move"; actor: string }
   | null;

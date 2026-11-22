@@ -32,17 +32,20 @@ type Hook = (
 type BeforeOp =
   | { op: "rollTwice"; keep: "higher" | "lower"; tag: "fortune" | "misfortune" }
   | { op: "iwr"; immunity?: string[]; weakness?: { type: string; value: number }[]; resistance?: { type: string; value: number }[] }
-  | { op: "reduceDamage"; by: number | "$value"; type?: string };   // Shield Block: shield hardness
+  | { op: "reduceDamage"; by: number | "$value"; type?: string }   // Shield Block: shield hardness
+  | { op: "forbid"; reason: string };
 interface HookWhen {                  // closed set
   self?: "actor" | "target"; damageType?: string; trait?: string; degree?: Degree[];
   attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
+  activityTraits?: string[];          // startActivity params.kind has every trait
+  notActivityKinds?: string[];        // startActivity params.kind is not listed
 }
 ```
 
 
 ## The five hook kinds
 1. **modifier**: plain data read when stats are computed (rules-engine.md). Typed bonus/penalty with a selector; the value may be `$value`, `-$value`, `{attr: <slug>}`, `{field, mul?}` or `{derived, mul?}`. An optional `on` names an exact step kind (MAP and range-increment are World-root modifier hooks on `attackRoll`).
-2. **before**: changes a step before it resolves (IWR, fortune/misfortune roll twice, reduce damage). Fortune/misfortune apply to queue steps (`attackRoll`, `savingThrow`), not the standalone `rollCheck` command.
+2. **before**: changes a step before it resolves (IWR, fortune/misfortune roll twice, reduce damage), or rejects it with `forbid`. Fortune/misfortune apply to queue steps (`attackRoll`, `savingThrow`), not the standalone `rollCheck` command. `forbid` (`{ op: "forbid", reason }`) matches a `before` hook on `startActivity`. `prepareActivity`, `beginActivity`, and the `startActivity` step all run that check before an activity entity is written. A match returns `{ ok: false, reason: "invariant", detail: reason }`, the same shape as a failed requirement. The log, action spend, `activityStarted`, and reactions stay unchanged. `when.activityTraits` requires every listed trait on the activity named by `params.kind`. `when.notActivityKinds` excludes kinds. Both fields match only a `startActivity` step. The first matching `forbid` in scope-walk order wins.
 3. **after**: pushes steps (persistent damage after a hit, drained lowering max HP, death at 0 HP).
 4. **timing**: `turnStart` / `turnEnd` (fire on the `turnStart` / `turnEnd` steps of the turn activities) and `expire`.
 5. **reaction**: pauses the queue with a use/decline decision (Attack of Opportunity, Shield Block). A reaction on an item or a map does not spend a reaction.

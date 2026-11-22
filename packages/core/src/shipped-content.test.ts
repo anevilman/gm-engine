@@ -34,6 +34,7 @@ describe("shipped content", () => {
       "end-turn",
       "stride",
       "step",
+      "crawl",
       "stand",
       "drop-prone",
       "recovery-check",

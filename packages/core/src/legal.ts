@@ -107,8 +107,8 @@ function commandLabel(kind: string, params: Record<string, unknown> | undefined)
 
 /**
  * Activities the actor can start right now. Data-driven from the activity registry:
- * cost, turn order and `requirements` go through `prepareActivity` (the same gate
- * `launchActivity`/`execute` uses). Free, reaction and command-owned activities are omitted
+ * cost, turn order, `requirements`, and `forbid` before-hooks go through `prepareActivity`
+ * (the same gate `launchActivity`/`execute` uses). Free, reaction and command-owned activities are omitted
  * unless `def.offer` is set (end-turn). Square activities return `{ needs: "square" }`.
  */
 export function legalCommands(

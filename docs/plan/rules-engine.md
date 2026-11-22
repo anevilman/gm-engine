@@ -36,7 +36,7 @@ for the front activity that has no queued steps and is not done or waiting:
 loop:
   pop the front entry; if its activity is cancelled, drop it
   → re-check its preconditions (skip with a note if they fail)
-  → before-hooks (may alter params, cancel the activity, or pause for a decision)
+  → before-hooks (may alter params, reject via `forbid`, or pause for a decision)
   → run the step handler (dice from the seeded RNG)
   → write one event (causedBy the root; dice; patches minus pinned writes; skip notes)
   → write the output at a[step.as ?? step.kind] (engineSet)
@@ -85,7 +85,7 @@ function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat
 ```
 
 - **Stacking (PF2e):** per type (status, circumstance, item) only the highest bonus and the worst penalty apply; untyped penalties all stack; untyped bonuses stack as Foundry does (`docs/rules-questions.md`). Proficiency is a typed modifier. The first equal value wins, the creature's own effects first.
-- **Implications are modifier hooks** in core content (unconscious ⇒ blinded/off-guard modifiers, prone ⇒ off-guard and −2 attack), so removing the parent removes them. There is no read-time implication code. One-time results (falls prone, drops items) are steps.
+- **Implications are modifier hooks** in core content (unconscious ⇒ blinded/off-guard modifiers, prone ⇒ off-guard and −2 attack), so removing the parent removes them. There is no read-time implication code. One-time results (falls prone, drops items) are steps. Prone's movement limit is a World `before` hook on `startActivity` with `{ op: "forbid", reason }`, matched by `when.activityTraits` and `when.notActivityKinds`, evaluated before the activity is written.
 - **The "why":** roll cards show the breakdown and each `RollRecord` stores applied modifiers. The entity's own `self` effects have `from` = effect label (`frightened 2`) and no `source`; any other bearer has `from` like `ring-ward (item Ring)`, `blessed (map Hall)`, `courage (aura Bystander)` and `source: { kind: item|feature|creature|map|aura, id, name }`. `effective()` on a non-creature is zeros.
 
 ## Risks and guards

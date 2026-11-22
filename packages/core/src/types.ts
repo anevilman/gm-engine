@@ -162,6 +162,7 @@ export const ACTIVITY_KINDS = [
   "end-turn",
   "stride",
   "step",
+  "crawl",
   "stand",
   "drop-prone",
   "recovery-check",
@@ -223,6 +224,13 @@ export interface HookWhen {
   allyTrait?: string;
   /** Mover and bearer are on the same grid, more than 0 ft and at most 5 ft apart. */
   adjacent?: boolean;
+  /**
+   * Activity named by a `startActivity` step (`params.kind`) has every listed trait.
+   * Matches only that step kind.
+   */
+  activityTraits?: string[];
+  /** Activity kind is not one of these. Matches only a `startActivity` step. */
+  notActivityKinds?: string[];
 }
 
 export type BeforeOp =
@@ -233,7 +241,8 @@ export type BeforeOp =
       weakness?: { type: string; value: number }[];
       resistance?: { type: string; value: number }[];
     }
-  | { op: "reduceDamage"; by: number | "$value"; type?: string };
+  | { op: "reduceDamage"; by: number | "$value"; type?: string }
+  | { op: "forbid"; reason: string };
 
 /**
  * Who a hook applies to, relative to its bearer. Absent means `"self"` so
@@ -248,7 +257,7 @@ export type HookReach = "self" | "carrier" | "map" | "aura";
 export const HOOK_KINDS = ["modifier", "before", "after", "timing", "reaction"] as const;
 export type HookKind = (typeof HOOK_KINDS)[number];
 
-export const BEFORE_OP_KINDS = ["rollTwice", "iwr", "reduceDamage"] as const;
+export const BEFORE_OP_KINDS = ["rollTwice", "iwr", "reduceDamage", "forbid"] as const;
 export type BeforeOpKind = (typeof BEFORE_OP_KINDS)[number];
 
 type HookReachField = { reach?: HookReach };

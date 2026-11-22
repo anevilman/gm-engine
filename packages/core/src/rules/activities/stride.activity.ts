@@ -1,4 +1,3 @@
-import { hasAttribute } from "../../location.ts";
 import { defineActivity } from "../activity-def.ts";
 import { move, spendActions } from "../step-builders.ts";
 
@@ -8,9 +7,6 @@ export default defineActivity({
   traits: ["move"],
   targets: { min: 1, max: 1, kind: "square" },
   requirements(q) {
-    if (hasAttribute(q.actor, "prone")) {
-      return "prone";
-    }
     const x = q.params?.["x"];
     const y = q.params?.["y"];
     if (typeof x !== "number" || typeof y !== "number") {

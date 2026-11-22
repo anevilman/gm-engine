@@ -226,7 +226,7 @@ export function reaction(params: Record<string, unknown>, extra?: { as?: string 
 
 export function move(
   who: string,
-  params: { mode: "step" | "stride"; traits: string[]; to?: { x: number; y: number } },
+  params: { mode: "step" | "stride" | "crawl"; traits: string[]; to?: { x: number; y: number } },
   extra?: { as?: string },
 ): Step {
   return withAs({ kind: "move", params: { who, ...params } }, extra);

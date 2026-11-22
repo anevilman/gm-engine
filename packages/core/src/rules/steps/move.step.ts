@@ -14,6 +14,14 @@ function squareKey(x: number, y: number): string {
   return `${x},${y}`;
 }
 
+/** Player Core Remaster: Step and Crawl both require Speed of at least 10 feet. */
+export function speedBelowTenFeet(state: WorldState, who: string): string | undefined {
+  if (effective(state, who, "speed").value < 10) {
+    return `${who} Speed is below 10`;
+  }
+  return undefined;
+}
+
 function readTo(step: Step): Square | undefined {
   const to = step.params["to"];
   if (!to || typeof to !== "object") {
@@ -74,25 +82,30 @@ export default defineStep({
     if (isPinnedPath(ctx.writer.working, who, "location")) {
       return rejectHalt("pinnedByPlayer", "location pinned, move skipped");
     }
-    const mode = ctx.step.params["mode"] === "step" ? "step" : "stride";
+    const rawMode = ctx.step.params["mode"];
+    const mode = rawMode === "step" || rawMode === "crawl" ? rawMode : "stride";
+    const fiveFoot = mode === "step" || mode === "crawl";
     const speed = effective(ctx.writer.working, who, "speed").value;
     const masks = movementMasks(ctx.writer.working, mapId, who);
     let to = readTo(ctx.step);
-    if (!to && mode === "step") {
+    if (!to && fiveFoot) {
       to = firstStepSquare(entity.location.at, grid, masks.blocked, masks.occupied);
     }
     if (!to) {
-      return rejectHalt("illegalMove", mode === "step" ? `${who} has no square to step` : "stride needs a destination square");
+      return rejectHalt("illegalMove", fiveFoot ? `${who} has no square to ${mode}` : "stride needs a destination square");
     }
-    if (mode === "step" && speed < 10) {
-      return rejectHalt("illegalMove", `${who} Speed is below 10`);
+    if (mode === "step") {
+      const slow = speedBelowTenFeet(ctx.writer.working, who);
+      if (slow) {
+        return rejectHalt("illegalMove", slow);
+      }
     }
-    const maxFt = mode === "step" ? 5 : speed;
-    if (mode === "step" && (Math.abs(to.x - entity.location.at.x) > 1 || Math.abs(to.y - entity.location.at.y) > 1)) {
-      return rejectHalt("illegalMove", "a Step is 5 feet");
+    const maxFt = fiveFoot ? 5 : speed;
+    if (fiveFoot && (Math.abs(to.x - entity.location.at.x) > 1 || Math.abs(to.y - entity.location.at.y) > 1)) {
+      return rejectHalt("illegalMove", mode === "crawl" ? "a Crawl is 5 feet" : "a Step is 5 feet");
     }
     const cost = pathCostFt(entity.location.at, to, maxFt, grid, masks.blocked, masks.occupied);
-    if (cost === null || (mode === "step" && cost !== 5)) {
+    if (cost === null || (fiveFoot && cost !== 5)) {
       return rejectHalt("illegalMove", `${who} cannot reach ${to.x},${to.y}`);
     }
     ctx.writer.engineSet(who, "location", { kind: "map", mapId, at: { x: to.x, y: to.y } }, "location pinned, move skipped");

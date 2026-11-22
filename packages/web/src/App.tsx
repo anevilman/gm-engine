@@ -385,7 +385,7 @@ export function App(props: { initial?: ClientState } = {}) {
                 }
               }}
               onSquare={(square, _client) => {
-                if (state.armed?.kind === "stride" || state.armed?.kind === "step") {
+                if (state.armed?.kind === "stride" || state.armed?.kind === "step" || state.armed?.kind === "crawl") {
                   send({
                     kind: "startActivity",
                     activity: state.armed.kind,
@@ -414,6 +414,15 @@ export function App(props: { initial?: ClientState } = {}) {
                 const actor = state.selectedId ?? currentTurnId(state.world!);
                 if (actor) {
                   send({ kind: "startActivity", activity: "step", actor, targets: [], params: { x: square.x, y: square.y } }).catch(
+                    (err: Error) => fail(err),
+                  );
+                }
+                dispatch({ type: "popover", popover: null });
+              }}
+              onCrawl={(square) => {
+                const actor = state.selectedId ?? currentTurnId(state.world!);
+                if (actor) {
+                  send({ kind: "startActivity", activity: "crawl", actor, targets: [], params: { x: square.x, y: square.y } }).catch(
                     (err: Error) => fail(err),
                   );
                 }
@@ -528,7 +537,7 @@ function BottomBar(props: {
   world: WorldState | null;
   selectedId: string | null;
   strikePick: { weapon: string; target: string; nonlethal?: boolean } | null;
-  onArm: (activity: "stride" | "step", actor: string) => void;
+  onArm: (activity: "stride" | "step" | "crawl", actor: string) => void;
   onStrikePick: (pick: { weapon: string; target: string; nonlethal?: boolean }) => void;
   onCommand: (command: Record<string, unknown>) => void;
   onSlash: (text: string) => void;
@@ -633,6 +642,11 @@ function BottomBar(props: {
         {byActivity.has("step") && actor ? (
           <button type="button" onClick={() => props.onArm("step", actor)}>
             Step
+          </button>
+        ) : null}
+        {byActivity.has("crawl") && actor ? (
+          <button type="button" onClick={() => props.onArm("crawl", actor)}>
+            Crawl
           </button>
         ) : null}
         {byActivity.has("stand") && actor ? (

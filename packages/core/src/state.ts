@@ -160,6 +160,8 @@ export const HookWhenSchema = z
       .optional(),
     allyTrait: z.string().min(1).optional(),
     adjacent: z.boolean().optional(),
+    activityTraits: z.array(z.string().min(1)).optional(),
+    notActivityKinds: z.array(z.string().min(1)).optional(),
   })
   .strict();
 
@@ -186,6 +188,12 @@ export const BeforeOpSchema = z.discriminatedUnion("op", [
       op: z.literal("reduceDamage"),
       by: z.union([z.number().finite(), z.literal("$value")]),
       type: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("forbid"),
+      reason: z.string().min(1),
     })
     .strict(),
 ]);

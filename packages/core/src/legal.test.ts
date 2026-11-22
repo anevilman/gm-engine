@@ -119,9 +119,12 @@ describe("legalCommands", () => {
     expect(kinds(state, a)).toEqual(expect.arrayContaining(["strike", "stride", "step", "end-turn", "power-attack"]));
     expect(strikeTargets(state, a)).toContain(b);
     expect(strikeWeapons(state, a)).toEqual(expect.arrayContaining(["dogslicer", "shortbow"]));
-    expect(offered.filter((cmd) => cmd.activity === "stride" || cmd.activity === "step").every((cmd) => cmd.needs === "square")).toBe(
-      true,
-    );
+    expect(
+      offered
+        .filter((cmd) => cmd.activity === "stride" || cmd.activity === "step" || cmd.activity === "crawl")
+        .every((cmd) => cmd.needs === "square"),
+    ).toBe(true);
+    expect(kinds(state, a)).not.toContain("crawl");
   });
 
   test("legal-excludes-dead-targets", () => {
@@ -234,9 +237,51 @@ describe("legalCommands", () => {
       "prone",
     );
     expect(kinds(prone.state, a)).toContain("stand");
+    expect(kinds(prone.state, a)).toContain("crawl");
     expect(kinds(prone.state, a)).not.toContain("drop-prone");
     expect(kinds(prone.state, a)).not.toContain("stride");
     expect(kinds(prone.state, a)).not.toContain("step");
+    const crawl = legalCommands(prone.state, a).find((cmd) => cmd.activity === "crawl");
+    expect(crawl?.needs).toBe("square");
+  });
+
+  test("legal-prone-is-subset-of-execute", () => {
+    const { state, a } = twoGoblins();
+    const prone = run(
+      state,
+      { kind: "override", inner: { kind: "setField", id: a, path: "fields.attributes", value: { prone: true } } },
+      "prone",
+    );
+    const offered = legalCommands(prone.state, a);
+    expect(offered.some((cmd) => cmd.activity === "crawl")).toBe(true);
+    expect(offered.some((cmd) => cmd.activity === "stand")).toBe(true);
+    expect(offered.some((cmd) => cmd.activity === "stride" || cmd.activity === "step")).toBe(false);
+    let n = 0;
+    for (const cmd of offered) {
+      const paramList =
+        cmd.needs === "square" ? [{ x: 0, y: 1 }] : cmd.params && cmd.params.length > 0 ? cmd.params : [undefined];
+      const sets = cmd.targetSets.length > 0 ? cmd.targetSets : [[]];
+      for (const params of paramList) {
+        for (const targets of sets) {
+          n += 1;
+          const result = execute(
+            structuredClone(prone.state),
+            env(
+              {
+                kind: "startActivity",
+                activity: cmd.activity,
+                actor: cmd.actor,
+                targets,
+                ...(params ? { params } : {}),
+              },
+              `prone${n}`,
+            ),
+          );
+          expect(result.ok).toBe(true);
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(0);
   });
 
   test("legal-is-data-driven", () => {

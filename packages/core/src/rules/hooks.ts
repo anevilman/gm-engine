@@ -1,4 +1,5 @@
 import { attributeNumber, hasAttribute, isCreature } from "../location.ts";
+import { getActivityRegistry } from "../registry.ts";
 import type { Hook, HookWhen, Step, WorldState } from "../types.ts";
 import { typeMatches } from "./damage-type.ts";
 import { gridDistanceFt, squareOf } from "./grid.ts";
@@ -43,6 +44,23 @@ function moverId(step: Step, actor: string): string {
 function stepTraits(step: Step): string[] {
   const traits = step.params["traits"];
   return Array.isArray(traits) ? traits.map(String) : [];
+}
+
+/** Activity kind a `startActivity` step is about to commit. Other steps have none. */
+function startedActivityKind(step: Step): string | undefined {
+  if (step.kind !== "startActivity") {
+    return undefined;
+  }
+  const kind = step.params["kind"];
+  return typeof kind === "string" && kind.length > 0 ? kind : undefined;
+}
+
+function activityTraitsOf(kind: string): string[] | undefined {
+  const def = getActivityRegistry<{ kind: string; traits?: string[] }>().get(kind);
+  if (!def) {
+    return undefined;
+  }
+  return def.traits ?? [];
 }
 
 function stepTargetId(step: Step): string | undefined {
@@ -261,6 +279,21 @@ export function whenMatches(
     }
     if (when.encounterSides.eq !== undefined && n !== when.encounterSides.eq) {
       return false;
+    }
+  }
+  if (when.activityTraits !== undefined || when.notActivityKinds !== undefined) {
+    const kind = startedActivityKind(args.step);
+    if (kind === undefined) {
+      return false;
+    }
+    if (when.notActivityKinds?.includes(kind)) {
+      return false;
+    }
+    if (when.activityTraits !== undefined && when.activityTraits.length > 0) {
+      const traits = activityTraitsOf(kind);
+      if (traits === undefined || !when.activityTraits.every((trait) => traits.includes(trait))) {
+        return false;
+      }
     }
   }
   return true;

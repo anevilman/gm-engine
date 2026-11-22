@@ -14,6 +14,17 @@ const hooks: Hook[] = [
     when: { attr: { slug: "prone", present: true } },
     mod: { slug: "off-guard", type: "circumstance", selector: "ac", value: -2 },
   },
+  {
+    kind: "before",
+    on: "startActivity",
+    reach: "map",
+    when: {
+      attr: { slug: "prone", present: true },
+      activityTraits: ["move"],
+      notActivityKinds: ["stand", "crawl"],
+    },
+    op: { op: "forbid", reason: "prone" },
+  },
 ];
 
 const prone: CoreRule = { slug: "prone", hooks };

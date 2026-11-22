@@ -58,7 +58,7 @@ Add `<kind>.step.ts` / `.command.ts` / `.hook.ts` / `.activity.ts`, `<op>.before
 - Engine writes go through `DraftWriter.engineSet(entityId, relPath, value, note)`; a pinned path is recorded as `skipped: [{path, reason:"pinned", note}]`. Pin paths prefix-match (`pathsConflict` strips a leading `fields.`).
 - Every rolling event patches `["rng"]` (PCG32) so fold never re-rolls; tests call `seedRng`.
 - Loop guards: 200 steps per action, depth 16 → `depthLimit`, nothing written.
-- CI is `workflow_dispatch` and `v*` tags only (no automatic run on push). Actions run on Node 24: `actions/checkout@v6`, `actions/upload-artifact@v7`, `oven-sh/setup-bun@v2`, `softprops/action-gh-release@v3`. The Windows job runs typecheck, lint, and the full test suite, then uploads `gm-engine.exe`.
+- CI is `workflow_dispatch` only (no automatic run on push or tags). Actions run on Node 24: `actions/checkout@v6`, `oven-sh/setup-bun@v2`. Linux and Windows jobs run checks only (Linux: check:registry, typecheck, lint, tests, licensing / denylist / import; Windows: check:registry, typecheck, lint, full tests). Builds are local only: `bun run build:win` → `dist/gm-engine.exe`. No CI artifacts or releases.
 - Windows setup: install Bun with `winget install Oven-sh.Bun`, then copy `bun.exe` to `bunx.exe` in the same folder (the winget package does not ship `bunx`). A new PowerShell may need the user Path refreshed. Line endings are LF (`* text=auto eol=lf` in `.gitattributes`).
 - The box has two gh accounts; `anevilman` must be active (`gh auth status`) and has the `workflow` scope needed to push `.github/workflows/*`.
 - Releases: `gh release create <tag> --prerelease --target <full 40-char SHA>`. No `zip` binary on the box; use Python `zipfile`.

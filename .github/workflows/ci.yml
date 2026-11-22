@@ -2,11 +2,9 @@ name: ci
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   linux:
@@ -47,50 +45,3 @@ jobs:
         run: bun run lint
       - name: Test
         run: bun test
-      - name: Build exe
-        run: bun run build:win
-      - name: Smoke test exe
-        shell: pwsh
-        run: |
-          $data = Join-Path $env:RUNNER_TEMP "gmdata"
-          New-Item -ItemType Directory -Force -Path $data | Out-Null
-          $port = 17777
-          $exe = Join-Path $pwd "dist/gm-engine.exe"
-          $out = Join-Path $env:RUNNER_TEMP "gm-engine.out.log"
-          $err = Join-Path $env:RUNNER_TEMP "gm-engine.err.log"
-          $proc = Start-Process -FilePath $exe -ArgumentList "--no-browser","--data-dir",$data,"--port",$port -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
-          try {
-            $ok = $false
-            for ($i = 0; $i -lt 30; $i++) {
-              Start-Sleep -Seconds 1
-              try {
-                $r = Invoke-WebRequest -Uri "http://127.0.0.1:$port/health" -UseBasicParsing
-                if ($r.StatusCode -eq 200) { $ok = $true; break }
-              } catch {}
-            }
-            if (-not $ok) {
-              Write-Host "--- stdout ---"
-              Get-Content $out -ErrorAction SilentlyContinue
-              Write-Host "--- stderr ---"
-              Get-Content $err -ErrorAction SilentlyContinue
-              throw "health check failed"
-            }
-            $body = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns" -Method POST
-            $sqlite = Join-Path (Join-Path (Join-Path $data "campaigns") $body.id) "campaign.sqlite"
-            if (-not (Test-Path $sqlite)) { throw "sqlite missing: $sqlite" }
-            $sayBody = '{"cmdId":"smoke1","source":"player","actor":{"kind":"player","playerId":"ci"},"visibility":"all","command":{"kind":"say","speaker":"gm","text":"smoke"}}'
-            $cmd = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns/$($body.id)/commands" -Method POST -Body $sayBody -ContentType "application/json"
-            if (-not $cmd.ok) { throw "say command failed" }
-            $events = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/campaigns/$($body.id)/events?after=0"
-            if (-not $events.events -or $events.events.Count -lt 1) { throw "events missing after say" }
-          } finally {
-            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
-          }
-      - uses: actions/upload-artifact@v7
-        with:
-          path: dist/gm-engine.exe
-          archive: false
-      - uses: softprops/action-gh-release@v3
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          files: dist/gm-engine.exe

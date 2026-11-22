@@ -28,7 +28,7 @@ export { creatureOf };
 const BLOCKED_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 const STAT_NOTE = /\d+\s*(hp|ac|dc)\b/gi;
 
-export const EDITABLE_MAP_KEYS = new Set(["name", "kind", "grid", "notes"]);
+export const EDITABLE_MAP_KEYS = new Set(["name", "kind", "grid", "background", "notes"]);
 
 export const NOT_OVERRIDABLE = new Set<Command["kind"]>([
   "startActivity",

@@ -49,12 +49,19 @@ export interface Notes {
   gm: string;
 }
 
+export interface MapBackground {
+  /** Bundled or served asset path, e.g. `/assets/placeholder-battlemap-cellar.jpg`. */
+  asset: string;
+}
+
 export interface MapNode {
   id: MapId;
   parentId: MapId | null;
   name: string;
   kind: MapKind;
   grid?: Grid;
+  /** Optional battlemap art, stretched under the grid. */
+  background?: MapBackground;
   notes: Notes;
   /** Effects on the map itself, including the World root. Old states normalize to []. */
   effects: EffectInstance[];
@@ -594,7 +601,7 @@ export type Command =
   | { kind: "narrate"; text: string }
   | { kind: "roll"; formula: string; label?: string; visibility?: "all" | "gm" }
   | { kind: "rollCheck"; entity: EntityId; stat: string; dc?: number; label?: string }
-  | { kind: "createMap"; parentId: MapId; name: string; mapKind: MapKind; grid?: Grid }
+  | { kind: "createMap"; parentId: MapId; name: string; mapKind: MapKind; grid?: Grid; background?: MapBackground }
   | { kind: "editMap"; mapId: MapId; patch: Patch[] }
   | { kind: "moveMap"; mapId: MapId; newParent: MapId }
   | {
@@ -653,7 +660,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [

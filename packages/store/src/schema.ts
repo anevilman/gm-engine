@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS maps (
   name TEXT NOT NULL,
   kind TEXT NOT NULL,
   grid TEXT,
+  background TEXT,
   notes TEXT NOT NULL,
   effects TEXT NOT NULL DEFAULT '[]'
 );

@@ -13,8 +13,33 @@ import {
 } from "@gm-engine/core";
 import type { ServerWebSocket } from "bun";
 import { createHub, type WsData } from "./hub.ts";
+import cellarJpgPath from "../../web/assets/placeholder-battlemap-cellar.jpg" with { type: "file" };
 import { renderHomepage } from "./html.ts";
 import { CampaignRegistry } from "./registry.ts";
+
+const BUNDLED_ASSETS: Record<string, { path: string; type: string }> = {
+  "/assets/placeholder-battlemap-cellar.jpg": { path: cellarJpgPath, type: "image/jpeg" },
+};
+
+const bundledBodies = new Map<string, ArrayBuffer>();
+
+async function bundledAssetResponse(pathname: string): Promise<Response | undefined> {
+  const asset = BUNDLED_ASSETS[pathname];
+  if (!asset) {
+    return undefined;
+  }
+  let body = bundledBodies.get(pathname);
+  if (!body) {
+    body = await Bun.file(asset.path).arrayBuffer();
+    bundledBodies.set(pathname, body);
+  }
+  return new Response(body, {
+    headers: {
+      "content-type": asset.type,
+      "cache-control": "public, max-age=31536000, immutable",
+    },
+  });
+}
 
 const CreateCampaignBody = z
   .object({
@@ -102,6 +127,12 @@ export function createApp(opts: HandlerOpts) {
     }
     if (req.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, version: opts.version, dataDir: opts.dataDir });
+    }
+    if (req.method === "GET") {
+      const asset = await bundledAssetResponse(url.pathname);
+      if (asset) {
+        return asset;
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/notice") {
       return json({ text: opts.noticeText });

@@ -124,6 +124,7 @@ a { color: var(--accent); }
 .map-wrap { padding: 0.5rem; position: relative; }
 .map-head { display: flex; justify-content: space-between; align-items: center; }
 svg.grid { width: 100%; height: auto; background: #10131a; border: 1px solid var(--line); }
+svg.grid.has-art { background: #07080c; }
 .popover {
   position: absolute;
   background: var(--panel);

@@ -81,6 +81,15 @@ function ingest(existing: WireEvent[], incoming: WireEvent[]): WireEvent[] {
 let toastN = 0;
 let rejectN = 0;
 
+function mapAfterWorld(prev: ClientState, world: WorldState): string {
+  const next = world.encounter?.mapId;
+  const prevEncounter = prev.world?.encounter?.mapId;
+  if (next && next !== prevEncounter) {
+    return next;
+  }
+  return prev.currentMapId;
+}
+
 export function reduce(state: ClientState, action: ClientAction): ClientState {
   switch (action.type) {
     case "campaigns":
@@ -91,7 +100,7 @@ export function reduce(state: ClientState, action: ClientAction): ClientState {
         campaignId: action.id,
         world: action.world,
         events: ingest([], action.events),
-        currentMapId: action.world.encounter?.mapId ?? state.currentMapId,
+        currentMapId: action.world.encounter?.mapId ?? (action.world.maps[state.currentMapId] ? state.currentMapId : "world"),
         selectedId: null,
         legal: [],
         rejects: [],
@@ -100,11 +109,11 @@ export function reduce(state: ClientState, action: ClientAction): ClientState {
         status: `Opened ${action.id}`,
       };
     case "world":
-      return { ...state, world: action.world };
+      return { ...state, world: action.world, currentMapId: mapAfterWorld(state, action.world) };
     case "events":
       return { ...state, events: ingest(state.events, action.events) };
     case "resync":
-      return { ...state, world: action.world, events: ingest([], action.events) };
+      return { ...state, world: action.world, events: ingest([], action.events), currentMapId: mapAfterWorld(state, action.world) };
     case "select":
       return { ...state, selectedId: action.id };
     case "map":

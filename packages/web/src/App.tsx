@@ -19,6 +19,11 @@ import { MapPane } from "./components/MapPane.tsx";
 import { actionsOf, breadcrumb, currentTurnId, isCreature } from "./creature.ts";
 import type { Drawer, Entity, LegalCommand, WorldState } from "./model.ts";
 import { projectFeed } from "./projection.ts";
+import {
+  goblinCellarCreateMap,
+  goblinCellarSpawn,
+  goblinCellarStartEncounter,
+} from "../../core/src/demos/goblin-cellar-fight.ts";
 import { initialClient, reduce, type ClientState } from "./reducer.ts";
 import { openCampaignSocket, type CampaignSocket } from "./socket.ts";
 
@@ -120,12 +125,12 @@ export function App(props: { initial?: ClientState } = {}) {
     dispatch({ type: "reject", text: `reject ${text}` });
   }
 
-  async function send(command: Record<string, unknown>) {
-    if (!state.campaignId) {
+  async function send(command: Record<string, unknown>, campaignId = state.campaignId): Promise<CommandResult | undefined> {
+    if (!campaignId) {
       throw new Error("open a campaign first");
     }
     try {
-      const result = await postCommand(state.campaignId, {
+      const result = await postCommand(campaignId, {
         cmdId: nextCmdId(),
         source: "player",
         actor: { kind: "player", playerId: state.playerId },
@@ -134,10 +139,10 @@ export function App(props: { initial?: ClientState } = {}) {
       });
       if (!result.ok) {
         fail(result.detail, result);
-        return;
+        return result;
       }
       if (result.resync) {
-        const [world, log] = await Promise.all([getState(state.campaignId), getEvents(state.campaignId, 0)]);
+        const [world, log] = await Promise.all([getState(campaignId), getEvents(campaignId, 0)]);
         dispatch({ type: "resync", world, events: log.events });
       } else {
         if (result.state) {
@@ -148,6 +153,32 @@ export function App(props: { initial?: ClientState } = {}) {
         }
       }
       dispatch({ type: "status", text: (result.warnings ?? []).join("; ") || `ok ${String(command["kind"])}` });
+      return result;
+    } catch (err) {
+      fail(err);
+      return undefined;
+    }
+  }
+
+  async function loadGoblinCellarDemo() {
+    try {
+      const created = await createCampaign("Goblin cellar");
+      const list = await listCampaigns();
+      dispatch({ type: "campaigns", campaigns: list.campaigns });
+      await open(created.id);
+      const mapResult = await send(goblinCellarCreateMap(), created.id);
+      const cellar = mapResult?.state ? Object.values(mapResult.state.maps).find((map) => map.name === "Cellar" && map.background) : undefined;
+      if (!mapResult?.ok || !cellar) {
+        return;
+      }
+      const first = await send(goblinCellarSpawn(cellar.id, 0), created.id);
+      const second = await send(goblinCellarSpawn(cellar.id, 1), created.id);
+      const a = first?.state ? Object.values(first.state.entities).find((entity) => entity.name === "Goblin A") : undefined;
+      const b = second?.state ? Object.values(second.state.entities).find((entity) => entity.name === "Goblin B") : undefined;
+      if (!first?.ok || !second?.ok || !a || !b) {
+        return;
+      }
+      await send(goblinCellarStartEncounter(cellar.id, [a.id, b.id]), created.id);
     } catch (err) {
       fail(err);
     }
@@ -233,6 +264,15 @@ export function App(props: { initial?: ClientState } = {}) {
         </button>
         {menuOpen ? (
           <div className="popover" style={{ right: 8, top: 36, left: "auto" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                loadGoblinCellarDemo().catch((err: Error) => fail(err));
+              }}
+            >
+              Load demo: goblin cellar fight
+            </button>
             {(["log", "maps", "spawn", "legal", "settings"] as Drawer[]).map((drawer) => (
               <button
                 key={drawer}

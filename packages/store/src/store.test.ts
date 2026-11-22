@@ -271,4 +271,32 @@ describe("campaign store", () => {
     expect(live.maps["world"]?.kind).toBe("region");
     store.close();
   });
+
+  test("map background persists across reopen", () => {
+    const { store, dir } = open();
+    const created = store.apply(
+      player(
+        {
+          kind: "createMap",
+          parentId: "world",
+          name: "Cellar",
+          mapKind: "battlemap",
+          grid: { cols: 4, rows: 4, squareFt: 5, blocked: [] },
+          background: { asset: "/assets/placeholder-battlemap-cellar.jpg" },
+        },
+        "cellar",
+      ),
+    );
+    expect(created.ok).toBe(true);
+    if (created.ok) {
+      expect(created.state.maps["map_cellar"]?.background).toEqual({ asset: "/assets/placeholder-battlemap-cellar.jpg" });
+    }
+    store.close();
+    const reopened = CampaignStore.open(dir, "camp");
+    expect(reopened.getState().maps["map_cellar"]?.background).toEqual({
+      asset: "/assets/placeholder-battlemap-cellar.jpg",
+    });
+    expect(canonicalJson(reopened.getState())).toBe(canonicalJson(reopened.readLive()));
+    reopened.close();
+  });
 });

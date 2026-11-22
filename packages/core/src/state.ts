@@ -52,6 +52,16 @@ export const NotesSchema = z
   })
   .strict();
 
+export const MapBackgroundSchema = z
+  .object({
+    asset: z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/^\/assets\/[A-Za-z0-9][A-Za-z0-9._-]*\.(jpg|jpeg|png|webp)$/, "asset must be an /assets/ image path"),
+  })
+  .strict();
+
 export const LocationSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -511,6 +521,7 @@ export const MapNodeSchema = z
     name: z.string().min(1),
     kind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
+    background: MapBackgroundSchema.optional(),
     notes: NotesSchema,
     effects: z.array(EffectInstanceSchema).default([]),
   })

@@ -22,6 +22,7 @@ export default defineCommand({
         kind: command.mapKind,
         notes: emptyNotes(),
         ...(command.grid ? { grid: command.grid } : {}),
+        ...(command.background ? { background: command.background } : {}),
       };
       const checked = validateMapNode(node);
       if (!checked.ok) {

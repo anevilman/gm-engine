@@ -53,6 +53,8 @@ export function MapPane(props: {
   const size = Math.max(12, Math.min(28, Math.floor(380 / Math.max(cols, rows))));
   const width = cols * size;
   const height = rows * size;
+  const background = map.background?.asset;
+  const line = background ? "rgba(255,255,255,0.28)" : "#2c3344";
   return (
     <div className="map-wrap">
       <div className="map-head">
@@ -62,7 +64,7 @@ export function MapPane(props: {
         </button>
       </div>
       <svg
-        className="grid"
+        className={background ? "grid has-art" : "grid"}
         viewBox={`0 0 ${width} ${height}`}
         onClick={(ev) => {
           const svg = ev.currentTarget;
@@ -80,6 +82,9 @@ export function MapPane(props: {
           props.onSquare({ x, y }, { x: ev.clientX, y: ev.clientY });
         }}
       >
+        {background ? (
+          <image href={background} x={0} y={0} width={width} height={height} preserveAspectRatio="none" />
+        ) : null}
         {Array.from({ length: rows }, (_, y) =>
           Array.from({ length: cols }, (__, x) => (
             <rect
@@ -88,12 +93,25 @@ export function MapPane(props: {
               y={y * size}
               width={size}
               height={size}
-              fill={blockedSet.has(`${x},${y}`) ? "#2a2030" : "#151924"}
-              stroke="#2c3344"
-              strokeWidth="1"
+              fill={
+                background
+                  ? blockedSet.has(`${x},${y}`)
+                    ? "rgba(0,0,0,0.22)"
+                    : "transparent"
+                  : blockedSet.has(`${x},${y}`)
+                    ? "#2a2030"
+                    : "#151924"
+              }
+              stroke="none"
             />
           )),
         )}
+        {Array.from({ length: cols + 1 }, (_, x) => (
+          <line key={`v${x}`} x1={x * size} y1={0} x2={x * size} y2={height} stroke={line} strokeWidth="1" />
+        ))}
+        {Array.from({ length: rows + 1 }, (_, y) => (
+          <line key={`h${y}`} x1={0} y1={y * size} x2={width} y2={y * size} stroke={line} strokeWidth="1" />
+        ))}
         {tokens.map((entity) => (
           <Token key={entity.id} entity={entity} size={size} current={entity.id === turn} selected={entity.id === props.selectedId} />
         ))}
@@ -127,18 +145,31 @@ function Token(props: { entity: Entity; size: number; current: boolean; selected
   const cy = y * props.size + props.size / 2;
   const r = props.size * 0.38;
   const dead = isCreature(props.entity) && isDead(props.entity);
+  const color = dead ? "#9aa3b2" : sideColor(props.entity.fields.side);
+  const labelSize = Math.max(8, props.size * 0.38);
   return (
     <g className={dead ? "token dead" : "token"}>
       {props.current ? <circle cx={cx} cy={cy} r={r + 3} fill="none" stroke={props.selected ? "#fff" : "#8ec8ff"} strokeWidth="2" /> : null}
-      <circle cx={cx} cy={cy} r={r} fill={dead ? "#555" : sideColor(props.entity.fields.side)} stroke={props.selected ? "#fff" : "#000"} />
-      <text x={cx} y={cy + 3} textAnchor="middle" fontSize={Math.max(8, props.size * 0.4)} fill="#111">
-        {initials(props.entity.name)}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill="rgba(8,10,14,0.62)"
+        stroke={props.selected ? "#fff" : color}
+        strokeWidth={Math.max(2, props.size * 0.1)}
+      />
+      <text
+        x={cx}
+        y={cy + labelSize * 0.35}
+        textAnchor="middle"
+        fontSize={labelSize}
+        fill="#fff"
+        stroke="#000"
+        strokeWidth="0.7"
+        paintOrder="stroke"
+      >
+        {dead ? "✕" : initials(props.entity.name)}
       </text>
-      {dead ? (
-        <text x={cx} y={cy + 3} textAnchor="middle" fontSize={Math.max(8, props.size * 0.45)} fill="#111">
-          ✕
-        </text>
-      ) : null}
     </g>
   );
 }

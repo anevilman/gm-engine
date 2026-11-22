@@ -166,12 +166,13 @@ export class CampaignStore {
   readLive(): WorldState {
     const campaign = this.campaignRow();
     const maps: Record<string, MapNode> = {};
-    const mapRows = this.db.query("SELECT id, parent_id, name, kind, grid, notes, effects FROM maps").all() as {
+    const mapRows = this.db.query("SELECT id, parent_id, name, kind, grid, background, notes, effects FROM maps").all() as {
       id: string;
       parent_id: string | null;
       name: string;
       kind: MapNode["kind"];
       grid: string | null;
+      background: string | null;
       notes: string;
       effects: string | null;
     }[];
@@ -186,6 +187,9 @@ export class CampaignStore {
       };
       if (row.grid !== null) {
         node.grid = JSON.parse(row.grid) as MapNode["grid"];
+      }
+      if (row.background !== null) {
+        node.background = JSON.parse(row.background) as MapNode["background"];
       }
       maps[row.id] = node;
     }
@@ -411,7 +415,7 @@ export class CampaignStore {
       ],
     );
     const insertMap = this.db.query(
-      "INSERT INTO maps (id, parent_id, name, kind, grid, notes, effects) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO maps (id, parent_id, name, kind, grid, background, notes, effects) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
     for (const map of Object.values(state.maps)) {
       insertMap.run(
@@ -420,6 +424,7 @@ export class CampaignStore {
         map.name,
         map.kind,
         map.grid ? JSON.stringify(map.grid) : null,
+        map.background ? JSON.stringify(map.background) : null,
         JSON.stringify(map.notes),
         JSON.stringify(map.effects ?? []),
       );

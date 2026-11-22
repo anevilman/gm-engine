@@ -72,6 +72,7 @@ export type MapNode = {
   name: string;
   kind: string;
   grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
+  background?: { asset: string };
   notes: { public: string; gm: string };
   effects: { id: string; slug: string }[];
 };

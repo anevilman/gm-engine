@@ -78,4 +78,15 @@ describe("http handler", () => {
     expect(existsSync(body.path)).toBe(true);
     expect(body.path.endsWith("campaign.sqlite")).toBe(true);
   });
+
+  test("GET /assets/placeholder-battlemap-cellar.jpg serves the bundled map art", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const res = await handlerFor(tmp)(new Request("http://127.0.0.1/assets/placeholder-battlemap-cellar.jpg"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(bytes.length).toBeGreaterThan(1000);
+    expect(bytes[0]).toBe(0xff);
+    expect(bytes[1]).toBe(0xd8);
+  });
 });

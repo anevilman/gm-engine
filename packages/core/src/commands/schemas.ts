@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { parseFormula } from "../rules/dice.ts";
-import { EffectBodySchema, GridSchema, LocationSchema, StepAtomSchema, zodDetail } from "../state.ts";
+import { EffectBodySchema, GridSchema, LocationSchema, MapBackgroundSchema, StepAtomSchema, zodDetail } from "../state.ts";
 import { MAP_KINDS, type Command, type CommandEnvelope } from "../types.ts";
 
 const IdSchema = z.string().min(1);
@@ -123,6 +123,7 @@ export const CreateMapCommandSchema = z
     name: z.string().min(1).max(200),
     mapKind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
+    background: MapBackgroundSchema.optional(),
   })
   .strict();
 

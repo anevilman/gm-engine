@@ -14,6 +14,13 @@ export {
 } from "./commands/index.ts";
 export { ClientUpSchema, ServerDownSchema, parseClientUp, parseServerDown } from "./protocol.ts";
 export type { ClientUp, ServerDown } from "./protocol.ts";
+export {
+  createEngineTrace,
+  engineTracesCreated,
+  resetEngineTracesCreated,
+  TraceEntrySchema,
+} from "./trace.ts";
+export type { Trace, TraceEntry } from "./trace.ts";
 export { applyDamage, execute } from "./execute.ts";
 export type { ExecuteOptions } from "./execute.ts";
 export { legalCommands } from "./legal.ts";

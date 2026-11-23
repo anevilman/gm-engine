@@ -13,6 +13,8 @@ describe("websocket protocol zod", () => {
   test("accepts valid up messages", () => {
     expect(ClientUpSchema.safeParse({ type: "sync", after: 0 }).success).toBe(true);
     expect(ClientUpSchema.safeParse({ type: "command", envelope }).success).toBe(true);
+    expect(ClientUpSchema.safeParse({ type: "debug", enabled: true }).success).toBe(true);
+    expect(ClientUpSchema.safeParse({ type: "debug", enabled: false }).success).toBe(true);
   });
 
   test("rejects invalid up messages", () => {
@@ -21,6 +23,7 @@ describe("websocket protocol zod", () => {
     expect(ClientUpSchema.safeParse({ type: "command" }).success).toBe(false);
     expect(ClientUpSchema.safeParse({ type: "events", events: [] }).success).toBe(false);
     expect(ClientUpSchema.safeParse({ type: "resync" }).success).toBe(false);
+    expect(ClientUpSchema.safeParse({ type: "debug" }).success).toBe(false);
     expect(
       ClientUpSchema.safeParse({
         type: "command",
@@ -48,6 +51,15 @@ describe("websocket protocol zod", () => {
       }).success,
     ).toBe(true);
     expect(ServerDownSchema.safeParse({ type: "error", detail: "bad json" }).success).toBe(true);
+    expect(
+      ServerDownSchema.safeParse({
+        type: "trace",
+        commandId: "c1",
+        source: "player",
+        ok: false,
+        entries: [{ kind: "reject", reason: "invariant", detail: "prone" }],
+      }).success,
+    ).toBe(true);
   });
 
   test("rejects invalid down messages", () => {
@@ -56,5 +68,6 @@ describe("websocket protocol zod", () => {
     expect(ServerDownSchema.safeParse({ type: "error" }).success).toBe(false);
     expect(ServerDownSchema.safeParse({ type: "sync", after: 0 }).success).toBe(false);
     expect(ServerDownSchema.safeParse({ type: "result", cmdId: "c1" }).success).toBe(false);
+    expect(ServerDownSchema.safeParse({ type: "trace", commandId: "c1", ok: false }).success).toBe(false);
   });
 });

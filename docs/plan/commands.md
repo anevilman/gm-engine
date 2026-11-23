@@ -65,5 +65,7 @@ export default defineCommand({
 ## Clients
 The debug page, the CLI and server/API tests send canonical payloads (`startActivity`, `resolveDecision`, `cancelAction`) or canonical slash text, through the same registry parser.
 
+The play UI WebSocket also carries a per-connection debug preference. The client sends `{ type: "debug", enabled: boolean }`. That message does not enter `execute` and does not change rules or the campaign. When at least one connection on the campaign has debug enabled, the server builds an engine trace for each command and sends `{ type: "trace", commandId, source, ok, entries }` only to those connections, after the command result and the `events` or `resync` frame. Other connections stay on the event stream. The trace is not written to the event log.
+
 ## Adding a command kind
 Add `commands/<kind>.command.ts` (handler, optional `slash`, optional `steps`), the schema in `commands/schemas.ts`, the kind in the `Command` union and `COMMAND_KINDS`, a policy entry, then `bun run gen:registry`.

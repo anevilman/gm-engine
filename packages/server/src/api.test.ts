@@ -3,6 +3,7 @@ import { installTestFixtures, restoreTestFixtures } from "../../core/src/__fixtu
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { engineTracesCreated, resetEngineTracesCreated } from "@gm-engine/core";
 import { createApp, createHandler } from "./handler.ts";
 
 const notice = "NOTICE LINE FOR TEST";
@@ -586,6 +587,140 @@ describe("campaign command API", () => {
       });
       expect((await a.next()).type).toBe("resync");
       expect((await b.next()).type).toBe("resync");
+      a.ws.close();
+      b.ws.close();
+    } finally {
+      server.stop(true);
+      app.close();
+    }
+  });
+
+  test("traces go only to sockets that enabled debug", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-debug-"));
+    const app = createApp({
+      dataDir: tmp,
+      version: "0.0.0",
+      homepageHtml: homepage,
+      debugHtml,
+      noticeText: notice,
+    });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, bunServer) => app.fetch(req, bunServer),
+      websocket: app.websocket,
+    });
+    type Msg = { type?: string; commandId?: string; ok?: boolean; events?: { seq: number }[] };
+    function watch(id: string) {
+      const messages: Msg[] = [];
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/api/campaigns/${id}/ws`);
+      ws.onmessage = (ev) => {
+        messages.push(JSON.parse(String(ev.data)) as Msg);
+      };
+      async function until(pred: () => boolean, ms = 1500) {
+        const start = Date.now();
+        while (!pred()) {
+          if (Date.now() - start > ms) {
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      }
+      return { ws, messages, until };
+    }
+    try {
+      const created = (await (
+        await fetch(`http://127.0.0.1:${server.port}/api/campaigns`, { method: "POST", body: JSON.stringify({ name: "Debug" }) })
+      ).json()) as { id: string };
+      const a = watch(created.id);
+      const b = watch(created.id);
+      await Promise.all([
+        new Promise<void>((resolve, reject) => {
+          a.ws.addEventListener("open", () => resolve());
+          a.ws.addEventListener("error", () => reject(new Error("a failed")));
+        }),
+        new Promise<void>((resolve, reject) => {
+          b.ws.addEventListener("open", () => resolve());
+          b.ws.addEventListener("error", () => reject(new Error("b failed")));
+        }),
+      ]);
+      a.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      b.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      await a.until(() => a.messages.some((message) => message.type === "events"));
+      await b.until(() => b.messages.some((message) => message.type === "events"));
+
+      resetEngineTracesCreated();
+      a.messages.length = 0;
+      b.messages.length = 0;
+      const quiet = await fetch(`http://127.0.0.1:${server.port}/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(envelope({ kind: "say", speaker: "gm", text: "quiet" }, "quiet")),
+      });
+      expect(quiet.status).toBe(200);
+      await a.until(() => a.messages.some((message) => message.type === "events"));
+      await b.until(() => b.messages.some((message) => message.type === "events"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(a.messages.some((message) => message.type === "trace")).toBe(false);
+      expect(b.messages.some((message) => message.type === "trace")).toBe(false);
+      expect(engineTracesCreated()).toBe(0);
+
+      const armed = a.messages.length;
+      a.ws.send(JSON.stringify({ type: "debug", enabled: true }));
+      a.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      await a.until(() => a.messages.length > armed);
+      resetEngineTracesCreated();
+      a.messages.length = 0;
+      b.messages.length = 0;
+      const loud = await fetch(`http://127.0.0.1:${server.port}/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(envelope({ kind: "say", speaker: "gm", text: "loud" }, "loud")),
+      });
+      expect(loud.status).toBe(200);
+      await a.until(() => a.messages.some((message) => message.type === "trace"));
+      await b.until(() => b.messages.some((message) => message.type === "events"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(b.messages.some((message) => message.type === "trace")).toBe(false);
+      expect(engineTracesCreated()).toBe(1);
+      const trace = a.messages.find((message) => message.type === "trace");
+      expect(trace?.commandId).toBe("loud");
+      expect(trace?.ok).toBe(true);
+
+      const disarmed = a.messages.length;
+      a.ws.send(JSON.stringify({ type: "debug", enabled: false }));
+      a.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      await a.until(() => a.messages.length > disarmed);
+      resetEngineTracesCreated();
+      a.messages.length = 0;
+      b.messages.length = 0;
+      const stopped = await fetch(`http://127.0.0.1:${server.port}/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(envelope({ kind: "say", speaker: "gm", text: "stopped" }, "stopped")),
+      });
+      expect(stopped.status).toBe(200);
+      await a.until(() => a.messages.some((message) => message.type === "events"));
+      await b.until(() => b.messages.some((message) => message.type === "events"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(a.messages.some((message) => message.type === "trace")).toBe(false);
+      expect(b.messages.some((message) => message.type === "trace")).toBe(false);
+      expect(engineTracesCreated()).toBe(0);
+
+      const again = a.messages.length;
+      a.ws.send(JSON.stringify({ type: "debug", enabled: true }));
+      a.ws.send(JSON.stringify({ type: "sync", after: 0 }));
+      await a.until(() => a.messages.length > again);
+      resetEngineTracesCreated();
+      a.messages.length = 0;
+      b.messages.length = 0;
+      a.ws.send(JSON.stringify({ type: "command", envelope: envelope({ kind: "say", speaker: "gm", text: "from-a" }, "froma") }));
+      await a.until(() => a.messages.some((message) => message.type === "trace"));
+      await b.until(() => b.messages.some((message) => message.type === "events"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(a.messages.map((message) => message.type)).toEqual(["result", "events", "trace"]);
+      expect(b.messages.some((message) => message.type === "trace")).toBe(false);
+      expect(engineTracesCreated()).toBe(1);
       a.ws.close();
       b.ws.close();
     } finally {

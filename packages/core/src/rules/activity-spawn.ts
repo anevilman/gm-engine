@@ -1,4 +1,5 @@
 import type { DraftWriter } from "../draft.ts";
+import { tracing } from "../trace.ts";
 import { resolveMapId } from "../location.ts";
 import { WORLD_MAP_ID, type ActivityEntity, type ActivityFields, type ActivityKind, type RejectReason } from "../types.ts";
 import { activityOf, type ActivityDef } from "./activity-def.ts";
@@ -72,7 +73,7 @@ export function spawnChildActivity(
   if (!def) {
     return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
   }
-  const forbidden = forbidReason(ctx.writer.working, args.actor, activityStartStep(args.kind, args.actor, args.targets));
+  const forbidden = forbidReason(ctx.writer.working, args.actor, activityStartStep(args.kind, args.actor, args.targets), ctx.session.trace);
   if (forbidden) {
     return { ok: false, reason: "invariant", detail: forbidden };
   }
@@ -93,6 +94,9 @@ export function spawnChildActivity(
     params: args.params,
   });
   ctx.writer.set(["entities", id], entity);
+  if (ctx.session.trace !== undefined && tracing(ctx.session.trace)) {
+    ctx.session.trace.record({ kind: "activity", phase: "start", activity: String(args.kind), actor: args.actor, id });
+  }
   ctx.writer.engineSet(args.parent, "fields", { ...parent.fields, status: "waiting" }, "activity pinned, waiting not set");
   return { ok: true, activityId: id };
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CommandEnvelopeSchema } from "./commands/schemas.ts";
+import { TraceEntrySchema } from "./trace.ts";
 
 /** Client → server WebSocket messages. */
 export const ClientUpSchema = z.discriminatedUnion("type", [
@@ -13,6 +14,12 @@ export const ClientUpSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("sync"),
       after: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("debug"),
+      enabled: z.boolean(),
     })
     .strict(),
 ]);
@@ -62,6 +69,15 @@ export const ServerDownSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("error"),
       detail: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("trace"),
+      commandId: z.string().min(1),
+      source: z.string().min(1),
+      ok: z.boolean(),
+      entries: z.array(TraceEntrySchema),
     })
     .strict(),
 ]);

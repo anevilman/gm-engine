@@ -19,6 +19,7 @@ import { activityOf } from "./activity-def.ts";
 import { gridDistanceFt, rangeIncrementCount, squareOf } from "./grid.ts";
 import { involvedIds, whenMatches } from "./hooks.ts";
 import { collectHooks } from "./scope.ts";
+import { tracing, type Trace } from "../trace.ts";
 
 interface ResolvedMod {
   slug: string;
@@ -310,7 +311,7 @@ function pickBest(
  * `flat` (base 0, no modifier selectors), or `dc:<stat>` (10 + the check,
  * using all-dcs not all-checks).
  */
-export function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat {
+export function effective(state: WorldState, id: EntityId, stat: string, trace?: Trace): EffectiveStat {
   const entity = state.entities[id];
   if (!entity || !isCreature(entity)) {
     return { stat, base: 0, value: 0, applied: [], ignored: [] };
@@ -322,6 +323,15 @@ export function effective(state: WorldState, id: EntityId, stat: string): Effect
   // `dc:spell` stores the actual DC (e.g. 17), not a bonus that needs +10.
   const addTen = dc && inner !== "ac" && inner !== "spell" && inner !== "flat";
   const value = (addTen ? 10 + base : base) + bonus;
+  if (trace !== undefined && tracing(trace)) {
+    trace.record({
+      kind: "modifiers",
+      stat,
+      total: value,
+      applied: applied.map((mod) => ({ slug: mod.slug, type: mod.type, value: mod.value })),
+      suppressed: ignored.map((mod) => ({ slug: mod.slug, type: mod.type, value: mod.value, why: mod.why })),
+    });
+  }
   return { stat, base: addTen ? 10 + base : base, value, applied, ignored };
 }
 
@@ -332,6 +342,7 @@ export function collectStepModifiers(
   who: string,
   stat: string,
   activityId?: string,
+  trace?: Trace,
 ): Modifier[] {
   const entity = state.entities[who];
   if (!entity || !isCreature(entity)) {
@@ -368,8 +379,17 @@ export function collectStepModifiers(
     }
     resolved.push(mod);
   }
-  const { applied } = stack(resolved);
-  return applied.map((mod) => {
+  const stacked = stack(resolved);
+  if (trace !== undefined && resolved.length > 0 && tracing(trace)) {
+    trace.record({
+      kind: "modifiers",
+      stat,
+      total: stacked.applied.reduce((sum, mod) => sum + mod.value, 0),
+      applied: stacked.applied.map((mod) => ({ slug: mod.slug, type: mod.type, value: mod.value })),
+      suppressed: stacked.ignored.map((mod) => ({ slug: mod.slug, type: mod.type, value: mod.value, why: mod.why })),
+    });
+  }
+  return stacked.applied.map((mod) => {
     const src = resolved.find((row) => row.slug === mod.slug && row.value === mod.value);
     return {
       slug: mod.slug,

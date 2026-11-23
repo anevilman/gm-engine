@@ -5,6 +5,7 @@ import {
   ACTIVITY_KINDS,
   effective,
   isCreature,
+  createEngineTrace,
   legalCommands,
   parseClientUp,
   parseEnvelope,
@@ -224,7 +225,7 @@ export function createApp(opts: HandlerOpts) {
       if (!isOriginAllowed(req, originPolicy)) {
         return json({ ok: false, error: "origin not allowed" }, 403);
       }
-      const upgraded = server.upgrade(req, { data: { campaignId: route.id } });
+      const upgraded = server.upgrade(req, { data: { campaignId: route.id, debug: false } });
       if (!upgraded) {
         return new Response("WebSocket upgrade failed", { status: 400 });
       }
@@ -310,13 +311,9 @@ export function createApp(opts: HandlerOpts) {
         visibility: "all" as const,
         command: parsed.command,
       };
-      const result = store.apply(envelope);
-      if (result.ok && result.resync) {
-        hub.publish(route.id, { type: "resync" });
-      } else if (result.ok) {
-        hub.publish(route.id, { type: "events", events: result.events });
-      }
-      return json(result, result.ok ? 200 : 400);
+      const applied = applyLive(route.id, store, envelope);
+      publishCommand(route.id, applied);
+      return json(applied.result, applied.result.ok ? 200 : 400);
     }
     if (req.method === "POST" && route.tail === "/commands") {
       const body = await readOptionalObject(req);
@@ -330,16 +327,46 @@ export function createApp(opts: HandlerOpts) {
       if (parsed.envelope.source !== "player") {
         return json({ ok: false, reason: "schema", detail: "only player commands are accepted" }, 403);
       }
-      const result = store.apply(parsed.envelope);
-      if (result.ok && result.resync) {
-        hub.publish(route.id, { type: "resync" });
-      } else if (result.ok) {
-        hub.publish(route.id, { type: "events", events: result.events });
-      }
-      return json(result, result.ok ? 200 : 400);
+      const applied = applyLive(route.id, store, parsed.envelope);
+      publishCommand(route.id, applied);
+      return json(applied.result, applied.result.ok ? 200 : 400);
     }
     return new Response("Not Found", { status: 404 });
   };
+
+  function applyLive(campaignId: string, store: CampaignStore, input: unknown): { result: ReturnType<CampaignStore["apply"]>; trace?: Record<string, unknown> } {
+    const debugOn = hub.anyDebug(campaignId);
+    const collector = debugOn ? createEngineTrace() : undefined;
+    const result = collector ? store.apply(input, { trace: collector.trace }) : store.apply(input);
+    if (!collector || !input || typeof input !== "object") {
+      return { result };
+    }
+    const meta = input as { cmdId?: unknown; source?: unknown };
+    if (typeof meta.cmdId !== "string" || meta.cmdId.length === 0) {
+      return { result };
+    }
+    return {
+      result,
+      trace: {
+        type: "trace",
+        commandId: meta.cmdId,
+        source: typeof meta.source === "string" && meta.source.length > 0 ? meta.source : "player",
+        ok: result.ok,
+        entries: collector.entries,
+      },
+    };
+  }
+
+  function publishCommand(campaignId: string, applied: { result: ReturnType<CampaignStore["apply"]>; trace?: Record<string, unknown> }) {
+    if (applied.result.ok && applied.result.resync) {
+      hub.publish(campaignId, { type: "resync" });
+    } else if (applied.result.ok) {
+      hub.publish(campaignId, { type: "events", events: applied.result.events });
+    }
+    if (applied.trace) {
+      hub.publishDebug(campaignId, applied.trace);
+    }
+  }
 
   const websocket = {
     open(ws: ServerWebSocket<WsData>) {
@@ -372,6 +399,10 @@ export function createApp(opts: HandlerOpts) {
         ws.send(JSON.stringify({ type: "resync" }));
         return;
       }
+      if (up.message.type === "debug") {
+        ws.data.debug = up.message.enabled;
+        return;
+      }
       if (up.message.type === "sync") {
         const version = store.getState().version;
         if (up.message.after > version) {
@@ -392,13 +423,10 @@ export function createApp(opts: HandlerOpts) {
         );
         return;
       }
-      const result = store.apply(envelope);
+      const applied = applyLive(ws.data.campaignId, store, envelope);
+      const result = applied.result;
       ws.send(JSON.stringify({ type: "result", cmdId: envelope.cmdId, result }));
-      if (result.ok && result.resync) {
-        hub.publish(ws.data.campaignId, { type: "resync" });
-      } else if (result.ok) {
-        hub.publish(ws.data.campaignId, { type: "events", events: result.events });
-      }
+      publishCommand(ws.data.campaignId, applied);
     },
     close(ws: ServerWebSocket<WsData>) {
       hub.remove(ws);

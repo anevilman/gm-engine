@@ -13,6 +13,7 @@ import {
   shippedTemplates,
   type CommandResult,
   type Entity,
+  type Trace,
   type GameEvent,
   type MapNode,
   type RollRecord,
@@ -112,8 +113,11 @@ export class CampaignStore {
     return this.loadEvents(after);
   }
 
-  apply(input: unknown): ApplyResult {
-    const result = execute(this.state, input, { templates: this.loadTemplates() });
+  apply(input: unknown, exec?: { trace?: Trace }): ApplyResult {
+    const result = execute(this.state, input, {
+      templates: this.loadTemplates(),
+      ...(exec?.trace ? { trace: exec.trace } : {}),
+    });
     if (!result.ok) {
       return result;
     }

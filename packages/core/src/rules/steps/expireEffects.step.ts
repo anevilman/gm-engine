@@ -1,4 +1,5 @@
 import { isCreature } from "../../location.ts";
+import { tracing } from "../../trace.ts";
 import type { EffectInstance, Step } from "../../types.ts";
 import { DefaultStepOutput, defineStep, type StepRunCtx } from "../step-def.ts";
 import { hydrateAtoms } from "../hydrate.ts";
@@ -54,6 +55,7 @@ export default defineStep({
     const actor = idOf(ctx.step, ctx.actor);
     const point = pointOf(ctx.step);
     const pushed: Step[] = [];
+    const expired = ctx.session.trace ? ([] as string[]) : undefined;
     for (const entity of Object.values(ctx.writer.working.entities)) {
       const effects = isCreature(entity) ? entity.fields.effects : entity.kind === "activity" ? [] : (entity.fields.effects ?? []);
       const { next, expiring, ticked } = scan(entity.id, effects, actor, point);
@@ -61,6 +63,7 @@ export default defineStep({
         ctx.writer.engineSet(entity.id, "fields.effects", next.concat(expiring), "effects pinned, duration tick skipped");
       }
       for (const effect of expiring) {
+        expired?.push(effect.slug);
         for (const hook of effect.hooks) {
           if (hook.kind !== "timing" || hook.at !== "expire") {
             continue;
@@ -86,6 +89,7 @@ export default defineStep({
         ctx.writer.set(["maps", map.id, "effects"], next.concat(expiring));
       }
       for (const effect of expiring) {
+        expired?.push(`${map.id}:${effect.slug}`);
         for (const hook of effect.hooks) {
           if (hook.kind !== "timing" || hook.at !== "expire") {
             continue;
@@ -104,6 +108,14 @@ export default defineStep({
         }
         pushed.push({ kind: "removeEffect", params: { target: map.id, effectId: effect.id, reason: "expired" } });
       }
+    }
+    if (expired && tracing(ctx.session.trace)) {
+      ctx.session.trace.record({
+        kind: "timing",
+        at: "expire",
+        actor,
+        detail: expired.length > 0 ? expired.join(",") : "none",
+      });
     }
     return {
       ok: true,

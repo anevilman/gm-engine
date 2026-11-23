@@ -54,7 +54,8 @@ export function runCheckRoll(
     return rejectHalt("unknownRef", `unknown entity ${who}`);
   }
   const stat = String(ctx.step.params["stat"] ?? "perception");
-  const eff = effective(ctx.session.working, who, stat);
+  const trace = ctx.session.trace;
+  const eff = effective(ctx.session.working, who, stat, trace);
   let dc: number | undefined;
   const rawDc = ctx.step.params["dc"];
   if (typeof rawDc === "number") {
@@ -65,12 +66,12 @@ export function runCheckRoll(
     const vsTarget = String((vs as { target: string }).target);
     const vsDc = String((vs as { dc: string }).dc);
     const dcStat = vsDc === "ac" ? "ac" : vsDc.startsWith("dc:") ? vsDc : `dc:${vsDc}`;
-    dc = effective(ctx.session.working, vsTarget, dcStat).value;
+    dc = effective(ctx.session.working, vsTarget, dcStat, trace).value;
   }
   if (dc === undefined && type !== "initiativeRolled") {
     return rejectHalt("schema", `${ctx.step.kind} needs a DC`);
   }
-  const extraMods: Modifier[] = collectStepModifiers(ctx.session.working, ctx.step, who, stat, ctx.activityId);
+  const extraMods: Modifier[] = collectStepModifiers(ctx.session.working, ctx.step, who, stat, ctx.activityId, trace);
   const extra = extraMods.reduce((sum, mod) => sum + mod.value, 0);
   const rolled = rollD20(ctx.writer.working.rng, ctx.fortune);
   ctx.writer.set(["rng"], rolled.rng);

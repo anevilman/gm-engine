@@ -53,7 +53,7 @@ export default defineCommand({
       return reject("noPendingAction", "no pending action");
     }
     const activity = activityOf(ctx.state, activityId)!;
-    const session = new Session(ctx.env.cmdId, ctx.state, false);
+    const session = new Session(ctx.env.cmdId, ctx.state, false, ctx.trace);
     removeActivityTree(
       session,
       stampRoot(

@@ -7,6 +7,7 @@ import { applyPatches } from "./patch.ts";
 import { policy } from "./policy.ts";
 import type { QueueHalt, QueueOpts } from "./rules/runner.ts";
 import { runQueue } from "./rules/runner.ts";
+import { compactPayload, tracing } from "./trace.ts";
 import {
   WORLD_MAP_ID,
   type Actor,
@@ -223,6 +224,15 @@ export function finalize(state: WorldState, session: Session, visibility: Visibi
     }
     events.push(event);
   }
+  if (session.trace !== undefined && tracing(session.trace)) {
+    for (const event of events) {
+      session.trace.record({
+        kind: "event",
+        type: event.command.type,
+        payload: compactPayload(event.command.payload),
+      });
+    }
+  }
   return { ok: true, events, state: cursor, warnings: session.warnings };
 }
 
@@ -267,7 +277,7 @@ export function finishQueue(
 }
 
 export function runQueueSession(ctx: CommandRunCtx): Session {
-  return new Session(ctx.env.cmdId, ctx.state, false);
+  return new Session(ctx.env.cmdId, ctx.state, false, ctx.trace);
 }
 
 /** Patch command: one primary event. Override keeps type "override" and the wrapper payload. */
@@ -276,7 +286,7 @@ export function runPatches(
   plan: (writer: DraftWriter) => CommandResult | Planned,
   after?: (session: Session) => void,
 ): CommandResult {
-  const session = new Session(ctx.env.cmdId, ctx.state, ctx.asOverride);
+  const session = new Session(ctx.env.cmdId, ctx.state, ctx.asOverride, ctx.trace);
   const writer = session.begin();
   const planned = plan(writer);
   if ("ok" in planned) {

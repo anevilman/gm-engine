@@ -1,10 +1,30 @@
-type Down = { type: string; events?: unknown[]; cmdId?: string; result?: unknown; detail?: string };
+import type { TraceEntry } from "@gm-engine/core";
+
+type Down = {
+  type: string;
+  events?: unknown[];
+  cmdId?: string;
+  result?: unknown;
+  detail?: string;
+  commandId?: string;
+  source?: string;
+  ok?: boolean;
+  entries?: TraceEntry[];
+};
+
+export type TraceFrame = {
+  commandId: string;
+  source: string;
+  ok: boolean;
+  entries: TraceEntry[];
+};
 
 export type SocketHandlers = {
   onEvents: (events: unknown[]) => void;
   onResync: () => void;
   onResult?: (cmdId: string, result: unknown) => void;
   onError?: (detail: string) => void;
+  onTrace?: (trace: TraceFrame) => void;
 };
 
 export type CampaignSocket = {
@@ -14,7 +34,12 @@ export type CampaignSocket = {
   setLastSeq: (seq: number) => void;
 };
 
-export function openCampaignSocket(campaignId: string, handlers: SocketHandlers, getAfter: () => number): CampaignSocket {
+export function openCampaignSocket(
+  campaignId: string,
+  handlers: SocketHandlers,
+  getAfter: () => number,
+  getDebug?: () => boolean,
+): CampaignSocket {
   let socket: WebSocket | null = null;
   let closed = false;
   let attempt = 0;
@@ -32,6 +57,9 @@ export function openCampaignSocket(campaignId: string, handlers: SocketHandlers,
     ws.addEventListener("open", () => {
       attempt = 0;
       ws.send(JSON.stringify({ type: "sync", after: getAfter() }));
+      if (getDebug) {
+        ws.send(JSON.stringify({ type: "debug", enabled: getDebug() }));
+      }
     });
     ws.addEventListener("message", (ev) => {
       let msg: Down;
@@ -54,6 +82,15 @@ export function openCampaignSocket(campaignId: string, handlers: SocketHandlers,
       }
       if (msg.type === "error" && msg.detail) {
         handlers.onError?.(msg.detail);
+        return;
+      }
+      if (msg.type === "trace" && msg.commandId && Array.isArray(msg.entries)) {
+        handlers.onTrace?.({
+          commandId: msg.commandId,
+          source: msg.source && msg.source.length > 0 ? msg.source : "player",
+          ok: msg.ok === true,
+          entries: msg.entries,
+        });
       }
     });
     ws.addEventListener("close", () => {

@@ -1,8 +1,14 @@
 import { useEffect, useRef } from "react";
+import { buildDebugBlocks, type TraceFrame } from "../debug-feed.ts";
+import type { WireEvent } from "../model.ts";
 import type { FeedItem } from "../projection.ts";
 
 export function Chat(props: {
   items: FeedItem[];
+  events?: WireEvent[];
+  traces?: TraceFrame[];
+  debug?: boolean;
+  onToggleDebug?: () => void;
   onUndo: () => void;
   onDecide: (rootSeq: number, decisionId: string, optionId: string) => void;
   onCancel: () => void;
@@ -10,34 +16,77 @@ export function Chat(props: {
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const debug = props.debug === true;
+  const events = props.events ?? [];
+  const traces = props.traces ?? [];
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [props.items]);
+  }, [props.items, events, traces, debug]);
+  const blocks = debug ? buildDebugBlocks(events, traces, props.items) : [];
   return (
-    <div
-      className="feed"
-      ref={scroller}
-      onScroll={() => {
-        const el = scroller.current;
-        if (!el) {
-          return;
-        }
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      }}
-    >
-      {props.items.map((item) => (
-        <FeedRow key={item.id} item={item} onUndo={props.onUndo} onDecide={props.onDecide} />
-      ))}
-      {props.paused ? (
-        <div className="feed-item">
-          <button type="button" onClick={props.onCancel}>
-            Cancel action
-          </button>
-        </div>
-      ) : null}
+    <div className="chat-pane">
+      <header className="chat-head">
+        <span>Chat</span>
+        <button type="button" aria-pressed={debug} onClick={props.onToggleDebug}>
+          Debug
+        </button>
+      </header>
+      <div
+        className="feed"
+        ref={scroller}
+        onScroll={() => {
+          const el = scroller.current;
+          if (!el) {
+            return;
+          }
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
+        {debug
+          ? blocks.map((block) => {
+              if (block.kind === "events") {
+                return (
+                  <div key={block.id}>
+                    {block.lines.map((line, index) => (
+                      <div key={`${block.id}-${index}`} className="debug-event">
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                );
+              }
+              if (block.kind === "trace") {
+                return (
+                  <details key={block.id} className="trace-block">
+                    <summary className={block.ok ? undefined : "reject"}>
+                      {block.ok ? "trace" : "rejected"} {block.commandId}
+                    </summary>
+                    {block.lines.map((line, index) => (
+                      <div
+                        key={`${block.id}-${index}`}
+                        className={line.reject ? "trace-line reject" : "trace-line"}
+                        style={{ paddingLeft: line.depth * 12 }}
+                      >
+                        {line.text}
+                      </div>
+                    ))}
+                  </details>
+                );
+              }
+              return <FeedRow key={block.item.id} item={block.item} onUndo={props.onUndo} onDecide={props.onDecide} />;
+            })
+          : props.items.map((item) => <FeedRow key={item.id} item={item} onUndo={props.onUndo} onDecide={props.onDecide} />)}
+        {props.paused ? (
+          <div className="feed-item">
+            <button type="button" onClick={props.onCancel}>
+              Cancel action
+            </button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

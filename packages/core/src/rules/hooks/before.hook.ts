@@ -1,4 +1,5 @@
 import type { Session } from "../../draft.ts";
+import { tracing } from "../../trace.ts";
 import type { Step } from "../../types.ts";
 import { creatureOf } from "../actors.ts";
 import { applyIwr, fieldsIwr, iwrFromHook, mergeIwr } from "../before/iwr.beforeop.ts";
@@ -22,6 +23,14 @@ export function applyBefore(
   const collected = collectEffects(session.working, involvedIds(step, actor));
   const befores = matchingHooks(collected, "before", step, actor, session.working);
   const fortune = fortuneMode(befores);
+  const twice = befores.some((item) => item.hook.op.op === "rollTwice");
+  if (twice && session.trace !== undefined && tracing(session.trace)) {
+    session.trace.record({
+      kind: "before",
+      op: "rollTwice",
+      outcome: fortune === "once" ? "cancelled" : fortune,
+    });
+  }
   if (step.kind !== "applyDamage" || typeof step.params["path"] === "string" || skipIwr) {
     return { fortune };
   }
@@ -40,6 +49,20 @@ export function applyBefore(
   const amount = applyReduceDamage(iwr.amount, type, befores);
   step.params["afterIwr"] = iwr.immune ? 0 : amount;
   step.params["amount"] = amount;
+  if (session.trace !== undefined && tracing(session.trace)) {
+    session.trace.record({
+      kind: "before",
+      op: "iwr",
+      outcome: iwr.immune ? "immune" : "applied",
+      amount: iwr.amount,
+    });
+    session.trace.record({
+      kind: "before",
+      op: "reduceDamage",
+      outcome: amount < iwr.amount ? "reduced" : "unchanged",
+      amount,
+    });
+  }
   return { fortune };
 }
 

@@ -20,6 +20,8 @@ import type { ActivityDef, ActivityView, RunResult } from "./activity-def.ts";
 import { activityOf, activityView, childrenOf, rootActivityId } from "./activity-def.ts";
 import { makeActivityEntity, nextActivityId } from "./activity-spawn.ts";
 import { activityStartStep, forbidReason } from "./before/forbid.beforeop.ts";
+import { traceCollected } from "./hooks.ts";
+import { summarizeParams, tracing } from "../trace.ts";
 import { expandAfter } from "./hooks/after.hook.ts";
 import { expandTiming } from "./hooks/timing.hook.ts";
 import { applyBefore } from "./hooks/before.hook.ts";
@@ -100,6 +102,38 @@ function preconditions(state: WorldState, actor: string, step: Step): { ok: true
     return { ok: false, why: `unknown step ${step.kind}` };
   }
   return def.preconditions(state, actor, step);
+}
+
+function traceActivity(session: Session, phase: "start" | "end", activity: string, actor: string, id: string): void {
+  if (session.trace === undefined || !tracing(session.trace)) {
+    return;
+  }
+  session.trace.record({ kind: "activity", phase, activity, actor, id });
+}
+
+function traceStep(
+  session: Session,
+  phase: "pop" | "run" | "skip",
+  step: Step,
+  depth: number,
+  actor: string,
+  activityId: string,
+  why?: string,
+): void {
+  if (session.trace === undefined || !tracing(session.trace)) {
+    return;
+  }
+  const params = summarizeParams(step.params);
+  session.trace.record({
+    kind: "step",
+    phase,
+    step: step.kind,
+    depth,
+    actor,
+    activityId,
+    ...(Object.keys(params).length > 0 ? { params } : {}),
+    ...(why ? { why } : {}),
+  });
 }
 
 function emit(
@@ -280,6 +314,7 @@ function fillOne(
   }
   if (entity.fields.done) {
     const parent = entity.fields.parent;
+    traceActivity(session, "end", String(entity.fields.kind), entity.fields.actor, activityId);
     removeEntity(writer, activityId);
     restoreParent(writer, parent);
     return;
@@ -290,6 +325,7 @@ function fillOne(
   const after = activityOf(writer.working, activityId);
   if (after?.fields.done && !pending.queue.some((entry) => entry.activityId === activityId)) {
     const parent = after.fields.parent;
+    traceActivity(session, "end", String(after.fields.kind), after.fields.actor, activityId);
     removeEntity(writer, activityId);
     restoreParent(writer, parent);
   }
@@ -363,6 +399,7 @@ function cancelTree(session: Session, opts: QueueOpts, pending: CampaignPending,
     }
     const parent = entity.fields.parent;
     if (!pending.queue.some((entry) => entry.activityId === id)) {
+      traceActivity(session, "end", String(entity.fields.kind), entity.fields.actor, id);
       removeEntity(writer, id);
       restoreParent(writer, parent);
     }
@@ -383,6 +420,7 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   }
   const activity = activityOf(session.working, entry.activityId);
   if (!activity || activity.fields.cancelled) {
+    traceStep(session, "skip", entry.step, entry.depth, opts.actor, entry.activityId, "activity cancelled");
     pending.queue.shift();
     const writer = session.begin();
     emit(session, writer, opts, idlePending(pending), {
@@ -417,14 +455,19 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
     ),
   };
   const alreadyResolved = (pending.resolvedStepIds ?? []).includes(entry.id);
+  traceStep(session, "pop", resolved, entry.depth, activity.fields.actor, entry.activityId);
+  if (session.trace !== undefined && tracing(session.trace)) {
+    traceCollected(session.trace, session.working, activity.fields.actor, resolved);
+  }
 
   if (!alreadyResolved) {
-    const forbidden = forbidReason(session.working, activity.fields.actor, resolved);
+    const forbidden = forbidReason(session.working, activity.fields.actor, resolved, session.trace);
     if (forbidden) {
       return rejectHalt("invariant", forbidden);
     }
     const pre = preconditions(session.working, activity.fields.actor, resolved);
     if (!pre.ok) {
+      traceStep(session, "skip", resolved, entry.depth, activity.fields.actor, entry.activityId, pre.why);
       if (opts.cancelOnPreFail) {
         cancelTree(session, opts, pending, entry.activityId, pre.why, true);
         return { ok: true, paused: false };
@@ -444,6 +487,14 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
     if (resolved.kind === "needsDecision") {
       pending.queue.shift();
       pending.paused = pauseFromNeedsDecision(session, resolved, entry.id, entry.activityId);
+      if (session.trace !== undefined && tracing(session.trace)) {
+        session.trace.record({
+          kind: "pause",
+          pause: "needsDecision",
+          prompt: pending.paused.decision.prompt,
+          decisionId: pending.paused.decision.id,
+        });
+      }
       const writer = session.begin();
       writeFields(writer, entry.activityId, { status: "paused" }, "activity pinned, pause not set");
       emit(session, writer, opts, clonePending(pending), {
@@ -463,6 +514,7 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   let handlerPush: Step[] = [];
 
   if (!alreadyResolved) {
+    traceStep(session, "run", resolved, entry.depth, activity.fields.actor, entry.activityId);
     const writer = session.begin();
     const def = getStepRegistry<StepDef>().get(resolved.kind);
     const result = def
@@ -520,6 +572,14 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   const reaction = reactionDecision(session, activity.fields.actor, resolved, pending, { ...entry, step: resolved });
   if (reaction && "order" in reaction) {
     pending.paused = reaction.paused;
+    if (session.trace !== undefined && tracing(session.trace)) {
+      session.trace.record({
+        kind: "pause",
+        pause: "needsDecision",
+        prompt: reaction.paused.decision.prompt,
+        decisionId: reaction.paused.decision.id,
+      });
+    }
     const writer = session.begin();
     writeFields(writer, entry.activityId, { status: "paused" }, "activity pinned, pause not set");
     emit(session, writer, opts, clonePending(pending), {
@@ -533,6 +593,21 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   }
   if (reaction) {
     pending.paused = reaction;
+    if (session.trace !== undefined && tracing(session.trace)) {
+      const decider = reaction.decision.decider;
+      session.trace.record({
+        kind: "reaction",
+        phase: "offered",
+        label: reaction.decision.prompt,
+        ...(decider.kind === "controller" ? { actor: decider.entity } : {}),
+      });
+      session.trace.record({
+        kind: "pause",
+        pause: "reaction",
+        prompt: reaction.decision.prompt,
+        decisionId: reaction.decision.id,
+      });
+    }
     const writer = session.begin();
     writeFields(writer, entry.activityId, { status: "paused" }, "activity pinned, pause not set");
     emit(session, writer, opts, clonePending(pending), {
@@ -560,6 +635,14 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
           parentId,
         })
       : [];
+  if ((resolved.kind === "turnStart" || resolved.kind === "turnEnd") && session.trace !== undefined && tracing(session.trace)) {
+    session.trace.record({
+      kind: "timing",
+      at: resolved.kind,
+      actor: activity.fields.actor,
+      detail: String(timing.length),
+    });
+  }
   const follow = [...handlerPush, ...timing, ...afterSteps];
   if (follow.length > 0) {
     enqueue(pending, entry.activityId, follow, entry.depth + 1, "front", session);
@@ -684,12 +767,13 @@ export function beginActivity(session: Session, opts: QueueOpts, args: BeginActi
       return { ok: false, reason: "schema", detail: `unknown activity ${args.kind}` };
     }
   }
-  const forbidden = forbidReason(session.working, args.actor, activityStartStep(args.kind, args.actor, args.targets));
+  const forbidden = forbidReason(session.working, args.actor, activityStartStep(args.kind, args.actor, args.targets), session.trace);
   if (forbidden) {
     return { ok: false, reason: "invariant", detail: forbidden };
   }
   const writer = session.begin();
   const activityId = nextActivityId(writer, session.cmdId);
+  traceActivity(session, "start", String(args.kind), args.actor, activityId);
   const mapId = writer.working.maps[args.actor] && !writer.working.entities[args.actor]
     ? args.actor
     : (resolveMapId(writer.working, args.actor) ?? WORLD_MAP_ID);

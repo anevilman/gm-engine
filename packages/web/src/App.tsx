@@ -30,7 +30,7 @@ import {
   fighterSkeletonStartEncounter,
 } from "../../core/src/demos/fighter-skeleton.ts";
 import { initialClient, reduce, type ClientState } from "./reducer.ts";
-import { openCampaignSocket, type CampaignSocket } from "./socket.ts";
+import { openCampaignSocket, type CampaignSocket, type TraceFrame } from "./socket.ts";
 
 let cmdN = 0;
 function nextCmdId(): string {
@@ -46,12 +46,36 @@ function readExpanded(): boolean {
   }
 }
 
+function readDebug(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem("gm-engine.debug") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function App(props: { initial?: ClientState } = {}) {
   const [state, dispatch] = useReducer(reduce, props.initial ?? { ...initialClient, mapExpanded: readExpanded() });
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "map" | "party">("chat");
+  const [debug, setDebug] = useState(readDebug);
+  const [traces, setTraces] = useState<TraceFrame[]>([]);
   const socket = useRef<CampaignSocket | null>(null);
+  const debugRef = useRef(debug);
+  debugRef.current = debug;
   const lastSeq = () => state.events.at(-1)?.seq ?? 0;
+
+  function toggleDebug() {
+    const next = !debugRef.current;
+    debugRef.current = next;
+    setDebug(next);
+    try {
+      localStorage.setItem("gm-engine.debug", next ? "1" : "0");
+    } catch {
+      // Storage can be unavailable. The toggle still applies to this session.
+    }
+    socket.current?.send({ type: "debug", enabled: next });
+  }
 
   useEffect(() => {
     listCampaigns()
@@ -78,6 +102,7 @@ export function App(props: { initial?: ClientState } = {}) {
 
   async function open(id: string) {
     socket.current?.close();
+    setTraces([]);
     const world = await getState(id);
     const log = await getEvents(id, 0);
     dispatch({ type: "opened", id, world, events: log.events });
@@ -96,8 +121,10 @@ export function App(props: { initial?: ClientState } = {}) {
             .catch((err: Error) => dispatch({ type: "toast", text: err.message, bad: true }));
         },
         onError: (detail) => dispatch({ type: "toast", text: detail, bad: true }),
+        onTrace: (trace) => setTraces((prev) => [...prev, trace]),
       },
       () => lastSeq(),
+      () => debugRef.current,
     );
     socket.current = sock;
   }
@@ -345,6 +372,10 @@ export function App(props: { initial?: ClientState } = {}) {
         <main className="center">
           <Chat
             items={items}
+            events={state.events}
+            traces={traces}
+            debug={debug}
+            onToggleDebug={toggleDebug}
             onUndo={() => send({ kind: "undo" })}
             onDecide={(rootSeq, decisionId, optionId) => send({ kind: "resolveDecision", rootSeq, decisionId, answer: { optionId } })}
             onCancel={() => send({ kind: "cancelAction" })}

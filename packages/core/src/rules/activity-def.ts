@@ -13,8 +13,10 @@ import type {
   StrikeTemplate,
   WorldState,
 } from "../types.ts";
+import { tracing, type Trace } from "../trace.ts";
 import { activityStartStep, forbidReason } from "./before/forbid.beforeop.ts";
 import { creatureActions } from "./effects.ts";
+import { traceCollected } from "./hooks.ts";
 
 export interface ActivityView {
   id: EntityId;
@@ -271,6 +273,7 @@ export function prepareActivity(
     targets: readonly string[];
     params?: Record<string, unknown>;
     skipCanAct?: boolean;
+    trace?: Trace;
   },
 ): ActivityPrepareOk | ActivityPrepareFail {
   if (!state.entities[args.actor]) {
@@ -342,7 +345,11 @@ export function prepareActivity(
       }
     }
   }
-  const forbidden = forbidReason(state, args.actor, activityStartStep(def.kind, args.actor, args.targets));
+  const start = activityStartStep(def.kind, args.actor, args.targets);
+  if (args.trace !== undefined && tracing(args.trace)) {
+    traceCollected(args.trace, state, args.actor, start);
+  }
+  const forbidden = forbidReason(state, args.actor, start, args.trace);
   if (forbidden) {
     return { ok: false, reason: "invariant", detail: forbidden };
   }

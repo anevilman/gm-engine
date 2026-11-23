@@ -53,6 +53,7 @@ export function launchActivity(
     targets: args.targets,
     params: args.params,
     skipCanAct: args.skipCanAct,
+    trace: ctx.trace,
   });
   if (!prepared.ok) {
     return reject(prepared.reason, prepared.detail);

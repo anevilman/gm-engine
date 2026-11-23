@@ -1,5 +1,6 @@
 import type { ActivityView, RunResult } from "../rules/activity-def.ts";
 import type { TemplateRecord } from "../templates.ts";
+import type { Trace } from "../trace.ts";
 import type { Authority, Command, CommandEnvelope, CommandResult, Visibility, WorldState } from "../types.ts";
 
 export interface CommandRunCtx {
@@ -11,6 +12,8 @@ export interface CommandRunCtx {
   asOverride: boolean;
   /** Template rows visible to this command. Absent means the shipped catalog. */
   templates?: readonly TemplateRecord[];
+  /** Present only when a debug subscriber asked for an engine trace. */
+  trace?: Trace;
 }
 
 export type SlashParse = (

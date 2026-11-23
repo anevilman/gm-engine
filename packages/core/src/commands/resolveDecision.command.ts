@@ -6,6 +6,7 @@ import { hydrateAtoms } from "../rules/hydrate.ts";
 import { resolveParams } from "../rules/placeholders.ts";
 import { runQueue, validateAtom } from "../rules/runner.ts";
 import { creatureOf, finalize, finishQueue, reject, stampRoot, unique } from "../runtime.ts";
+import { tracing } from "../trace.ts";
 import { StepAtomSchema } from "../state.ts";
 import type { CampaignPending, Step, StepAtom } from "../types.ts";
 import { defineCommand } from "./command-def.ts";
@@ -115,7 +116,16 @@ export default defineCommand({
       atoms = command.answer.steps;
     }
 
-    const session = new Session(ctx.env.cmdId, ctx.state, false);
+    const session = new Session(ctx.env.cmdId, ctx.state, false, ctx.trace);
+    if (kind === "reaction" && optionId && session.trace !== undefined && tracing(session.trace)) {
+      const actor = typeof context?.["bearerId"] === "string" ? context["bearerId"] : undefined;
+      session.trace.record({
+        kind: "reaction",
+        phase: "decided",
+        choice: optionId,
+        ...(actor ? { actor } : {}),
+      });
+    }
     const writer = session.begin();
     if (activity) {
       writer.engineSet(activity.id, "fields", { ...activity.fields, status: "running" }, "activity pinned, resume skipped");

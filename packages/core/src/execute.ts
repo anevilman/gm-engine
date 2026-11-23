@@ -12,9 +12,12 @@ import type { TemplateRecord } from "./templates.ts";
 import { shippedTemplates } from "./templates.ts";
 import type { CommandResult, WorldState } from "./types.ts";
 import type { DamageOpts } from "./rules/damage.ts";
+import { tracing, type Trace } from "./trace.ts";
 
 export interface ExecuteOptions {
   templates?: readonly TemplateRecord[];
+  /** Observer. Omitted means the command does no trace work. */
+  trace?: Trace;
 }
 
 /**
@@ -23,6 +26,15 @@ export interface ExecuteOptions {
  * Override applies inner patches and fires no consequences.
  */
 export function execute(state: WorldState, input: unknown, options?: ExecuteOptions): CommandResult {
+  const result = executeCommand(state, input, options);
+  const trace = options?.trace;
+  if (trace !== undefined && !result.ok && tracing(trace)) {
+    trace.record({ kind: "reject", reason: result.reason, detail: result.detail });
+  }
+  return result;
+}
+
+function executeCommand(state: WorldState, input: unknown, options?: ExecuteOptions): CommandResult {
   const parsed = parseEnvelope(input);
   if (!parsed.ok) {
     return reject("schema", parsed.detail);
@@ -43,15 +55,19 @@ export function execute(state: WorldState, input: unknown, options?: ExecuteOpti
   if (!def) {
     return reject("schema", "unsupported command");
   }
-  return def.run({
+  const ctx = {
     state,
     env,
     command: env.command,
     authority: authorityFor(env.source, false),
     visibility,
-    asOverride: false,
+    asOverride: false as const,
     templates: options?.templates ?? shippedTemplates(),
-  });
+  };
+  if (options?.trace) {
+    return def.run({ ...ctx, trace: options.trace });
+  }
+  return def.run(ctx);
 }
 
 /**

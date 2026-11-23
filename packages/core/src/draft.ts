@@ -1,5 +1,6 @@
 import { isPinnedPath } from "./policy.ts";
 import { applyPatches, recordDelete, recordSet } from "./patch.ts";
+import { tracing, type Trace } from "./trace.ts";
 import type {
   Actor,
   Authority,
@@ -106,6 +107,7 @@ export class Session {
     readonly cmdId: string,
     state: WorldState,
     readonly asOverride: boolean,
+    readonly trace?: Trace,
   ) {
     this.working = state;
   }
@@ -166,6 +168,18 @@ export class Session {
       draft.causedBy = meta.causedBy;
     }
     this.drafts.push(draft);
+    if (this.trace !== undefined && snap.dice && snap.dice.length > 0 && tracing(this.trace)) {
+      for (const roll of snap.dice) {
+        this.trace.record({
+          kind: "roll",
+          formula: roll.formula,
+          faces: [...roll.faces],
+          total: roll.total,
+          ...(roll.dc !== undefined ? { dc: roll.dc } : {}),
+          ...(roll.degree !== undefined ? { degree: roll.degree } : {}),
+        });
+      }
+    }
   }
 }
 

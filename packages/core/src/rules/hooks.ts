@@ -1,5 +1,6 @@
 import { attributeNumber, hasAttribute, isCreature } from "../location.ts";
 import { getActivityRegistry } from "../registry.ts";
+import type { Trace } from "../trace.ts";
 import type { Hook, HookWhen, Step, WorldState } from "../types.ts";
 import { typeMatches } from "./damage-type.ts";
 import { gridDistanceFt, squareOf } from "./grid.ts";
@@ -301,6 +302,37 @@ export function whenMatches(
 
 export function hookMatchesStep(on: string, stepKind: string): boolean {
   return on === stepKind;
+}
+
+/** Record collected hooks for this step. Call only while a tracer is attached. */
+export function traceCollected(trace: Trace, state: WorldState, actor: string, step: Step): void {
+  const collected = collectEffects(state, involvedIds(step, actor));
+  for (const item of collected) {
+    const on = "on" in item.hook && typeof item.hook.on === "string" ? item.hook.on : undefined;
+    const timingAt = item.hook.kind === "timing" ? item.hook.at : undefined;
+    let gate = true;
+    if (on !== undefined && on !== step.kind) {
+      gate = false;
+    }
+    if (timingAt === "turnStart") {
+      gate = step.kind === "turnStart";
+    } else if (timingAt === "turnEnd") {
+      gate = step.kind === "turnEnd";
+    } else if (timingAt === "expire") {
+      gate = step.kind === "expireEffects";
+    }
+    const when = "when" in item.hook ? item.hook.when : undefined;
+    const matched = gate && whenMatches(when, { actor, appliesTo: item.appliesToAll, step, state, bearerId: item.entityId });
+    const source = item.bearer.kind === "map" ? item.effect.slug : item.entityId;
+    trace.record({
+      kind: "hook",
+      matched,
+      source,
+      hook: item.hook.kind,
+      ...(item.hook.reach ? { reach: item.hook.reach } : {}),
+      step: step.kind,
+    });
+  }
 }
 
 export function matchingHooks<K extends Hook["kind"]>(

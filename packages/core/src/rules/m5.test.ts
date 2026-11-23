@@ -8,6 +8,7 @@ import { findSeed } from "./scripted-seed.ts";
 import { initialWorldState } from "../state.ts";
 import type { Command, CommandEnvelope, CommandResult, CreatureFields, Entity, WorldState } from "../types.ts";
 import { effective } from "./effective.ts";
+import { hasTag } from "./hooks.ts";
 
 function env(command: Command, cmdId: string): CommandEnvelope {
   return {
@@ -169,6 +170,45 @@ describe("M5 one combat", () => {
     expect(hasAttribute(killed.state.entities[goblin.id]!, "dead")).toBe(true);
     expect(killed.state.encounter?.order ?? []).not.toContain(goblin.id);
     expect(killed.state.encounter).toBeNull();
+  });
+
+  test("a nonlethal knockout of the last enemy ends the encounter", () => {
+    const made = grid(initialWorldState("camp", "M5"));
+    const fighter = spawn(made.state, "fko", "fighter", made.mapId, { x: 0, y: 0, side: "a" });
+    const goblin = spawn(fighter.state, "gko", "goblin-warrior", made.mapId, { x: 1, y: 0, side: "b" });
+    const started = run(
+      seed(goblin.state, [
+        { sides: 20, face: 15 },
+        { sides: 20, face: 5 },
+      ]),
+      { kind: "startEncounter", mapId: made.mapId, participants: [fighter.id, goblin.id] },
+      "encko",
+    );
+    expect(started.state.encounter).not.toBeNull();
+    const ko = must(applyDamage(started.state, goblin.id, { amount: 8, nonlethal: true }));
+    expect(hasAttribute(ko.state.entities[goblin.id]!, "unconscious")).toBe(true);
+    expect(hasAttribute(ko.state.entities[goblin.id]!, "dead")).toBe(false);
+    expect(hasAttribute(ko.state.entities[goblin.id]!, "dying")).toBe(false);
+    expect(hasTag(ko.state, goblin.id, "out-of-turn-order")).toBe(false);
+    expect(hasTag(ko.state, goblin.id, "no-occupancy")).toBe(false);
+    expect(ko.state.encounter).toBeNull();
+    expect(ko.events.some((event) => event.command.type === "encounterEnded")).toBe(true);
+
+    const other = spawn(goblin.state, "gko2", "goblin-warrior", made.mapId, { x: 2, y: 0, side: "b" });
+    const wider = run(
+      seed(other.state, [
+        { sides: 20, face: 12 },
+        { sides: 20, face: 8 },
+        { sides: 20, face: 4 },
+      ]),
+      { kind: "startEncounter", mapId: made.mapId, participants: [fighter.id, goblin.id, other.id] },
+      "encko2",
+    );
+    const partial = must(applyDamage(wider.state, goblin.id, { amount: 8, nonlethal: true }));
+    expect(hasAttribute(partial.state.entities[goblin.id]!, "unconscious")).toBe(true);
+    expect(hasTag(partial.state, goblin.id, "out-of-turn-order")).toBe(false);
+    expect(partial.state.encounter?.order).toContain(goblin.id);
+    expect(partial.state.encounter).not.toBeNull();
   });
 
   test("nonlethal damage knocks out, a crit drops a PC to dying 2, and healing wakes them", () => {

@@ -53,6 +53,12 @@ const hooks: Hook[] = [
     reach: "map",
     when: { attr: { slug: "unconscious", present: true } },
   },
+  {
+    kind: "tag",
+    tag: "out-of-encounter",
+    reach: "map",
+    when: { attr: { slug: "unconscious", present: true } },
+  },
 ];
 
 const unconscious: CoreRule = { slug: "unconscious", hooks };

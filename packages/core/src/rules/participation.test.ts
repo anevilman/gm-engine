@@ -69,7 +69,7 @@ describe("participation tags", () => {
     expect(again.events[0]?.perceivers).toContain("ent_gob");
   });
 
-  test("unconscious contributes perception and action tags only", () => {
+  test("unconscious contributes perception, action, and encounter tags", () => {
     const state = must(
       execute(
         world(),
@@ -82,6 +82,7 @@ describe("participation tags", () => {
     expect(hasTag(state, "ent_gob", "no-perception")).toBe(true);
     expect(hasTag(state, "ent_gob", "cannot-act")).toBe(true);
     expect(hasTag(state, "ent_gob", "no-occupancy")).toBe(false);
-    expect(hasTag(state, "ent_gob", "out-of-encounter")).toBe(false);
+    expect(hasTag(state, "ent_gob", "out-of-turn-order")).toBe(false);
+    expect(hasTag(state, "ent_gob", "out-of-encounter")).toBe(true);
   });
 });

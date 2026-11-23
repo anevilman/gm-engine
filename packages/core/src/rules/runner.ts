@@ -443,7 +443,7 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
   }
 
   const parentId = activity.fields.parent;
-  const resolved: Step = {
+  let resolved: Step = {
     ...entry.step,
     params: resolveParams(
       entry.step.params,
@@ -508,9 +508,9 @@ function processEntry(session: Session, opts: QueueOpts, pending: CampaignPendin
     }
   }
 
-  const skipIwr = alreadyResolved && resolved.params["afterIwr"] !== undefined;
-  const before = applyBefore(session, activity.fields.actor, resolved, skipIwr);
-  pending.queue[0] = { ...entry, step: { ...entry.step, params: resolved.params } };
+  const before = applyBefore(session, activity.fields.actor, resolved);
+  resolved = before.step;
+  pending.queue[0] = { ...entry, step: resolved };
   let handlerPush: Step[] = [];
 
   if (!alreadyResolved) {

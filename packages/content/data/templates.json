@@ -39,9 +39,6 @@
           "nature": 1,
           "stealth": 5
         },
-        "immunities": [],
-        "resistances": [],
-        "weaknesses": [],
         "strikes": [
           {
             "id": "dogslicer",
@@ -155,37 +152,6 @@
           "acrobatics": 6,
           "athletics": 3
         },
-        "immunities": [
-          "death-effects",
-          "disease",
-          "paralyzed",
-          "poison",
-          "unconscious",
-          "bleed"
-        ],
-        "resistances": [
-          {
-            "type": "cold",
-            "value": 5
-          },
-          {
-            "type": "electricity",
-            "value": 5
-          },
-          {
-            "type": "fire",
-            "value": 5
-          },
-          {
-            "type": "piercing",
-            "value": 5
-          },
-          {
-            "type": "slashing",
-            "value": 5
-          }
-        ],
-        "weaknesses": [],
         "strikes": [
           {
             "id": "scimitar",
@@ -239,7 +205,89 @@
             "ammo": "arrows"
           }
         ],
-        "effects": [],
+        "effects": [
+          {
+            "id": "eff_iwr",
+            "slug": "iwr",
+            "kind": "other",
+            "duration": {
+              "kind": "unlimited"
+            },
+            "hooks": [
+              {
+                "kind": "iwr",
+                "iwr": "immunity",
+                "type": "death-effects",
+                "reach": "self"
+              },
+              {
+                "kind": "iwr",
+                "iwr": "immunity",
+                "type": "disease",
+                "reach": "self"
+              },
+              {
+                "kind": "iwr",
+                "iwr": "immunity",
+                "type": "paralyzed",
+                "reach": "self"
+              },
+              {
+                "kind": "iwr",
+                "iwr": "immunity",
+                "type": "poison",
+                "reach": "self"
+              },
+              {
+                "kind": "iwr",
+                "iwr": "immunity",
+                "type": "unconscious",
+                "reach": "self"
+              },
+              {
+                "kind": "iwr",
+                "iwr": "immunity",
+                "type": "bleed",
+                "reach": "self"
+              },
+              {
+                "kind": "iwr",
+                "iwr": "resistance",
+                "type": "cold",
+                "reach": "self",
+                "value": 5
+              },
+              {
+                "kind": "iwr",
+                "iwr": "resistance",
+                "type": "electricity",
+                "reach": "self",
+                "value": 5
+              },
+              {
+                "kind": "iwr",
+                "iwr": "resistance",
+                "type": "fire",
+                "reach": "self",
+                "value": 5
+              },
+              {
+                "kind": "iwr",
+                "iwr": "resistance",
+                "type": "piercing",
+                "reach": "self",
+                "value": 5
+              },
+              {
+                "kind": "iwr",
+                "iwr": "resistance",
+                "type": "slashing",
+                "reach": "self",
+                "value": 5
+              }
+            ]
+          }
+        ],
         "ammo": {
           "arrows": 20
         },

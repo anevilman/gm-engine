@@ -36,6 +36,9 @@ export interface ActivityView {
   attackRoll?: { total: number; dc: number; degree: string; dice: number[]; modifiers: unknown[] };
   savingThrow?: { total: number; dc: number; degree: string; dice: number[]; modifiers: unknown[] };
   rollDamage?: { total: number; instances: { type: string; amount: number }[] };
+  applyImmunity?: { immune: boolean; amount: number; value: number; delta: number };
+  applyWeakness?: { amount: number; value: number; delta: number };
+  applyResistance?: { amount: number; value: number; delta: number };
   applyDamage?: { applied: number; skipped: boolean };
   spendActions?: { spent: number; left: number };
   strikes?: unknown;
@@ -44,6 +47,8 @@ export interface ActivityView {
   amount?: number;
   damageType?: string;
   nonlethal?: boolean;
+  crit?: boolean;
+  traits?: string[];
   mode?: string;
   redirectTo?: unknown;
   encounterOrder?: string[];

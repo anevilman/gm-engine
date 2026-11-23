@@ -9,7 +9,7 @@ gm-engine (codename) is an AI game master in the spirit of Friends & Fables, run
 - [state.md](docs/plan/state.md): world model, storage tables, events, authority and pins, invariants, rewind/undo/branch.
 - [rules-engine.md](docs/plan/rules-engine.md): registries, step kinds, degrees, placeholders, runner, limits, decision pauses, `effective()`.
 - [activities.md](docs/plan/activities.md): activity files, `run(a, step)`, named outputs, queue, children, command-owned activities, turns.
-- [hooks.md](docs/plan/hooks.md): effects, the five hook kinds, reach and scope walk, timing, ordering.
+- [hooks.md](docs/plan/hooks.md): effects, the six hook kinds, reach and scope walk, timing, ordering.
 - [commands.md](docs/plan/commands.md): envelope, results, command groups, policy, slash syntax, clients.
 - [content.md](docs/plan/content.md): Foundry data, ORC import, rule-element mapping, attributes, core rules content.
 - [ui.md](docs/plan/ui.md): debug page and the F&F-style Phase 1 UI.

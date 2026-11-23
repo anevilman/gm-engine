@@ -1,5 +1,5 @@
 import type { Entity, WorldState } from "../model.ts";
-import { actionsOf, childrenOf, conditionsOf, currentTurnId, isCreature, isDead, onMap } from "../creature.ts";
+import { actionsOf, childrenOf, conditionsOf, currentTurnId, isCreature, isDead, iwrText, onMap } from "../creature.ts";
 
 export function LeftColumn(props: {
   world: WorldState;
@@ -82,6 +82,7 @@ export function LeftColumn(props: {
 
 function PartyCard(props: { entity: Entity; selected: boolean; onSelect: () => void }) {
   const hp = props.entity.fields.hp ?? { current: 0, max: 1, temp: 0 };
+  const iwr = iwrText(props.entity);
   const pct = hp.max > 0 ? Math.max(0, Math.min(100, (hp.current / hp.max) * 100)) : 0;
   const acts = actionsOf(props.entity);
   const pips = `${"◆".repeat(acts.left)}${"◇".repeat(Math.max(0, 3 - acts.left))}${acts.reaction ? " ⟲" : ""}`;
@@ -96,6 +97,7 @@ function PartyCard(props: { entity: Entity; selected: boolean; onSelect: () => v
       <div className="muted">
         HP {hp.current}/{hp.max} · AC {props.entity.fields.ac ?? "—"} · <span className="pips">{pips}</span>
       </div>
+      {iwr ? <div className="muted">{iwr}</div> : null}
       <div>
         {conditionsOf(props.entity).map((slug) => (
           <span key={slug} className="badge">

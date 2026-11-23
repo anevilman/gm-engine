@@ -120,7 +120,8 @@ describe("M5 one combat", () => {
     const fighter = spawn(state, "f", "fighter", "world", { name: "Fighter" });
     const skeleton = spawn(fighter.state, "sk", "skeleton-guard", "world", { name: "Skeleton" });
     state = skeleton.state;
-    expect(cf(state.entities[skeleton.id]).resistances).toContainEqual({ type: "slashing", value: 5 });
+    const hooks = cf(state.entities[skeleton.id]).effects.find((effect) => effect.slug === "iwr")?.hooks ?? [];
+    expect(hooks).toContainEqual({ kind: "iwr", iwr: "resistance", type: "slashing", value: 5, reach: "self" });
     expect(cf(state.entities[skeleton.id]).hp.max).toBe(4);
     state = seed(state, [
       { sides: 20, face: 12 },

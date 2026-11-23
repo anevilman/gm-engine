@@ -42,9 +42,13 @@ if (data["level"] !== -1 || data["ac"] !== 16 || hp?.max !== 6) {
 }
 const skeleton = catalog.templates.find((row) => row.id === "skeleton-guard");
 const skeletonHp = skeleton?.data["hp"] as { max?: number } | undefined;
-const skeletonRes = skeleton?.data["resistances"] as { type: string; value: number }[] | undefined;
-if (!skeleton || skeleton.source.license !== "ORC" || skeletonHp?.max !== 4 || !skeletonRes?.some((row) => row.type === "slashing" && row.value === 5)) {
-  console.error("skeleton-guard template is missing its ORC resistances");
+const skeletonEffects = skeleton?.data["effects"] as { hooks?: { kind?: string; iwr?: string; type?: string; value?: number }[] }[] | undefined;
+const skeletonHooks = skeletonEffects?.flatMap((effect) => effect.hooks ?? []) ?? [];
+const slashingResist = skeletonHooks.some(
+  (hook) => hook.kind === "iwr" && hook.iwr === "resistance" && hook.type === "slashing" && hook.value === 5,
+);
+if (!skeleton || skeleton.source.license !== "ORC" || skeletonHp?.max !== 4 || !slashingResist) {
+  console.error("skeleton-guard template is missing its ORC slashing resistance hook");
   process.exit(1);
 }
 const expected = renderScuttleActivity("goblin-scuttle");

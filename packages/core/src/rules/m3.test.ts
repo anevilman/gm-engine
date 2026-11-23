@@ -10,7 +10,7 @@ import { findSeed } from "./scripted-seed.ts";
 import { pendingRootSeq } from "./activity-def.ts";
 import { TEST_LOOP, TEST_NAUSEATED, instantiateTestEffect } from "../__fixtures__/test-content.ts";
 import { installTestFixtures, restoreTestFixtures } from "../__fixtures__/with-test-activities.ts";
-import type { Command, CommandEnvelope, CommandResult, CreatureFields, Entity, WorldState } from "../types.ts";
+import type { Command, CommandEnvelope, CommandResult, CreatureFields, EffectInstance, Entity, Hook, WorldState } from "../types.ts";
 import { effective } from "./effective.ts";
 
 function env(command: unknown, cmdId: string, extra: Partial<CommandEnvelope> = {}): CommandEnvelope {
@@ -58,20 +58,18 @@ function creature(id: string, extra: Partial<CreatureFields> & { kind?: "pc" | "
       saves: { fortitude: 2, reflex: 2, will: 2 },
       speed: 25,
       skills: {},
-      immunities: [],
-      resistances: [],
-      weaknesses: [],
       strikes: [],
-      effects: [],
+      effects: extra.effects ?? [],
       attributes: {},
       ...(extra.spellcasting ? { spellcasting: extra.spellcasting } : {}),
       ...(extra.shield ? { shield: extra.shield } : {}),
       ...(extra.actions ? { actions: extra.actions } : {}),
-      ...(extra.immunities ? { immunities: extra.immunities } : {}),
-      ...(extra.resistances ? { resistances: extra.resistances } : {}),
-      ...(extra.weaknesses ? { weaknesses: extra.weaknesses } : {}),
     },
   };
+}
+
+function iwrEffect(hooks: Hook[]): EffectInstance {
+  return { id: "eff_iwr", slug: "iwr", kind: "other", duration: { kind: "unlimited" }, hooks };
 }
 
 function pair(seed: string): WorldState {
@@ -243,9 +241,12 @@ describe("hooks", () => {
   test("iwr order immunity then weakness then resistance; reduceDamage commutative", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_t"] = creature("ent_t", {
-      immunities: [],
-      weaknesses: [{ type: "slashing", value: 5 }],
-      resistances: [{ type: "slashing", value: 3 }],
+      effects: [
+        iwrEffect([
+          { kind: "iwr", iwr: "weakness", type: "slashing", value: 5, reach: "self" },
+          { kind: "iwr", iwr: "resistance", type: "slashing", value: 3, reach: "self" },
+        ]),
+      ],
     });
     const withFx = must(
       execute(
@@ -281,12 +282,18 @@ describe("hooks", () => {
   test("immunity zeroes damage before weakness", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_t"] = creature("ent_t", {
-      immunities: ["fire"],
-      weaknesses: [{ type: "fire", value: 10 }],
+      effects: [
+        iwrEffect([
+          { kind: "iwr", iwr: "immunity", type: "fire", reach: "self" },
+          { kind: "iwr", iwr: "weakness", type: "fire", value: 10, reach: "self" },
+        ]),
+      ],
     });
     const result = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "fire" }, "d")));
     const hp = result.state.entities["ent_t"];
     expect(cf(hp).hp.current).toBe(40);
+    expect(result.events.some((event) => event.command.type === "damageDealt")).toBe(false);
+    expect(result.events.some((event) => event.command.type === "weaknessApplied")).toBe(false);
   });
 
   test("fortune and misfortune cancel; two fortune still roll twice", () => {
@@ -631,7 +638,9 @@ describe("damage command 0 HP", () => {
     expect(hasAttribute(again.state.entities["ent_w"]!, "dead")).toBe(true);
 
     const resist = initialWorldState("camp", "Test");
-    resist.entities["ent_w"] = creature("ent_w", { resistances: [{ type: "fire", value: 10 }] });
+    resist.entities["ent_w"] = creature("ent_w", {
+      effects: [iwrEffect([{ kind: "iwr", iwr: "resistance", type: "fire", value: 10, reach: "self" }])],
+    });
     cf(resist.entities["ent_w"]).hp = { current: 1, temp: 0, max: 8 };
     const absorbed = must(execute(resist, env({ kind: "damage", target: "ent_w", amount: 4, type: "fire" }, "f")));
     expect(hasAttribute(absorbed.state.entities["ent_w"]!, "dead")).toBe(false);

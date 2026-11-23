@@ -147,9 +147,23 @@ export const HookWhenSchema = z
         name: z.string().min(1),
         gt: z.number().finite().optional(),
         eq: z.union([z.number().finite(), z.boolean()]).optional(),
+        ne: z.union([z.number().finite(), z.boolean(), z.string().min(1)]).optional(),
         present: z.boolean().optional(),
       })
       .strict()
+      .optional(),
+    params: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            gt: z.number().finite().optional(),
+            eq: z.union([z.number().finite(), z.boolean()]).optional(),
+            ne: z.union([z.number().finite(), z.boolean(), z.string().min(1)]).optional(),
+            present: z.boolean().optional(),
+          })
+          .strict(),
+      )
       .optional(),
     encounterSides: z
       .object({
@@ -165,7 +179,17 @@ export const HookWhenSchema = z
   })
   .strict();
 
-const IwrEntrySchema = z.object({ type: z.string().min(1), value: z.number().finite() }).strict();
+export const StepAtomSchema: z.ZodType<{
+  kind: z.infer<typeof StepKindSchema>;
+  params: Record<string, unknown>;
+  as?: string;
+}> = z
+  .object({
+    kind: StepKindSchema,
+    params: z.record(z.string(), z.unknown()),
+    as: z.string().min(1).optional(),
+  })
+  .strict();
 
 export const BeforeOpSchema = z.discriminatedUnion("op", [
   z
@@ -173,14 +197,6 @@ export const BeforeOpSchema = z.discriminatedUnion("op", [
       op: z.literal("rollTwice"),
       keep: z.enum(["higher", "lower"]),
       tag: z.enum(["fortune", "misfortune"]),
-    })
-    .strict(),
-  z
-    .object({
-      op: z.literal("iwr"),
-      immunity: z.array(z.string().min(1)).optional(),
-      weakness: z.array(IwrEntrySchema).optional(),
-      resistance: z.array(IwrEntrySchema).optional(),
     })
     .strict(),
   z
@@ -196,19 +212,13 @@ export const BeforeOpSchema = z.discriminatedUnion("op", [
       reason: z.string().min(1),
     })
     .strict(),
+  z
+    .object({
+      op: z.literal("replaceStep"),
+      step: StepAtomSchema,
+    })
+    .strict(),
 ]);
-
-export const StepAtomSchema: z.ZodType<{
-  kind: z.infer<typeof StepKindSchema>;
-  params: Record<string, unknown>;
-  as?: string;
-}> = z
-  .object({
-    kind: StepKindSchema,
-    params: z.record(z.string(), z.unknown()),
-    as: z.string().min(1).optional(),
-  })
-  .strict();
 
 const HookReachSchema = z.enum(["self", "carrier", "map", "aura"]).optional();
 
@@ -256,6 +266,17 @@ export const HookSchema = z.discriminatedUnion("kind", [
       when: HookWhenSchema.optional(),
       offer: z.array(StepAtomSchema),
       label: z.string().min(1),
+      reach: HookReachSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("iwr"),
+      iwr: z.enum(["immunity", "weakness", "resistance"]),
+      type: z.string().min(1),
+      value: z.number().finite().optional(),
+      exceptions: z.array(z.string().min(1)).optional(),
+      when: HookWhenSchema.optional(),
       reach: HookReachSchema,
     })
     .strict(),
@@ -404,9 +425,6 @@ export const CreatureFieldsSchema = z
       .strict(),
     speed: z.number().finite(),
     skills: z.record(z.string(), z.number().finite()),
-    immunities: z.array(z.string()),
-    resistances: z.array(z.object({ type: z.string(), value: z.number().finite() }).strict()),
-    weaknesses: z.array(z.object({ type: z.string(), value: z.number().finite() }).strict()),
     strikes: z.array(StrikeSchema),
     effects: z.array(EffectInstanceSchema).default([]),
     attributes: z.record(z.string(), z.union([z.number().finite(), z.boolean()])).default({}),
@@ -551,9 +569,6 @@ export function defaultCreatureFields(partial?: Partial<CreatureFields>): Creatu
     saves: partial?.saves ?? { fortitude: 0, reflex: 0, will: 0 },
     speed: partial?.speed ?? 25,
     skills: partial?.skills ?? {},
-    immunities: partial?.immunities ?? [],
-    resistances: partial?.resistances ?? [],
-    weaknesses: partial?.weaknesses ?? [],
     strikes: partial?.strikes ?? [],
     effects: partial?.effects ?? [],
     attributes: partial?.attributes ?? {},

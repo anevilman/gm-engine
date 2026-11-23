@@ -38,7 +38,8 @@ describe("fighter vs skeleton demo", () => {
     const fighter = Object.values(state.entities).find((entity) => entity.name === "Fighter");
     const skeleton = Object.values(state.entities).find((entity) => entity.name === "Skeleton");
     expect(fighter?.kind).toBe("pc");
-    expect(skeleton && isCreature(skeleton) ? skeleton.fields.resistances : []).toContainEqual({ type: "slashing", value: 5 });
+    const hooks = skeleton && isCreature(skeleton) ? skeleton.fields.effects.find((effect) => effect.slug === "iwr")?.hooks ?? [] : [];
+    expect(hooks).toContainEqual({ kind: "iwr", iwr: "resistance", type: "slashing", value: 5, reach: "self" });
     const ids = ["Fighter", "Skeleton", "Goblin A", "Goblin B"].map((name) => Object.values(state.entities).find((entity) => entity.name === name)?.id);
     expect(ids.every((id) => typeof id === "string")).toBe(true);
     state = run(state, fighterSkeletonStartEncounter(mapId!, ids as string[]), "enc");

@@ -47,7 +47,12 @@ export type CreatureFields = {
   hp: { current: number; temp: number; max: number };
   actions?: { left: number; reaction: boolean };
   attributes?: Record<string, number | boolean>;
-  effects?: { id: string; slug: string; value?: number }[];
+  effects?: {
+    id: string;
+    slug: string;
+    value?: number;
+    hooks?: { kind: string; iwr?: string; type?: string; value?: number; exceptions?: string[] }[];
+  }[];
   strikes?: { id: string; name: string; kind: string }[];
   shield?: { hardness: number; hp: { current: number; max: number } };
   side?: string;

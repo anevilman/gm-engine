@@ -20,19 +20,43 @@ function asStrike(
   return value as { id?: string; damage?: { dice: string; type: string }[]; traits?: string[]; ammo?: string };
 }
 
-function weaponOf(a: ActivityView): WeaponView {
+interface DamagePart {
+  formula: string;
+  type: string;
+}
+
+/** Every damage entry on the strike. A slashing+fire weapon is two instances. */
+function damageParts(a: ActivityView): DamagePart[] {
   const weapon = a.weapon as { dice?: string; type?: string; formula?: string } | undefined;
   if (weapon && (weapon.dice || weapon.formula)) {
-    return { formula: weapon.formula ?? weapon.dice ?? "1d4", type: weapon.type ?? "slashing", stat: "attack-roll", traits: [] };
+    return [{ formula: weapon.formula ?? weapon.dice ?? "1d4", type: weapon.type ?? "slashing" }];
   }
   const strike = asStrike(a.strike) ?? asStrike(Array.isArray(a.strikes) ? a.strikes[0] : undefined);
-  const die = strike?.damage?.[0];
+  const parts = strike?.damage ?? [];
+  if (parts.length === 0) {
+    return [{ formula: "1d4", type: "slashing" }];
+  }
+  return parts.map((part) => ({ formula: part.dice, type: part.type }));
+}
+
+function weaponOf(a: ActivityView): WeaponView {
+  const first = damageParts(a)[0] ?? { formula: "1d4", type: "slashing" };
+  const weapon = a.weapon as { dice?: string; type?: string; formula?: string } | undefined;
+  if (weapon && (weapon.dice || weapon.formula)) {
+    return { formula: first.formula, type: first.type, stat: "attack-roll", traits: [] };
+  }
+  const strike = asStrike(a.strike) ?? asStrike(Array.isArray(a.strikes) ? a.strikes[0] : undefined);
   return {
-    formula: die?.dice ?? "1d4",
-    type: die?.type ?? "slashing",
+    formula: first.formula,
+    type: first.type,
     stat: strike?.id ? `attack:${strike.id}` : "attack-roll",
     traits: strike?.traits ?? [],
   };
+}
+
+function namedTotal(a: ActivityView, key: string): number {
+  const bag = a as unknown as Record<string, { total?: number } | undefined>;
+  return bag[key]?.total ?? 0;
 }
 
 function deadlySides(traits: string[]): number | undefined {
@@ -52,13 +76,24 @@ function nonlethalStrike(a: ActivityView, traits: string[]): boolean {
 function finish(a: ActivityView, weapon: WeaponView): RunResult {
   const target = a.target ?? a.actor;
   const crit = a.attackRoll?.degree === "critSuccess";
-  const weaponTotal = a.rollDamage?.total ?? 0;
+  const parts = damageParts(a);
   const deadlyTotal = a.deadly?.total ?? 0;
+  let deadlyIndex = parts.findIndex((part) => part.type === weapon.type);
+  if (deadlyIndex < 0) {
+    deadlyIndex = 0;
+  }
   const nonlethal = nonlethalStrike(a, weapon.traits);
-  return {
-    do: [applyDamage(target, weaponTotal + deadlyTotal, { type: weapon.type, crit, traits: weapon.traits, nonlethal })],
-    done: true,
-  };
+  const steps = parts.map((part, index) => {
+    const key = index === 0 ? "rollDamage" : `damage${index}`;
+    const extra = index === deadlyIndex ? deadlyTotal : 0;
+    return applyDamage(target, namedTotal(a, key) + extra, {
+      type: part.type,
+      crit,
+      nonlethal,
+      ...(index === 0 ? { traits: weapon.traits } : {}),
+    });
+  });
+  return { do: steps, done: true };
 }
 
 function strikeOf(q: ActivityQuery): StrikeTemplate | undefined {
@@ -141,8 +176,16 @@ export default defineActivity({
         }
         const degree = a.attackRoll?.degree;
         if (degree === "success" || degree === "critSuccess") {
+          const double = degree === "critSuccess";
+          const parts = damageParts(a);
           return {
-            do: [rollDamage(a.target ?? a.actor, weapon.formula, { type: weapon.type, double: degree === "critSuccess" })],
+            do: parts.map((part, index) =>
+              rollDamage(a.target ?? a.actor, part.formula, {
+                type: part.type,
+                double,
+                ...(index === 0 ? {} : { as: `damage${index}` }),
+              }),
+            ),
             next: 4,
           };
         }

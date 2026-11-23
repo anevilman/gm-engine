@@ -37,6 +37,52 @@ export function conditionsOf(entity: Entity): string[] {
   return out;
 }
 
+export interface IwrEntry {
+  iwr: "immunity" | "weakness" | "resistance";
+  type: string;
+  value?: number;
+  exceptions?: string[];
+}
+
+/** Immunity, weakness, and resistance entries carried as `iwr` hooks. */
+export function iwrOf(entity: Entity): IwrEntry[] {
+  const out: IwrEntry[] = [];
+  for (const effect of entity.fields.effects ?? []) {
+    for (const hook of effect.hooks ?? []) {
+      if (hook.kind !== "iwr") {
+        continue;
+      }
+      if (hook.iwr !== "immunity" && hook.iwr !== "weakness" && hook.iwr !== "resistance") {
+        continue;
+      }
+      if (typeof hook.type !== "string" || hook.type.length === 0) {
+        continue;
+      }
+      const row: IwrEntry = { iwr: hook.iwr, type: hook.type };
+      if (typeof hook.value === "number") {
+        row.value = hook.value;
+      }
+      if (hook.exceptions && hook.exceptions.length > 0) {
+        row.exceptions = hook.exceptions;
+      }
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+/** "immune poison; weak bludgeoning 2; resist slashing 5". */
+export function iwrText(entity: Entity): string {
+  return iwrOf(entity)
+    .map((row) => {
+      const label = row.iwr === "immunity" ? "immune" : row.iwr === "weakness" ? "weak" : "resist";
+      const value = row.iwr === "immunity" || row.value === undefined ? "" : ` ${row.value}`;
+      const except = row.exceptions && row.exceptions.length > 0 ? ` except ${row.exceptions.join(", ")}` : "";
+      return `${label} ${row.type}${value}${except}`;
+    })
+    .join("; ");
+}
+
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
   const letters = parts.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "");

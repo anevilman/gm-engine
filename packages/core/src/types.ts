@@ -128,6 +128,9 @@ export const STEP_KINDS = [
   "savingThrow",
   "rollInitiative",
   "rollDamage",
+  "applyImmunity",
+  "applyWeakness",
+  "applyResistance",
   "applyDamage",
   "heal",
   "addEffect",
@@ -167,6 +170,7 @@ export const ACTIVITY_KINDS = [
   "drop-prone",
   "recovery-check",
   "goblin-scuttle",
+  "resolve-damage",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -191,6 +195,7 @@ export type ActivityCost = { actions: number } | { reaction: true } | { free: tr
  *   $remaining          applyDamage amount after hardness (reaction use)
  *   $damageType         current applyDamage type
  *   {attr}              creature attribute at fields.attributes.<slug>
+ *   {param}             one param copied from the step being resolved
  */
 export type Placeholder =
   | "$value"
@@ -203,7 +208,8 @@ export type Placeholder =
   | "$damageType"
   | "$activity"
   | "$parent"
-  | "{attr}";
+  | "{attr}"
+  | "{param}";
 
 export interface HookWhen {
   self?: "actor" | "target";
@@ -216,8 +222,10 @@ export interface HookWhen {
   attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
   /** Numeric/flag path on the self entity (default actor), e.g. `fields.attacksThisTurn`. */
   field?: { path: string; gt?: number; eq?: number | boolean; present?: boolean };
-  /** Step param by name. */
-  param?: { name: string; gt?: number; eq?: number | boolean; present?: boolean };
+  /** Step param by name. `present: false` is absent (also false, 0, or null). `ne` is not-equal. */
+  param?: { name: string; gt?: number; eq?: number | boolean; ne?: number | boolean | string; present?: boolean };
+  /** Every entry matches, same shape as `param`. */
+  params?: { name: string; gt?: number; eq?: number | boolean; ne?: number | boolean | string; present?: boolean }[];
   /** Distinct living sides remaining in the encounter. No `side` is its own side. */
   encounterSides?: { lte?: number; eq?: number };
   /** Mover must be another creature with this trait and the same `side`. */
@@ -235,14 +243,9 @@ export interface HookWhen {
 
 export type BeforeOp =
   | { op: "rollTwice"; keep: "higher" | "lower"; tag: "fortune" | "misfortune" }
-  | {
-      op: "iwr";
-      immunity?: string[];
-      weakness?: { type: string; value: number }[];
-      resistance?: { type: string; value: number }[];
-    }
   | { op: "reduceDamage"; by: number | "$value"; type?: string }
-  | { op: "forbid"; reason: string };
+  | { op: "forbid"; reason: string }
+  | { op: "replaceStep"; step: StepAtom };
 
 /**
  * Who a hook applies to, relative to its bearer. Absent means `"self"` so
@@ -254,10 +257,10 @@ export type BeforeOp =
  */
 export type HookReach = "self" | "carrier" | "map" | "aura";
 
-export const HOOK_KINDS = ["modifier", "before", "after", "timing", "reaction"] as const;
+export const HOOK_KINDS = ["modifier", "before", "after", "timing", "reaction", "iwr"] as const;
 export type HookKind = (typeof HOOK_KINDS)[number];
 
-export const BEFORE_OP_KINDS = ["rollTwice", "iwr", "reduceDamage", "forbid"] as const;
+export const BEFORE_OP_KINDS = ["rollTwice", "reduceDamage", "forbid", "replaceStep"] as const;
 export type BeforeOpKind = (typeof BEFORE_OP_KINDS)[number];
 
 type HookReachField = { reach?: HookReach };
@@ -267,7 +270,15 @@ export type Hook =
   | ({ kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
   | ({ kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
   | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; when?: HookWhen; push: StepAtom[] } & HookReachField)
-  | ({ kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField);
+  | ({ kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField)
+  | ({
+      kind: "iwr";
+      iwr: "immunity" | "weakness" | "resistance";
+      type: string;
+      value?: number;
+      exceptions?: string[];
+      when?: HookWhen;
+    } & HookReachField);
 
 /** A Step without runner bookkeeping. Optional `as` names the output field. */
 export interface StepAtom {
@@ -428,9 +439,6 @@ export interface CreatureFields {
   saves: { fortitude: number; reflex: number; will: number };
   speed: number;
   skills: Record<string, number>;
-  immunities: string[];
-  resistances: { type: string; value: number }[];
-  weaknesses: { type: string; value: number }[];
   strikes: StrikeTemplate[];
   effects: EffectInstance[];
   /** PF2e conditions live here as numbers (valued) or true (flags). */
@@ -678,7 +686,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -729,6 +737,7 @@ export const PLACEHOLDER_NAMES = [
   "$activity",
   "$parent",
   "{attr}",
+  "{param}",
 ] as const satisfies readonly Placeholder[];
 
 type MissingPlaceholder = Exclude<Placeholder, (typeof PLACEHOLDER_NAMES)[number]>;

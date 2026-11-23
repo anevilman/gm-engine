@@ -11,6 +11,9 @@ export interface PlaceholderCtx {
   activityId?: string;
   parentId?: string;
   attrSlug?: string;
+  /** Params of the step being resolved. `{param}` reads `paramName` from here. */
+  params?: Record<string, unknown>;
+  paramName?: string;
 }
 
 export interface PlaceholderDef {

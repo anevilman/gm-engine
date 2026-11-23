@@ -16,7 +16,7 @@ import { Chat } from "./components/Chat.tsx";
 import { Drawers } from "./components/Drawers.tsx";
 import { LeftColumn } from "./components/LeftColumn.tsx";
 import { MapPane } from "./components/MapPane.tsx";
-import { actionsOf, breadcrumb, currentTurnId, isCreature } from "./creature.ts";
+import { actionsOf, breadcrumb, currentTurnId, isCreature, iwrText } from "./creature.ts";
 import type { Drawer, Entity, LegalCommand, WorldState } from "./model.ts";
 import { projectFeed } from "./projection.ts";
 import {
@@ -745,6 +745,7 @@ function SelectedPanel(props: {
   const [notes, setNotes] = useState(props.entity.notes.public);
   const hp = props.entity.fields.hp;
   const acts = isCreature(props.entity) ? actionsOf(props.entity) : null;
+  const iwr = iwrText(props.entity);
   return (
     <div className="selected-panel">
       <div>
@@ -759,6 +760,7 @@ function SelectedPanel(props: {
           {acts ? ` · actions ${acts.left}${acts.reaction ? " R" : ""}` : ""}
         </div>
       ) : null}
+      {iwr ? <div className="muted">{iwr}</div> : null}
       {props.effective ? (
         <table>
           <tbody>

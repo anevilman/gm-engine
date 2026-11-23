@@ -9,8 +9,6 @@ import { collectHooks, type Collected } from "./scope.ts";
 export type { Collected } from "./scope.ts";
 export type { FortuneMode } from "./before/rollTwice.beforeop.ts";
 export { fortuneMode } from "./before/rollTwice.beforeop.ts";
-export type { IwrInput } from "./before/iwr.beforeop.ts";
-export { applyIwr, fieldsIwr, iwrFromHook, mergeIwr } from "./before/iwr.beforeop.ts";
 
 export { typeMatches } from "./damage-type.ts";
 
@@ -94,7 +92,7 @@ function numericOrFlag(value: unknown): number {
 
 function matchPresentEqGt(
   value: unknown,
-  spec: { gt?: number; eq?: number | boolean; present?: boolean },
+  spec: { gt?: number; eq?: number | boolean; ne?: number | boolean | string; present?: boolean },
 ): boolean {
   if (spec.present === true) {
     return value !== undefined && value !== false && value !== 0 && value !== null;
@@ -110,6 +108,9 @@ function matchPresentEqGt(
   }
   if (spec.gt !== undefined) {
     return numericOrFlag(value) > spec.gt;
+  }
+  if (spec.ne !== undefined) {
+    return value !== spec.ne;
   }
   return value !== undefined && value !== false && value !== null;
 }
@@ -265,8 +266,9 @@ export function whenMatches(
       return false;
     }
   }
-  if (when.param) {
-    if (!matchPresentEqGt(args.step.params[when.param.name], when.param)) {
+  const paramChecks = [...(when.param ? [when.param] : []), ...(when.params ?? [])];
+  for (const spec of paramChecks) {
+    if (!matchPresentEqGt(args.step.params[spec.name], spec)) {
       return false;
     }
   }

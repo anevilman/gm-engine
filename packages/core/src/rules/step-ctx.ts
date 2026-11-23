@@ -13,5 +13,6 @@ export function stepPlaceholderCtx(state: WorldState, actor: string, step: Step,
     damageType: typeof step.params["type"] === "string" ? step.params["type"] : extra?.damageType,
     activityId: extra?.activityId,
     parentId: extra?.parentId,
+    params: step.params,
   };
 }

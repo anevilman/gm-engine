@@ -1,6 +1,7 @@
 import type { EffectInstance, Hook } from "../../types.ts";
 import type { CoreRule } from "./core-rule.ts";
 import backstabber from "./backstabber.rules.ts";
+import damage from "./damage.rules.ts";
 import dead from "./dead.rules.ts";
 import doomed from "./doomed.rules.ts";
 import dying from "./dying.rules.ts";
@@ -28,6 +29,7 @@ const RULES: CoreRule[] = [
   rangeIncrement,
   backstabber,
   encounterEnd,
+  damage,
 ];
 
 /** World effects loaded at campaign creation. Each slug is its own effect so one can be removed. */

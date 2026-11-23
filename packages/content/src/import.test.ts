@@ -98,7 +98,7 @@ describe("foundry import", () => {
     expect(versions[1]?.data["hp"]).toEqual({ current: 9, temp: 0, max: 9 });
   });
 
-  test("attribute immunities and resistances are copied onto the template", () => {
+  test("attribute immunities and resistances become iwr hooks", () => {
     const doc = orcNpc("Bone Guard");
     const system = doc["system"] as { attributes: Record<string, unknown> };
     system.attributes["immunities"] = [{ type: "poison", exceptions: [] }];
@@ -110,10 +110,16 @@ describe("foundry import", () => {
       allowlistText,
     });
     const data = result.catalog.templates[0]?.data ?? {};
-    expect(data["immunities"]).toEqual(["poison"]);
-    expect(data["resistances"]).toEqual([{ type: "slashing", value: 5 }]);
-    expect(data["weaknesses"]).toEqual([{ type: "bludgeoning", value: 2 }]);
-    expect(result.report.ignored.some((row) => row.field === "resistances" && String(row.detail).includes("exceptions"))).toBe(true);
+    expect(data["immunities"]).toBeUndefined();
+    expect(data["resistances"]).toBeUndefined();
+    expect(data["weaknesses"]).toBeUndefined();
+    const effects = data["effects"] as { id: string; hooks: Record<string, unknown>[] }[];
+    expect(effects.find((effect) => effect.id === "eff_iwr")?.hooks).toEqual([
+      { kind: "iwr", iwr: "immunity", type: "poison", reach: "self" },
+      { kind: "iwr", iwr: "weakness", type: "bludgeoning", reach: "self", value: 2 },
+      { kind: "iwr", iwr: "resistance", type: "slashing", reach: "self", value: 5, exceptions: ["magic"] },
+    ]);
+    expect(result.report.ignored.some((row) => row.field === "resistances")).toBe(false);
   });
 
   test("FlatModifier and Resistance map; anything else is unmapped", () => {
@@ -122,9 +128,11 @@ describe("foundry import", () => {
       mod: { slug: "cover", type: "circumstance", selector: "ac", value: 1 },
     });
     expect(mapRuleElement({ key: "Resistance", type: "fire", value: 5 }).hook).toMatchObject({
-      kind: "before",
-      on: "applyDamage",
-      op: { op: "iwr", resistance: [{ type: "fire", value: 5 }] },
+      kind: "iwr",
+      iwr: "resistance",
+      type: "fire",
+      value: 5,
+      reach: "self",
     });
     expect(mapRuleElement({ key: "FlatModifier", selector: "ac", type: "circumstance", value: 1, predicate: [] }).unmapped?.reason).toContain(
       "predicate",

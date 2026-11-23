@@ -16,6 +16,7 @@ export type { PlaceholderCtx } from "./placeholder-def.ts";
  *   $actor           action actor entity id
  *   $remaining       applyDamage amount after a reaction's hardness reduction
  *   $damageType      current applyDamage type
+ *   {param: "<name>"}  copy that param from the step being resolved
  */
 export function resolvePlaceholder(raw: unknown, ctx: PlaceholderCtx): unknown {
   if (typeof raw !== "string") {
@@ -55,6 +56,12 @@ function isAttrRef(value: object): value is { attr: string; neg?: boolean; add?:
   return true;
 }
 
+function isParamRef(value: object): value is { param: string } {
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  return keys.length === 1 && keys[0] === "param" && typeof record["param"] === "string";
+}
+
 function resolveDeep(value: unknown, ctx: PlaceholderCtx): unknown {
   if (typeof value === "string") {
     return resolvePlaceholder(value, ctx);
@@ -68,6 +75,9 @@ function resolveDeep(value: unknown, ctx: PlaceholderCtx): unknown {
       const n = typeof raw === "number" ? raw : Number(raw);
       const signed = value.neg === true ? -n : n;
       return signed + (value.add ?? 0);
+    }
+    if (isParamRef(value)) {
+      return resolvePlaceholder("{param}", { ...ctx, paramName: value.param });
     }
     const record = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};

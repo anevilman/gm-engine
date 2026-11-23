@@ -67,10 +67,43 @@ export function rollDamage(
   return withAs({ kind: "rollDamage", params }, extra);
 }
 
+export function applyImmunity(target: string, amount: number, extra?: { as?: string; type?: string }): Step {
+  const params: Record<string, unknown> = { target, amount };
+  if (extra?.type !== undefined) {
+    params["type"] = extra.type;
+  }
+  return withAs({ kind: "applyImmunity", params }, extra);
+}
+
+export function applyWeakness(target: string, amount: number, extra?: { as?: string; type?: string }): Step {
+  const params: Record<string, unknown> = { target, amount };
+  if (extra?.type !== undefined) {
+    params["type"] = extra.type;
+  }
+  return withAs({ kind: "applyWeakness", params }, extra);
+}
+
+export function applyResistance(target: string, amount: number, extra?: { as?: string; type?: string }): Step {
+  const params: Record<string, unknown> = { target, amount };
+  if (extra?.type !== undefined) {
+    params["type"] = extra.type;
+  }
+  return withAs({ kind: "applyResistance", params }, extra);
+}
+
 export function applyDamage(
   target: string,
   amount: number | string,
-  extra?: { as?: string; type?: string; nonlethal?: boolean; crit?: boolean; path?: string; traits?: string[] },
+  extra?: {
+    as?: string;
+    type?: string;
+    nonlethal?: boolean;
+    crit?: boolean;
+    path?: string;
+    traits?: string[];
+    raw?: number;
+    routed?: boolean;
+  },
 ): Step {
   const params: Record<string, unknown> = { target, amount };
   if (extra?.type !== undefined) {
@@ -87,6 +120,12 @@ export function applyDamage(
   }
   if (extra?.traits !== undefined) {
     params["traits"] = extra.traits;
+  }
+  if (extra?.raw !== undefined) {
+    params["raw"] = extra.raw;
+  }
+  if (extra?.routed === true) {
+    params["routed"] = true;
   }
   return withAs({ kind: "applyDamage", params }, extra);
 }
@@ -245,6 +284,9 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   savingThrow,
   rollInitiative,
   rollDamage,
+  applyImmunity,
+  applyWeakness,
+  applyResistance,
   applyDamage,
   heal,
   addEffect,

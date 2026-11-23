@@ -190,24 +190,20 @@ export function mapRuleElement(raw: unknown): { hook?: Record<string, unknown>; 
     if (type.length === 0) {
       return { unmapped: { key, reason: "missing damage type" } };
     }
-    if (key === "Immunity") {
-      return {
-        hook: { kind: "before", on: "applyDamage", reach: "self", op: { op: "iwr", immunity: [type] } },
-      };
+    const iwr = key === "Immunity" ? "immunity" : key === "Weakness" ? "weakness" : "resistance";
+    const entry: IwrListEntry = { type };
+    if (iwr !== "immunity") {
+      const value = numericValue(raw["value"]);
+      if (typeof value !== "number") {
+        return { unmapped: { key, reason: "value is not a number" } };
+      }
+      entry.value = value;
     }
-    const value = numericValue(raw["value"]);
-    if (typeof value !== "number") {
-      return { unmapped: { key, reason: "value is not a number" } };
+    const exceptions = exceptionsOf(raw);
+    if (exceptions) {
+      entry.exceptions = exceptions;
     }
-    const field = key === "Weakness" ? "weakness" : "resistance";
-    return {
-      hook: {
-        kind: "before",
-        on: "applyDamage",
-        reach: "self",
-        op: { op: "iwr", [field]: [{ type, value }] },
-      },
-    };
+    return { hook: iwrHook(iwr, entry) };
   }
   return { unmapped: { key, reason: `rule element ${key} is not mapped` } };
 }
@@ -228,19 +224,67 @@ function rarityOf(system: Record<string, unknown> | undefined): string | undefin
   return undefined;
 }
 
-function attributeIwr(
-  attributes: Record<string, unknown> | undefined,
-  path: string,
-  report: ImportReport,
-): {
-  immunities: string[];
-  resistances: { type: string; value: number }[];
-  weaknesses: { type: string; value: number }[];
-} {
-  const immunities: string[] = [];
-  const resistances: { type: string; value: number }[] = [];
-  const weaknesses: { type: string; value: number }[] = [];
-  const read = (key: "immunities" | "resistances" | "weaknesses"): void => {
+export interface IwrListEntry {
+  type: string;
+  value?: number;
+  exceptions?: string[];
+}
+
+export interface IwrLists {
+  immunities: IwrListEntry[];
+  weaknesses: IwrListEntry[];
+  resistances: IwrListEntry[];
+}
+
+function exceptionsOf(item: Record<string, unknown>): string[] | undefined {
+  const raw = item["exceptions"];
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const list = raw.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+  return list.length > 0 ? list : undefined;
+}
+
+/** One `iwr` hook. Immunities omit `value`. Empty `exceptions` are omitted. */
+export function iwrHook(iwr: "immunity" | "weakness" | "resistance", entry: IwrListEntry): Record<string, unknown> {
+  const hook: Record<string, unknown> = { kind: "iwr", iwr, type: entry.type, reach: "self" };
+  if (iwr !== "immunity" && entry.value !== undefined) {
+    hook["value"] = entry.value;
+  }
+  if (entry.exceptions && entry.exceptions.length > 0) {
+    hook["exceptions"] = entry.exceptions;
+  }
+  return hook;
+}
+
+/** Immunity hooks, then weakness, then resistance. */
+export function iwrHooksFromLists(lists: IwrLists): Record<string, unknown>[] {
+  return [
+    ...lists.immunities.map((entry) => iwrHook("immunity", entry)),
+    ...lists.weaknesses.map((entry) => iwrHook("weakness", entry)),
+    ...lists.resistances.map((entry) => iwrHook("resistance", entry)),
+  ];
+}
+
+/** Unlimited effect that carries the creature's IWR hooks. Absent when there are none. */
+export function iwrEffect(hooks: Record<string, unknown>[]): Record<string, unknown> | undefined {
+  if (hooks.length === 0) {
+    return undefined;
+  }
+  return {
+    id: "eff_iwr",
+    slug: "iwr",
+    kind: "other",
+    duration: { kind: "unlimited" },
+    hooks,
+  };
+}
+
+function attributeIwr(attributes: Record<string, unknown> | undefined): IwrLists {
+  const immunities: IwrListEntry[] = [];
+  const resistances: IwrListEntry[] = [];
+  const weaknesses: IwrListEntry[] = [];
+  const read = (key: "immunities" | "resistances" | "weaknesses", into: IwrListEntry[], valued: boolean): void => {
     const raw = attributes?.[key];
     if (!Array.isArray(raw)) {
       return;
@@ -249,30 +293,25 @@ function attributeIwr(
       if (!isRecord(item) || typeof item["type"] !== "string" || item["type"].length === 0) {
         continue;
       }
-      const exceptions = item["exceptions"];
-      if (Array.isArray(exceptions) && exceptions.length > 0) {
-        report.ignored.push({ path, field: key, detail: `${item["type"]} exceptions are not applied` });
+      const entry: IwrListEntry = { type: item["type"] };
+      if (valued) {
+        const value = Number(item["value"] ?? 0);
+        if (!Number.isFinite(value)) {
+          continue;
+        }
+        entry.value = value;
       }
-      if (key === "immunities") {
-        immunities.push(item["type"]);
-        continue;
+      const exceptions = exceptionsOf(item);
+      if (exceptions) {
+        entry.exceptions = exceptions;
       }
-      const value = Number(item["value"] ?? 0);
-      if (!Number.isFinite(value)) {
-        continue;
-      }
-      const row = { type: item["type"], value };
-      if (key === "resistances") {
-        resistances.push(row);
-      } else {
-        weaknesses.push(row);
-      }
+      into.push(entry);
     }
   };
-  read("immunities");
-  read("resistances");
-  read("weaknesses");
-  return { immunities, resistances, weaknesses };
+  read("immunities", immunities, false);
+  read("weaknesses", weaknesses, true);
+  read("resistances", resistances, true);
+  return { immunities, weaknesses, resistances };
 }
 
 function damageRolls(system: Record<string, unknown>): { dice: string; type: string }[] {
@@ -556,7 +595,11 @@ function buildCreature(
     report.ignored.push({ path, field: "skills", detail: "stored on the creature and not read by the goblin fight" });
   }
   report.ignored.push({ path, field: "publicNotes", detail: "flavor stripped" });
-  const iwr = attributeIwr(attributes, path, report);
+  const iwrHooks = iwrHooksFromLists(attributeIwr(attributes));
+  const carried = iwrEffect(iwrHooks);
+  if (carried) {
+    effects.push(carried);
+  }
   const publication = details && isRecord(details["publication"]) ? details["publication"] : {};
   const title = typeof publication["title"] === "string" ? publication["title"] : "";
   const pack = title.toLowerCase().includes("monster") ? "pathfinder-monster-core" : slugify(title || "orc");
@@ -573,9 +616,6 @@ function buildCreature(
     saves: { fortitude: saveValue("fortitude"), reflex: saveValue("reflex"), will: saveValue("will") },
     speed,
     skills,
-    immunities: iwr.immunities,
-    resistances: iwr.resistances,
-    weaknesses: iwr.weaknesses,
     strikes,
     effects,
     ammo: { arrows },

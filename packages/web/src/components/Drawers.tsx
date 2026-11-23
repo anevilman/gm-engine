@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Drawer, Entity, MapNode, WorldState } from "../model.ts";
+import { iwrText } from "../creature.ts";
 import { AURA_HOOKS, GROUND_HOOKS, RING_HOOKS } from "../presets.ts";
 
 export function Drawers(props: {
@@ -336,6 +337,7 @@ function SpawnTools(props: { world: WorldState; onCommand: (command: Record<stri
         </button>
       </div>
       <textarea value={hooks} onChange={(ev) => setHooks(ev.target.value)} placeholder="hooks JSON" />
+      {target && iwrText(target) ? <div className="muted">{iwrText(target)}</div> : null}
       {effects.map((effect) => (
         <div key={effect.id} className="row">
           {effect.slug} {effect.id}

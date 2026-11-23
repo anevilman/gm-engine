@@ -39,6 +39,7 @@ describe("shipped content", () => {
       "drop-prone",
       "recovery-check",
       "goblin-scuttle",
+      "resolve-damage",
     ]);
     expect(activityRegistry.size).toBe(ACTIVITY_KINDS.length);
   });
@@ -121,9 +122,6 @@ describe("shipped content", () => {
         saves: { fortitude: 0, reflex: 0, will: 0 },
         speed: 25,
         skills: {},
-        immunities: [],
-        resistances: [],
-        weaknesses: [],
         strikes: [],
         effects: [],
         attributes: {},
@@ -168,9 +166,6 @@ describe("shipped content", () => {
         saves: { fortitude: 0, reflex: 0, will: 0 },
         speed: 25,
         skills: {},
-        immunities: [],
-        resistances: [],
-        weaknesses: [],
         strikes: [],
         effects: [],
       },

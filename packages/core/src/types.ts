@@ -131,6 +131,7 @@ export const STEP_KINDS = [
   "applyImmunity",
   "applyWeakness",
   "applyResistance",
+  "applyShieldBlock",
   "applyDamage",
   "heal",
   "addEffect",
@@ -220,8 +221,16 @@ export interface HookWhen {
   withoutTrait?: string;
   degree?: Degree[];
   attr?: { slug: string; gt?: number; eq?: number | boolean; present?: boolean };
-  /** Numeric/flag path on the self entity (default actor), e.g. `fields.attacksThisTurn`. */
-  field?: { path: string; gt?: number; eq?: number | boolean; present?: boolean };
+  /**
+   * Numeric/flag path on the self entity (default actor), e.g. `fields.attacksThisTurn`.
+   * `gtPath` / `ltePath` compare this path to another path on the same entity.
+   * A missing or non-numeric `gtPath` target passes. A missing or non-numeric `ltePath` target fails.
+   */
+  field?: { path: string; gt?: number; eq?: number | boolean; present?: boolean; gtPath?: string; ltePath?: string };
+  /** Every entry matches, same shape as `field`. */
+  fields?: { path: string; gt?: number; eq?: number | boolean; present?: boolean; gtPath?: string; ltePath?: string }[];
+  /** Effect slug on the hook bearer (creature, item, feature, or map). `present` defaults to true. */
+  effect?: { slug: string; present?: boolean };
   /** Step param by name. `present: false` is absent (also false, 0, or null). `ne` is not-equal. */
   param?: { name: string; gt?: number; eq?: number | boolean; ne?: number | boolean | string; present?: boolean };
   /** Every entry matches, same shape as `param`. */
@@ -257,7 +266,7 @@ export type BeforeOp =
  */
 export type HookReach = "self" | "carrier" | "map" | "aura";
 
-export const HOOK_KINDS = ["modifier", "before", "after", "timing", "reaction", "iwr"] as const;
+export const HOOK_KINDS = ["modifier", "before", "after", "timing", "reaction", "iwr", "tag"] as const;
 export type HookKind = (typeof HOOK_KINDS)[number];
 
 export const BEFORE_OP_KINDS = ["rollTwice", "reduceDamage", "forbid", "replaceStep"] as const;
@@ -270,13 +279,27 @@ export type Hook =
   | ({ kind: "before"; on: StepKind; when?: HookWhen; op: BeforeOp } & HookReachField)
   | ({ kind: "after"; on: StepKind; when?: HookWhen; push: StepAtom[] } & HookReachField)
   | ({ kind: "timing"; at: "turnStart" | "turnEnd" | "expire"; when?: HookWhen; push: StepAtom[] } & HookReachField)
-  | ({ kind: "reaction"; on: StepKind; when?: HookWhen; offer: StepAtom[]; label: string } & HookReachField)
+  | ({
+      kind: "reaction";
+      on: StepKind;
+      when?: HookWhen;
+      offer: StepAtom[];
+      label: string;
+      /** Decision-card text. Copied onto the pause. Absent means no rules text. */
+      rulesText?: string;
+    } & HookReachField)
   | ({
       kind: "iwr";
       iwr: "immunity" | "weakness" | "resistance";
       type: string;
       value?: number;
       exceptions?: string[];
+      when?: HookWhen;
+    } & HookReachField)
+  | ({
+      /** Derived participation flag. Active while `when` matches. Not stored on the creature. */
+      kind: "tag";
+      tag: string;
       when?: HookWhen;
     } & HookReachField);
 
@@ -427,6 +450,10 @@ export interface SpellcastingFields {
 export interface ShieldFields {
   hardness: number;
   hp: { current: number; max: number };
+  /** Broken Threshold. Absent means the item has no Broken condition from HP alone. */
+  bt?: number;
+  /** Display name for logs. Absent means a generic shield. */
+  name?: string;
 }
 
 export interface CreatureFields {
@@ -686,7 +713,7 @@ export type CommandResult =
   | { ok: false; reason: RejectReason; detail: string };
 
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [

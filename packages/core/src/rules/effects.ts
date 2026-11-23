@@ -3,8 +3,6 @@ import { isCreature } from "../location.ts";
 import { assertHookOn } from "../registry.ts";
 import { EffectInstanceSchema } from "../state.ts";
 import type { AddEffectSpec, CreatureEntity, EffectInstance, Hook, WorldState } from "../types.ts";
-import { RAISE_A_SHIELD, raiseAShieldEffect } from "./core/raise-a-shield.ts";
-
 function creatureOf(state: WorldState, id: string): CreatureEntity | undefined {
   const entity = state.entities[id];
   if (!entity || !isCreature(entity)) {
@@ -92,9 +90,6 @@ export function buildEffect(
   }
   if (isShorthand(spec)) {
     const value = valueOverride ?? spec.value;
-    if (spec.slug === RAISE_A_SHIELD) {
-      return { ok: true, effect: raiseAShieldEffect(id, value ?? 0, bearer ?? "") };
-    }
     const fixture = fixtureBuilder?.(id, spec.slug, value, bearer);
     if (fixture) {
       return { ok: true, effect: fixture };
@@ -126,13 +121,6 @@ export function applyAddEffect(
   const bearer = bearerOf(writer.working, target);
   if (!bearer) {
     return { ok: false, reason: "unknownRef", detail: `unknown entity ${target}` };
-  }
-  const entity = creatureOf(writer.working, target);
-  if (typeof spec === "string" && spec === RAISE_A_SHIELD && entity?.fields.shield) {
-    valueOverride = valueOverride ?? entity.fields.shield.hardness;
-  }
-  if (typeof spec !== "string" && isShorthand(spec) && spec.slug === RAISE_A_SHIELD && entity?.fields.shield) {
-    valueOverride = valueOverride ?? entity.fields.shield.hardness;
   }
   const built = buildEffect(spec, effectId, valueOverride, target);
   if (!built.ok) {

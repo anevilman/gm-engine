@@ -8,7 +8,7 @@ const hooks: Hook[] = [
     on: "applyDamage",
     when: { self: "target" },
     reach: "map",
-    push: [{ kind: "knockOut", params: { target: "$target" } }],
+    push: [{ kind: "knockOut", params: { target: "$target", line: "{name} is unconscious" } }],
   },
   {
     kind: "after",
@@ -40,6 +40,18 @@ const hooks: Hook[] = [
     reach: "map",
     when: { attr: { slug: "unconscious", present: true } },
     mod: { slug: "off-guard", type: "circumstance", selector: "ac", value: -2 },
+  },
+  {
+    kind: "tag",
+    tag: "no-perception",
+    reach: "map",
+    when: { attr: { slug: "unconscious", present: true } },
+  },
+  {
+    kind: "tag",
+    tag: "cannot-act",
+    reach: "map",
+    when: { attr: { slug: "unconscious", present: true } },
   },
 ];
 

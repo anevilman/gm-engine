@@ -2,6 +2,7 @@ import { activityOf } from "../activity-def.ts";
 import { creatureOf, requireCreature } from "../actors.ts";
 import { attributeNumber, hasAttribute } from "../../location.ts";
 import { writeAttribute } from "../effects.ts";
+import { narration } from "../narrate.ts";
 import { DefaultStepOutput, defineStep, type StepRunCtx } from "../step-def.ts";
 import type { Step, WorldState } from "../../types.ts";
 
@@ -63,10 +64,11 @@ export default defineStep({
     const latest = creatureOf(ctx.writer.working, target) ?? entity;
     const threshold = 4 - attributeNumber(latest, "doomed");
     const push = nextValue >= threshold ? [{ kind: "die" as const, params: { target } }] : [];
+    const text = narration(ctx.step.params["line"], latest.name, nextValue);
     return {
       ok: true,
       type: "effectAdded",
-      payload: { kind: "effectAdded", target, reason: "startDying", dying: nextValue, crit },
+      payload: { kind: "effectAdded", target, reason: "startDying", dying: nextValue, crit, ...(text ? { text } : {}) },
       output: { ok: true as const, dying: nextValue, crit },
       perceiverIds: [target],
       actorEntityId: target,

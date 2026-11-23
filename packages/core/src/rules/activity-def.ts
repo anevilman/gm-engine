@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { isActivity, isCreature, isUnconsciousOrDead } from "../location.ts";
+import { cannotAct, isActivity, isCreature } from "../location.ts";
 import type {
   ActivityCost,
   ActivityEntity,
@@ -38,6 +38,7 @@ export interface ActivityView {
   rollDamage?: { total: number; instances: { type: string; amount: number }[] };
   applyImmunity?: { immune: boolean; amount: number; value: number; delta: number };
   applyWeakness?: { amount: number; value: number; delta: number };
+  applyShieldBlock?: { amount: number; absorbed?: number; damage?: number; hardness?: number; skipped?: boolean };
   applyResistance?: { amount: number; value: number; delta: number };
   applyDamage?: { applied: number; skipped: boolean };
   spendActions?: { spent: number; left: number };
@@ -181,7 +182,7 @@ export function actorCanAct(state: WorldState, actorId: string): { ok: true; act
   if (!isCreature(entity)) {
     return { ok: false, why: `entity ${actorId} cannot act` };
   }
-  if (isUnconsciousOrDead(entity)) {
+  if (cannotAct(state, entity.id)) {
     return { ok: false, why: `${actorId} cannot act` };
   }
   return { ok: true, actor: entity };

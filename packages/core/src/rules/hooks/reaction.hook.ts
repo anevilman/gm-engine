@@ -85,7 +85,7 @@ export function reactionDecision(
     decision: {
       id: session.nextDecisionId(),
       prompt: item.hook.label,
-      rulesText: item.hook.label === "Shield Block" ? "Player Core: Raise a Shield / Shield Block." : undefined,
+      ...(item.hook.rulesText ? { rulesText: item.hook.rulesText } : {}),
       context: {
         kind: "reaction",
         effectId: item.effect.id,

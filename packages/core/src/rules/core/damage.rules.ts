@@ -3,9 +3,9 @@ import type { CoreRule } from "./core-rule.ts";
 
 /**
  * World `before` hook on `applyDamage`. A creature HP instance (target
- * present, no shield `path`, not already `routed`) becomes `resolve-damage`.
- * `{ param }` copies amount, type, raw, nonlethal, crit, and traits.
- * `applyDamage`'s precondition has already required the target to be a creature.
+ * present, not already `routed`) becomes `resolve-damage`. `{ param }` copies
+ * amount, type, raw, nonlethal, crit, and traits. `applyDamage`'s
+ * precondition has already required the target to be a creature.
  */
 const hooks: Hook[] = [
   {
@@ -15,7 +15,6 @@ const hooks: Hook[] = [
     when: {
       params: [
         { name: "target", present: true },
-        { name: "path", present: false },
         { name: "routed", ne: true },
       ],
     },

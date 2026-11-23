@@ -133,9 +133,9 @@ describe("chat projection", () => {
           "after": 4,
           "before": 5,
         },
-        "id": "e34",
+        "id": "e36",
         "kind": "roll",
-        "seq": 34,
+        "seq": 36,
         "source": "engine",
         "total": 18,
         "undo": true,
@@ -221,9 +221,9 @@ describe("chat projection", () => {
       {
         "died": {
           "authority": "engine",
-          "id": "e43-died",
+          "id": "e45-died",
           "kind": "system",
-          "seq": 43,
+          "seq": 45,
           "source": "engine",
           "text": "B dies",
         },

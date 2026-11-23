@@ -38,7 +38,9 @@
           "athletics": 7
         },
         "shield": {
+          "name": "steel shield",
           "hardness": 5,
+          "bt": 10,
           "hp": {
             "current": 20,
             "max": 20
@@ -79,7 +81,39 @@
             ]
           }
         ],
-        "effects": [],
+        "effects": [
+          {
+            "id": "eff_shield-block",
+            "slug": "shield-block",
+            "kind": "feat",
+            "duration": { "kind": "unlimited" },
+            "hooks": [
+              {
+                "kind": "reaction",
+                "on": "rollDamage",
+                "label": "Shield Block",
+                "rulesText": "While your shield is raised, a reaction reduces the triggering physical damage by the shield's Hardness. You and the shield each take what remains. The shield stays raised. Player Core.",
+                "when": {
+                  "self": "target",
+                  "damageType": "physical",
+                  "effect": { "slug": "raise-a-shield", "present": true },
+                  "fields": [
+                    { "path": "fields.shield.hp.current", "gt": 0 },
+                    { "path": "fields.shield.hp.current", "gtPath": "fields.shield.bt" },
+                    { "path": "fields.attributes.shield-broken", "present": false },
+                    { "path": "fields.attributes.shield-destroyed", "present": false }
+                  ]
+                },
+                "offer": [
+                  {
+                    "kind": "adjustActivity",
+                    "params": { "activity": "$activity", "field": "shieldBlock", "op": "set", "value": true }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
         "rulesText": "Level 1 human fighter. Chain mail, steel shield, longsword. Hand-authored from Player Core Remaster character creation; not a named iconic."
       }
     }

@@ -12,6 +12,7 @@ import nonlethal from "./nonlethal.rules.ts";
 import offGuard from "./off-guard.rules.ts";
 import prone from "./prone.rules.ts";
 import rangeIncrement from "./range-increment.rules.ts";
+import shieldBroken from "./shield-broken.rules.ts";
 import unconscious from "./unconscious.rules.ts";
 import wounded from "./wounded.rules.ts";
 
@@ -30,6 +31,7 @@ const RULES: CoreRule[] = [
   backstabber,
   encounterEnd,
   damage,
+  shieldBroken,
 ];
 
 /** World effects loaded at campaign creation. Each slug is its own effect so one can be removed. */
@@ -46,3 +48,4 @@ export function coreWorldEffects(): EffectInstance[] {
 export const CORE_RULE_SLUGS = RULES.map((rule) => rule.slug);
 
 export { RAISE_A_SHIELD, raiseAShieldEffect } from "./raise-a-shield.ts";
+export { SHIELD_BLOCK, shieldBlockEffect } from "./shield-block.ts";

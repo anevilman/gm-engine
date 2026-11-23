@@ -213,7 +213,7 @@ function collect(state: WorldState, entity: CreatureEntity, wanted: Set<string>)
     if (!wanted.has(item.hook.mod.selector)) {
       continue;
     }
-    if (!whenMatches(item.hook.when, { actor: entity.id, appliesTo: item.appliesToAll, step: dummyStep, state })) {
+    if (!whenMatches(item.hook.when, { actor: entity.id, appliesTo: item.appliesToAll, step: dummyStep, state, bearerId: item.entityId })) {
       continue;
     }
     const own = item.bearer.kind === "entity" && item.bearer.id === entity.id && (item.hook.reach ?? "self") === "self";

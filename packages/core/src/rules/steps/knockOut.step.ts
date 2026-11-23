@@ -2,6 +2,7 @@ import { activityOf } from "../activity-def.ts";
 import { creatureOf, requireCreature } from "../actors.ts";
 import { hasAttribute } from "../../location.ts";
 import { writeAttribute } from "../effects.ts";
+import { narration } from "../narrate.ts";
 import { DefaultStepOutput, defineStep, type StepRunCtx } from "../step-def.ts";
 import type { Step, WorldState } from "../../types.ts";
 
@@ -42,10 +43,11 @@ export default defineStep({
       };
     }
     const wrote = writeAttribute(ctx.writer, target, "unconscious", true, "attributes pinned, unconscious not added");
+    const text = narration(ctx.step.params["line"], entity.name);
     return {
       ok: true,
       type: wrote ? "knockedOut" : "stepSkipped",
-      payload: { kind: wrote ? "effectAdded" : "stepSkipped", target, reason: "knockOut" },
+      payload: { kind: wrote ? "effectAdded" : "stepSkipped", target, reason: "knockOut", ...(text ? { text } : {}) },
       output: { ok: true as const, skipped: !wrote },
       perceiverIds: [target],
       actorEntityId: target,

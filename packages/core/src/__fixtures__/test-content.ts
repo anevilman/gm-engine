@@ -165,8 +165,8 @@ export function instantiateTestNauseated(id: string, value: number, sourceEntity
   return effect;
 }
 
-export function instantiateRaiseAShield(id: string, hardness: number, bearer: string): EffectInstance {
-  return raiseAShieldEffect(id, hardness, bearer);
+export function instantiateRaiseAShield(id: string, _hardness: number, bearer: string): EffectInstance {
+  return raiseAShieldEffect(id, bearer);
 }
 
 const SIMPLE: Record<string, Hook[]> = {

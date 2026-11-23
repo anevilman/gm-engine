@@ -8,7 +8,7 @@ const hooks: Hook[] = [
     on: "applyDamage",
     when: { self: "target" },
     reach: "map",
-    push: [{ kind: "startDying", params: { target: "$target" } }],
+    push: [{ kind: "startDying", params: { target: "$target", line: "{name} is dying {value}" } }],
   },
   {
     kind: "after",

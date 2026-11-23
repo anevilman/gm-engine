@@ -90,6 +90,42 @@ function numericOrFlag(value: unknown): number {
   return value === true ? 1 : 0;
 }
 
+function bearerHasEffect(state: WorldState, bearerId: string, slug: string): boolean {
+  const entity = state.entities[bearerId];
+  if (entity && entity.kind !== "activity") {
+    return entity.fields.effects.some((effect) => effect.slug === slug);
+  }
+  const map = state.maps[bearerId];
+  return (map?.effects ?? []).some((effect) => effect.slug === slug);
+}
+
+function matchField(
+  subject: unknown,
+  spec: { path: string; gt?: number; eq?: number | boolean; present?: boolean; gtPath?: string; ltePath?: string },
+): boolean {
+  const value = valueAt(subject, spec.path);
+  const compared = spec.present !== undefined || spec.eq !== undefined || spec.gt !== undefined;
+  if (compared && !matchPresentEqGt(value, spec)) {
+    return false;
+  }
+  if (spec.gtPath !== undefined) {
+    const other = valueAt(subject, spec.gtPath);
+    if (typeof other === "number" && !(typeof value === "number" && value > other)) {
+      return false;
+    }
+  }
+  if (spec.ltePath !== undefined) {
+    const other = valueAt(subject, spec.ltePath);
+    if (typeof other !== "number" || typeof value !== "number" || value > other) {
+      return false;
+    }
+  }
+  if (!compared && spec.gtPath === undefined && spec.ltePath === undefined) {
+    return matchPresentEqGt(value, spec);
+  }
+  return true;
+}
+
 function matchPresentEqGt(
   value: unknown,
   spec: { gt?: number; eq?: number | boolean; ne?: number | boolean | string; present?: boolean },
@@ -125,7 +161,7 @@ export function encounterSideCount(state: WorldState): number {
   let unique = 0;
   for (const id of encounter.order) {
     const entity = state.entities[id];
-    if (!entity || !isCreature(entity) || hasAttribute(entity, "dead")) {
+    if (!entity || !isCreature(entity) || hasTag(state, entity.id, "out-of-encounter")) {
       continue;
     }
     const side = entity.fields.side;
@@ -259,10 +295,23 @@ export function whenMatches(
       return false;
     }
   }
-  if (when.field && args.state) {
+  const fieldChecks = [...(when.field ? [when.field] : []), ...(when.fields ?? [])];
+  if (fieldChecks.length > 0) {
+    if (!args.state) {
+      return false;
+    }
     const subjectId = when.self === "target" ? stepTargetId(args.step) : moverId(args.step, args.actor);
     const subject = subjectId ? args.state.entities[subjectId] : undefined;
-    if (!subject || !matchPresentEqGt(valueAt(subject, when.field.path), when.field)) {
+    if (!subject || fieldChecks.some((spec) => !matchField(subject, spec))) {
+      return false;
+    }
+  }
+  if (when.effect) {
+    if (!args.state || !args.bearerId) {
+      return false;
+    }
+    const present = bearerHasEffect(args.state, args.bearerId, when.effect.slug);
+    if ((when.effect.present !== false) !== present) {
       return false;
     }
   }
@@ -368,4 +417,16 @@ export function matchingHooks<K extends Hook["kind"]>(
     });
   }
   return out;
+}
+
+/**
+ * True when a `tag` hook that reaches this entity matches. The tag is not stored.
+ * World-root rules contribute one while the attribute they name is present.
+ */
+export function hasTag(state: WorldState, entityId: string, tag: string): boolean {
+  if (!state.entities[entityId]) {
+    return false;
+  }
+  const step: Step = { kind: "move", params: { who: entityId, target: entityId } };
+  return matchingHooks(collectEffects(state, [entityId]), "tag", step, entityId, state).some((item) => item.hook.tag === tag);
 }

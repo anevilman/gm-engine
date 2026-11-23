@@ -1,6 +1,6 @@
 import type { ActivityView, RunResult } from "../activity-def.ts";
 import { defineActivity } from "../activity-def.ts";
-import { applyDamage, applyImmunity, applyResistance, applyWeakness } from "../step-builders.ts";
+import { applyDamage, applyImmunity, applyResistance, applyShieldBlock, applyWeakness } from "../step-builders.ts";
 
 function damageType(a: ActivityView): string {
   if (typeof a.damageType === "string" && a.damageType.length > 0) {
@@ -28,9 +28,12 @@ function flags(a: ActivityView): { nonlethal?: boolean; crit?: boolean; traits?:
 }
 
 /**
- * One damage instance: immunity, then weakness, then resistance, then HP.
- * `reduceDamage` before-hooks run on the final `applyDamage`, after resistance.
- * Immunity that negates the instance does not run the later steps.
+ * One damage instance: immunity, weakness, shield hardness, resistance, then HP.
+ * Hardness runs only when an earlier reaction set `shieldBlock` on this
+ * activity's parent chain; otherwise that step no-ops and does not spend the
+ * hardness pool. Immunity that negates the instance stops before hardness, so
+ * an immune instance does not damage the shield. `reduceDamage` before-hooks
+ * run on the final `applyDamage`, after resistance.
  */
 export default defineActivity({
   kind: "resolve-damage",
@@ -52,14 +55,22 @@ export default defineActivity({
         if (immune) {
           return { done: true };
         }
-        return { do: [applyResistance(target, a.applyWeakness?.amount ?? raw, { type })], next: 3 };
+        return { do: [applyShieldBlock(target, a.applyWeakness?.amount ?? raw, { type })], next: 3 };
       case 3:
         if (immune) {
           return { done: true };
         }
         return {
+          do: [applyResistance(target, a.applyShieldBlock?.amount ?? a.applyWeakness?.amount ?? raw, { type })],
+          next: 4,
+        };
+      case 4:
+        if (immune) {
+          return { done: true };
+        }
+        return {
           do: [
-            applyDamage(target, a.applyResistance?.amount ?? a.applyWeakness?.amount ?? raw, {
+            applyDamage(target, a.applyResistance?.amount ?? a.applyShieldBlock?.amount ?? a.applyWeakness?.amount ?? raw, {
               type,
               raw,
               routed: true,

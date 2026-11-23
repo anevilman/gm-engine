@@ -29,6 +29,7 @@ export { creatureFromTemplate, latestTemplate, shippedTemplates } from "./templa
 export type { TemplateRecord, TemplateSource } from "./templates.ts";
 export { MAX_STEP_DEPTH, MAX_STEPS_PER_ACTION } from "./rules/steps.ts";
 export { RAISE_A_SHIELD, raiseAShieldEffect } from "./rules/core/raise-a-shield.ts";
+export { SHIELD_BLOCK, shieldBlockEffect } from "./rules/core/shield-block.ts";
 export { fold } from "./fold.ts";
 export { hardInvariants } from "./invariants.ts";
 export {
@@ -46,6 +47,7 @@ export { isPinnedPath, pathsConflict, policy } from "./policy.ts";
 export { degreeOf } from "./rules/check.ts";
 export { parseFormula, rollDice } from "./rules/dice.ts";
 export { effective } from "./rules/effective.ts";
+export { hasTag } from "./rules/hooks.ts";
 export { int, next, seedRng } from "./rules/rng.ts";
 export { initialWorldState, validateEntity, validateMapNode } from "./state.ts";
 export {

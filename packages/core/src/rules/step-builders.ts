@@ -91,6 +91,14 @@ export function applyResistance(target: string, amount: number, extra?: { as?: s
   return withAs({ kind: "applyResistance", params }, extra);
 }
 
+export function applyShieldBlock(target: string, amount: number, extra?: { as?: string; type?: string }): Step {
+  const params: Record<string, unknown> = { target, amount };
+  if (extra?.type !== undefined) {
+    params["type"] = extra.type;
+  }
+  return withAs({ kind: "applyShieldBlock", params }, extra);
+}
+
 export function applyDamage(
   target: string,
   amount: number | string,
@@ -99,7 +107,6 @@ export function applyDamage(
     type?: string;
     nonlethal?: boolean;
     crit?: boolean;
-    path?: string;
     traits?: string[];
     raw?: number;
     routed?: boolean;
@@ -114,9 +121,6 @@ export function applyDamage(
   }
   if (extra?.crit === true) {
     params["crit"] = true;
-  }
-  if (extra?.path !== undefined) {
-    params["path"] = extra.path;
   }
   if (extra?.traits !== undefined) {
     params["traits"] = extra.traits;
@@ -287,6 +291,7 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   applyImmunity,
   applyWeakness,
   applyResistance,
+  applyShieldBlock,
   applyDamage,
   heal,
   addEffect,

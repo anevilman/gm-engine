@@ -1,5 +1,5 @@
 import type { Armed, Entity, WorldState } from "../model.ts";
-import { conditionsOf, currentTurnId, initials, isCreature, isDead, onMap, sideColor } from "../creature.ts";
+import { conditionsOf, currentTurnId, initials, isCreature, markedOut, onMap, sideColor } from "../creature.ts";
 
 export function MapPane(props: {
   world: WorldState;
@@ -118,7 +118,14 @@ export function MapPane(props: {
           <line key={`h${y}`} x1={0} y1={y * size} x2={width} y2={y * size} stroke={line} strokeWidth="1" />
         ))}
         {tokens.map((entity) => (
-          <Token key={entity.id} entity={entity} size={size} current={entity.id === turn} selected={entity.id === props.selectedId} />
+          <Token
+            key={entity.id}
+            world={props.world}
+            entity={entity}
+            size={size}
+            current={entity.id === turn}
+            selected={entity.id === props.selectedId}
+          />
         ))}
       </svg>
       {props.popover ? (
@@ -144,7 +151,7 @@ export function MapPane(props: {
   );
 }
 
-function Token(props: { entity: Entity; size: number; current: boolean; selected: boolean }) {
+function Token(props: { world: WorldState; entity: Entity; size: number; current: boolean; selected: boolean }) {
   if (props.entity.location.kind !== "map" || !props.entity.location.at) {
     return null;
   }
@@ -152,12 +159,12 @@ function Token(props: { entity: Entity; size: number; current: boolean; selected
   const cx = x * props.size + props.size / 2;
   const cy = y * props.size + props.size / 2;
   const r = props.size * 0.38;
-  const dead = isCreature(props.entity) && isDead(props.entity);
-  const color = dead ? "#9aa3b2" : sideColor(props.entity.fields.side);
+  const absent = isCreature(props.entity) && markedOut(props.world, props.entity.id);
+  const color = absent ? "#9aa3b2" : sideColor(props.entity.fields.side);
   const labelSize = Math.max(8, props.size * 0.38);
   const badges = isCreature(props.entity) ? conditionsOf(props.entity) : [];
   return (
-    <g className={dead ? "token dead" : "token"}>
+    <g className={absent ? "token absent" : "token"}>
       {props.current ? <circle cx={cx} cy={cy} r={r + 3} fill="none" stroke={props.selected ? "#fff" : "#8ec8ff"} strokeWidth="2" /> : null}
       <circle
         cx={cx}
@@ -177,7 +184,7 @@ function Token(props: { entity: Entity; size: number; current: boolean; selected
         strokeWidth="0.7"
         paintOrder="stroke"
       >
-        {dead ? "✕" : initials(props.entity.name)}
+        {absent ? "✕" : initials(props.entity.name)}
       </text>
       {badges.length > 0 ? (
         <text x={cx} y={cy + r + Math.max(6, props.size * 0.28)} textAnchor="middle" fontSize={Math.max(6, props.size * 0.22)} fill="#ffe08a">

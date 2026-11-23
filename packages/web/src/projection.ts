@@ -137,14 +137,12 @@ const SKIP = new Set([
   "activityAdjusted",
 ]);
 
-const CONDITION_SLUGS = new Set(["dying", "wounded", "frightened", "unconscious", "prone", "dead", "off-guard"]);
-
 function conditionLine(event: WireEvent, state: WorldState | null | undefined): string | undefined {
   const type = event.command.type;
   const payload = payloadOf(event);
   if (type === "attributeChanged" || type === "attributeSet") {
     const slug = String(payload["slug"] ?? "");
-    if (!CONDITION_SLUGS.has(slug)) {
+    if (!slug) {
       return undefined;
     }
     const who = nameOf(state, String(payload["target"] ?? "")) || String(payload["target"] ?? "");
@@ -157,13 +155,8 @@ function conditionLine(event: WireEvent, state: WorldState | null | undefined): 
     }
     return `${who} is ${slug}`;
   }
-  if (type === "effectAdded" && payload["reason"] === "startDying") {
-    const who = nameOf(state, String(payload["target"] ?? "")) || String(payload["target"] ?? "");
-    return `${who} is dying ${String(payload["dying"] ?? "")}`;
-  }
-  if (type === "knockedOut") {
-    const who = nameOf(state, String(payload["target"] ?? "")) || String(payload["target"] ?? "");
-    return `${who} is unconscious`;
+  if ((type === "knockedOut" || type === "effectAdded") && typeof payload["text"] === "string" && payload["text"].length > 0) {
+    return payload["text"];
   }
   return undefined;
 }

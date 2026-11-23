@@ -11,6 +11,7 @@ import { pendingRootSeq } from "./activity-def.ts";
 import { TEST_LOOP, TEST_NAUSEATED, instantiateTestEffect } from "../__fixtures__/test-content.ts";
 import { installTestFixtures, restoreTestFixtures } from "../__fixtures__/with-test-activities.ts";
 import type { Command, CommandEnvelope, CommandResult, CreatureFields, EffectInstance, Entity, Hook, WorldState } from "../types.ts";
+import { shieldBlockEffect } from "./core/shield-block.ts";
 import { effective } from "./effective.ts";
 
 function env(command: unknown, cmdId: string, extra: Partial<CommandEnvelope> = {}): CommandEnvelope {
@@ -330,6 +331,7 @@ describe("hooks", () => {
     const state = initialWorldState("camp", "Test");
     state.entities["ent_t"] = creature("ent_t", {
       shield: { hardness: 5, hp: { current: 20, max: 20 } },
+      effects: [shieldBlockEffect("eff_sb")],
     });
     const withAfter = must(
       execute(
@@ -367,11 +369,14 @@ describe("hooks", () => {
 describe("Shield Block reaction", () => {
   function bearer(): WorldState {
     const state = initialWorldState("camp", "Test");
-    state.entities["ent_t"] = creature("ent_t", { shield: { hardness: 5, hp: { current: 20, max: 20 } } });
+    state.entities["ent_t"] = creature("ent_t", {
+      shield: { hardness: 5, hp: { current: 20, max: 20 } },
+      effects: [shieldBlockEffect("eff_sb")],
+    });
     return state;
   }
 
-  test("accept reduces damage by hardness, shield takes remainder, spends reaction, removes effect", () => {
+  test("accept reduces damage by hardness, shield takes remainder, spends reaction, keeps the shield raised", () => {
     let state = bearer();
     state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "d")));
@@ -395,7 +400,8 @@ describe("Shield Block reaction", () => {
     expect(cf(target).hp.current).toBe(37);
     expect(cf(target).shield?.hp.current).toBe(17);
     expect(cf(target).actions?.reaction).toBe(false);
-    expect(hasEffect(target, "raise-a-shield")).toBe(false);
+    expect(hasEffect(target, "raise-a-shield")).toBe(true);
+    expect(done.events.some((event) => event.command.type === "shieldBlocked")).toBe(true);
     expect(done.state.pending).toBeNull();
   });
 
@@ -430,6 +436,7 @@ describe("Shield Block reaction", () => {
     const spent = creature("ent_t", {
       shield: { hardness: 5, hp: { current: 20, max: 20 } },
       actions: { left: 3, reaction: false },
+      effects: [shieldBlockEffect("eff_sb")],
     });
     let noReact = initialWorldState("camp", "Test");
     noReact.entities["ent_t"] = spent;
@@ -438,11 +445,11 @@ describe("Shield Block reaction", () => {
     expect(slash.state.pending).toBeNull();
   });
 
-  test("override removing raise-a-shield during the pause cancels the block option with a note", () => {
+  test("override removing the Shield Block feat during the pause cancels the block option with a note", () => {
     let state = bearer();
     state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 8, type: "slashing" }, "d")));
-    const effectId = cf(paused.state.entities["ent_t"]).effects.find((effect) => effect.slug === "raise-a-shield")?.id;
+    const effectId = cf(paused.state.entities["ent_t"]).effects.find((effect) => effect.slug === "shield-block")?.id;
     const stripped = must(
       execute(
         paused.state,
@@ -466,6 +473,8 @@ describe("Shield Block reaction", () => {
     expect(done.warnings.some((warning) => warning.includes("no longer valid"))).toBe(true);
     const target = done.state.entities["ent_t"]!;
     expect(cf(target).hp.current).toBe(32);
+    expect(cf(target).shield?.hp.current).toBe(20);
+    expect(hasEffect(target, "raise-a-shield")).toBe(true);
   });
 });
 
@@ -521,7 +530,11 @@ describe("decisions and actionPending", () => {
 
   test("cancelAction keeps resolved steps, drops the rest, pending null", () => {
     let state = pair(findSeed([{ sides: 20, face: 10 }, { sides: 6, face: 1 }, { sides: 6, face: 1 }, { sides: 20, face: 1 }]));
-    state.entities["ent_t"] = creature("ent_t", { shield: { hardness: 5, hp: { current: 20, max: 20 } }, ac: 16 });
+    state.entities["ent_t"] = creature("ent_t", {
+      shield: { hardness: 5, hp: { current: 20, max: 20 } },
+      ac: 16,
+      effects: [shieldBlockEffect("eff_sb")],
+    });
     state = must(execute(state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_t", targets: [] }, "rs"))).state;
     const paused = must(execute(state, env({ kind: "damage", target: "ent_t", amount: 4, type: "slashing" }, "d")));
     expect(paused.state.pending).not.toBeNull();

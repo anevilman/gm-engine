@@ -1,4 +1,4 @@
-import { isCreature, isUnconsciousOrDead, resolveMapId } from "../location.ts";
+import { cannotAct, isCreature, resolveMapId } from "../location.ts";
 import { rollInitiative, setEncounter, startActivity } from "../rules/step-builders.ts";
 import { runQueue } from "../rules/runner.ts";
 import { finishQueue, reject, runQueueSession, stampRoot, unique } from "../runtime.ts";
@@ -79,7 +79,7 @@ export default defineCommand({
       if (!isCreature(entity)) {
         return reject("invariant", `${id} cannot roll initiative`);
       }
-      if (isUnconsciousOrDead(entity)) {
+      if (cannotAct(ctx.state, entity.id)) {
         return reject("invariant", `${id} cannot join an encounter`);
       }
       initiativeStats.push(entity.fields.initiative ?? "perception");

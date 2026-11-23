@@ -1,4 +1,4 @@
-import { isCreature, isUnconsciousOrDead } from "./location.ts";
+import { cannotAct, isCreature } from "./location.ts";
 import { getActivityRegistry } from "./registry.ts";
 import { prepareActivity, type ActivityDef, type ActivityQuery } from "./rules/activity-def.ts";
 import type { TemplateRecord } from "./templates.ts";
@@ -58,7 +58,7 @@ function turnAllows(state: WorldState, actorId: EntityId): boolean {
 function livingCreatures(state: WorldState): EntityId[] {
   const ids: EntityId[] = [];
   for (const entity of Object.values(state.entities)) {
-    if (isCreature(entity) && !isUnconsciousOrDead(entity)) {
+    if (isCreature(entity) && !cannotAct(state, entity.id)) {
       ids.push(entity.id);
     }
   }

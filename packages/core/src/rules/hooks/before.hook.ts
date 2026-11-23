@@ -15,9 +15,9 @@ const MAX_REPLACEMENTS = 8;
  * Before-hooks for one step. The first matching `replaceStep` substitutes the
  * step, and before-hooks run again on the substitute so a replacement can
  * match its own hooks. Fortune and misfortune apply to the step that remains.
- * On creature `applyDamage` (not shield `path`), `reduceDamage` then lowers
- * the amount that immunity, weakness, and resistance already produced. A
- * resumed step recomputes from `preReduce` so the subtraction happens once.
+ * On creature `applyDamage`, `reduceDamage` then lowers the amount that
+ * earlier damage steps already produced. A resumed step recomputes from
+ * `preReduce` so the subtraction happens once.
  */
 export function applyBefore(session: Session, actor: string, step: Step): { fortune: FortuneMode; step: Step } {
   let current = step;
@@ -35,7 +35,7 @@ export function applyBefore(session: Session, actor: string, step: Step): { fort
           outcome: fortune === "once" ? "cancelled" : fortune,
         });
       }
-      if (current.kind !== "applyDamage" || typeof current.params["path"] === "string") {
+      if (current.kind !== "applyDamage") {
         return { fortune, step: current };
       }
       const type = typeof current.params["type"] === "string" ? current.params["type"] : "untyped";

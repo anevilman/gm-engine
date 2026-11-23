@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { hasAttribute, isCreature } from "../../location.ts";
+import { isCreature } from "../../location.ts";
+import { hasTag } from "../hooks.ts";
 import type { ActivityKind } from "../../types.ts";
 import { getActivityRegistry } from "../../registry.ts";
 import type { ActivityDef } from "../activity-def.ts";
@@ -56,7 +57,7 @@ export default defineStep({
         }
         const candidate = encounter.order[nextIndex];
         const entity = candidate ? ctx.writer.working.entities[candidate] : undefined;
-        if (candidate && entity && isCreature(entity) && !hasAttribute(entity, "dead")) {
+        if (candidate && entity && isCreature(entity) && !hasTag(ctx.writer.working, entity.id, "out-of-turn-order")) {
           picked = candidate;
           break;
         }

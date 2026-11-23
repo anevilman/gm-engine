@@ -416,7 +416,7 @@ export function App(props: { initial?: ClientState } = {}) {
                 }
               }}
               onSquare={(square, _client) => {
-                if (state.armed?.kind === "stride" || state.armed?.kind === "step" || state.armed?.kind === "crawl") {
+                if (state.armed && "square" in state.armed) {
                   send({
                     kind: "startActivity",
                     activity: state.armed.kind,
@@ -499,7 +499,7 @@ export function App(props: { initial?: ClientState } = {}) {
         world={state.world}
         selectedId={state.selectedId}
         strikePick={state.strikePick}
-        onArm={(activity, actor) => dispatch({ type: "armed", armed: { kind: activity, actor } })}
+        onArm={(activity, actor) => dispatch({ type: "armed", armed: { kind: activity, actor, square: true } })}
         onStrikePick={(pick) => dispatch({ type: "strikePick", pick })}
         onCommand={(command) => send(command)}
         onSlash={async (text) => {
@@ -568,7 +568,7 @@ function BottomBar(props: {
   world: WorldState | null;
   selectedId: string | null;
   strikePick: { weapon: string; target: string; nonlethal?: boolean } | null;
-  onArm: (activity: "stride" | "step" | "crawl", actor: string) => void;
+  onArm: (activity: string, actor: string) => void;
   onStrikePick: (pick: { weapon: string; target: string; nonlethal?: boolean }) => void;
   onCommand: (command: Record<string, unknown>) => void;
   onSlash: (text: string) => void;
@@ -685,16 +685,29 @@ function BottomBar(props: {
             Stand
           </button>
         ) : null}
-        {byActivity.has("drop-prone") && actor ? (
-          <button type="button" onClick={() => props.onCommand({ kind: "startActivity", activity: "drop-prone", actor, targets: [] })}>
-            Drop Prone
-          </button>
-        ) : null}
-        {byActivity.has("raise-a-shield") && actor ? (
-          <button type="button" onClick={() => props.onCommand({ kind: "startActivity", activity: "raise-a-shield", actor, targets: [] })}>
-            Raise a Shield
-          </button>
-        ) : null}
+        {extraCommands(byActivity).map((cmd) =>
+          cmd.needs === "square" ? (
+            <button key={cmd.activity} type="button" onClick={() => props.onArm(cmd.activity, cmd.actor)}>
+              {cmd.label}
+            </button>
+          ) : (
+            <button
+              key={cmd.activity}
+              type="button"
+              onClick={() =>
+                props.onCommand({
+                  kind: "startActivity",
+                  activity: cmd.activity,
+                  actor: cmd.actor,
+                  targets: cmd.targetSets[0] ?? [],
+                  ...(cmd.params?.[0] ? { params: cmd.params[0] } : {}),
+                })
+              }
+            >
+              {cmd.label}
+            </button>
+          ),
+        )}
         {byActivity.has("power-attack") && actor ? (
           <button type="button" onClick={() => {
             const cmd = byActivity.get("power-attack")![0]!;
@@ -733,6 +746,23 @@ function BottomBar(props: {
 
 function unique(ids: string[]): string[] {
   return [...new Set(ids)];
+}
+
+/** Activities without a dedicated control. Labels and kinds come from legalCommands. */
+function extraCommands(byActivity: Map<string, LegalCommand[]>): LegalCommand[] {
+  const dedicated = new Set(["strike", "stride", "step", "crawl", "stand", "power-attack", "end-turn"]);
+  const out: LegalCommand[] = [];
+  for (const [activity, cmds] of byActivity) {
+    if (dedicated.has(activity)) {
+      continue;
+    }
+    const cmd = cmds[0];
+    if (cmd) {
+      out.push(cmd);
+    }
+  }
+  out.sort((a, b) => a.label.localeCompare(b.label));
+  return out;
 }
 
 function SelectedPanel(props: {

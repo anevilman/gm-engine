@@ -1,5 +1,5 @@
 import type { Entity, WorldState } from "../model.ts";
-import { actionsOf, childrenOf, conditionsOf, currentTurnId, isCreature, isDead, iwrText, onMap } from "../creature.ts";
+import { actionsOf, childrenOf, conditionsOf, currentTurnId, isCreature, iwrText, markedOut, onMap } from "../creature.ts";
 
 export function LeftColumn(props: {
   world: WorldState;
@@ -27,13 +27,13 @@ export function LeftColumn(props: {
           <ul className="init">
             {world.encounter.order.map((id) => {
               const entity = world.entities[id];
-              const dead = entity ? isDead(entity) : false;
+              const absent = entity ? markedOut(world, id) : false;
               return (
-                <li key={id} className={`${id === turn ? "current" : ""} ${dead ? "dead" : ""}`}>
+                <li key={id} className={`${id === turn ? "current" : ""} ${absent ? "absent" : ""}`}>
                   <button type="button" className="link" onClick={() => props.onSelect(id)}>
                     {id === turn ? "▶ " : ""}
                     {entity?.name ?? id}
-                    {dead ? " ☠" : ""}
+                    {absent ? " ☠" : ""}
                   </button>
                   {entity
                     ? conditionsOf(entity).map((slug) => (

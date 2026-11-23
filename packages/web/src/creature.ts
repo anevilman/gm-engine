@@ -1,3 +1,4 @@
+import { hasTag, type WorldState as CoreWorld } from "@gm-engine/core";
 import type { Entity, MapNode, WorldState } from "./model.ts";
 
 export function isCreature(entity: Entity): boolean {
@@ -8,12 +9,10 @@ export function actionsOf(entity: Entity): { left: number; reaction: boolean } {
   return entity.fields.actions ?? { left: 3, reaction: true };
 }
 
-export function isDead(entity: Entity): boolean {
-  const attrs = entity.fields.attributes ?? {};
-  return attrs["dead"] === true || (typeof attrs["dead"] === "number" && attrs["dead"] > 0);
+/** Struck-through on the map and the initiative list. The tag comes from hook data. */
+export function markedOut(world: WorldState, entityId: string): boolean {
+  return hasTag(world as unknown as CoreWorld, entityId, "out-of-encounter");
 }
-
-const NUMBERED = new Set(["frightened", "dying", "wounded"]);
 
 export function conditionsOf(entity: Entity): string[] {
   const out: string[] = [];
@@ -22,17 +21,8 @@ export function conditionsOf(entity: Entity): string[] {
     if (value === true) {
       out.push(slug);
     } else if (typeof value === "number" && value > 0) {
-      out.push(NUMBERED.has(slug) ? `${slug} ${value}` : value === 1 ? slug : `${slug} ${value}`);
+      out.push(`${slug} ${value}`);
     }
-  }
-  for (const effect of entity.fields.effects ?? []) {
-    if (["frightened", "off-guard", "prone", "dying", "dead", "unconscious", "wounded"].includes(effect.slug) && !out.some((row) => row.startsWith(effect.slug))) {
-      out.push(effect.value !== undefined ? `${effect.slug} ${effect.value}` : effect.slug);
-    }
-  }
-  const impliedOffGuard = out.some((row) => row === "prone" || row.startsWith("prone ") || row === "unconscious" || row.startsWith("unconscious "));
-  if (impliedOffGuard && !out.some((row) => row === "off-guard" || row.startsWith("off-guard "))) {
-    out.push("off-guard");
   }
   return out;
 }

@@ -197,8 +197,8 @@ svg.grid.has-art { background: #07080c; }
 .edit-box textarea { width: 100%; min-height: 8rem; }
 .init li { display: flex; justify-content: space-between; padding: 0.15rem 0; }
 .init .current { color: var(--accent); }
-.dead { color: var(--muted); text-decoration: line-through; }
-.token.dead { opacity: 0.45; }
+.absent { color: var(--muted); text-decoration: line-through; }
+.token.absent { opacity: 0.45; }
 .here button { display: block; margin: 0.15rem 0; }
 .picker { display: flex; gap: 0.3rem; align-items: center; }
 .mobile-tabs { display: none; }

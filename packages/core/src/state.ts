@@ -139,6 +139,29 @@ export const HookWhenSchema = z
         gt: z.number().finite().optional(),
         eq: z.union([z.number().finite(), z.boolean()]).optional(),
         present: z.boolean().optional(),
+        gtPath: z.string().min(1).optional(),
+        ltePath: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+    fields: z
+      .array(
+        z
+          .object({
+            path: z.string().min(1),
+            gt: z.number().finite().optional(),
+            eq: z.union([z.number().finite(), z.boolean()]).optional(),
+            present: z.boolean().optional(),
+            gtPath: z.string().min(1).optional(),
+            ltePath: z.string().min(1).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    effect: z
+      .object({
+        slug: z.string().min(1),
+        present: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -266,6 +289,7 @@ export const HookSchema = z.discriminatedUnion("kind", [
       when: HookWhenSchema.optional(),
       offer: z.array(StepAtomSchema),
       label: z.string().min(1),
+      rulesText: z.string().min(1).optional(),
       reach: HookReachSchema,
     })
     .strict(),
@@ -276,6 +300,14 @@ export const HookSchema = z.discriminatedUnion("kind", [
       type: z.string().min(1),
       value: z.number().finite().optional(),
       exceptions: z.array(z.string().min(1)).optional(),
+      when: HookWhenSchema.optional(),
+      reach: HookReachSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("tag"),
+      tag: z.string().min(1),
       when: HookWhenSchema.optional(),
       reach: HookReachSchema,
     })
@@ -449,6 +481,8 @@ export const CreatureFieldsSchema = z
       .object({
         hardness: z.number().finite(),
         hp: z.object({ current: z.number().finite(), max: z.number().finite() }).strict(),
+        bt: z.number().finite().optional(),
+        name: z.string().min(1).optional(),
       })
       .strict()
       .optional(),

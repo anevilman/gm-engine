@@ -1,4 +1,5 @@
 import type { CreatureEntity, Entity, EntityId, Location, MapId, RejectReason, WorldState } from "./types.ts";
+import { hasTag } from "./rules/hooks.ts";
 
 export interface LocReject {
   reason: RejectReason;
@@ -126,8 +127,9 @@ export function attributeNumber(entity: Entity, slug: string): number {
   return value === true ? 1 : 0;
 }
 
-export function isUnconsciousOrDead(entity: Entity): boolean {
-  return hasAttribute(entity, "unconscious") || hasAttribute(entity, "dead");
+/** Cannot take part in play. The tag is derived from hook data, not stored. */
+export function cannotAct(state: WorldState, entityId: string): boolean {
+  return hasTag(state, entityId, "cannot-act");
 }
 
 export function perceiversFor(
@@ -143,7 +145,7 @@ export function perceiversFor(
   const ids = new Set<string>();
   for (const entity of Object.values(state.entities)) {
     const map = resolveMapId(state, entity.id);
-    if (map !== null && focus.has(map) && !isUnconsciousOrDead(entity) && !isActivity(entity)) {
+    if (map !== null && focus.has(map) && !hasTag(state, entity.id, "no-perception") && !isActivity(entity)) {
       ids.add(entity.id);
     }
   }

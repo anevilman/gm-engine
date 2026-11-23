@@ -54,7 +54,7 @@ export type CreatureFields = {
     hooks?: { kind: string; iwr?: string; type?: string; value?: number; exceptions?: string[] }[];
   }[];
   strikes?: { id: string; name: string; kind: string }[];
-  shield?: { hardness: number; hp: { current: number; max: number } };
+  shield?: { hardness: number; hp: { current: number; max: number }; bt?: number; name?: string };
   side?: string;
   [key: string]: unknown;
 };
@@ -111,7 +111,7 @@ export type Toast = { id: string; text: string; bad?: boolean };
 export type Drawer = "log" | "maps" | "spawn" | "legal" | "settings" | null;
 
 export type Armed =
-  | { kind: "stride" | "step" | "crawl"; actor: string }
+  | { kind: string; actor: string; square: true }
   | { kind: "strike"; actor: string; weapon?: string; target?: string }
   | { kind: "move"; actor: string }
   | null;

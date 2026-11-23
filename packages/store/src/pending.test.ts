@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalJson, type Command, type CommandEnvelope } from "@gm-engine/core";
+import { canonicalJson, shieldBlockEffect, type Command, type CommandEnvelope } from "@gm-engine/core";
 import { CampaignStore } from "./campaign-store.ts";
 
 function player(command: unknown, cmdId: string): CommandEnvelope {
@@ -31,7 +31,7 @@ const caster = {
     speed: 25,
     skills: {},
     strikes: [],
-    effects: [],
+    effects: [shieldBlockEffect("eff_sb")],
     attributes: {},
     spellcasting: { attack: 7, dc: 17 },
     shield: { hardness: 5, hp: { current: 20, max: 20 } },
@@ -91,13 +91,21 @@ describe("pending action persistence", () => {
         expect(resolved.state.pending).toBeNull();
         const bearer = resolved.state.entities["ent_c"];
         expect(bearer && bearer.kind !== "item" && bearer.kind !== "feature" && bearer.kind !== "activity" && bearer.fields.hp.current).toBe(17);
+        expect(
+          bearer &&
+            bearer.kind !== "item" &&
+            bearer.kind !== "feature" &&
+            bearer.kind !== "activity" &&
+            bearer.fields.effects.some((effect) => effect.slug === "raise-a-shield"),
+        ).toBe(true);
       }
       const added = reopened.eventsAfter(seqBefore);
       const types = added.map((event) => event.command.type);
       expect(types[0]).toBe("decisionResolved");
       expect(types).toContain("activityAdjusted");
-      expect(types).toContain("removeEffect");
-      expect(types.filter((type) => type === "damageDealt").length).toBeGreaterThanOrEqual(2);
+      expect(types).toContain("shieldBlocked");
+      expect(types).not.toContain("removeEffect");
+      expect(types.filter((type) => type === "damageDealt")).toHaveLength(1);
       expect(added.every((event) => event.dice === null)).toBe(true);
       expect(added.some((event) => event.command.type === "damageRolled" || event.command.type === "startActivity")).toBe(false);
       expect(reopened.eventsAfter(0).filter((event) => event.command.type === "damageRolled")).toHaveLength(rolledBefore);

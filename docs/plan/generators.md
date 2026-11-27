@@ -44,6 +44,7 @@
 | **at-most / at-least** | World quotas, enforced by reroll or by forcing |
 | **scope / attach** | Child of the current result, `loose` for the AI to place, or attached to a named ancestor by tag |
 | **ref** | Point at an existing map/entity by tag instead of creating one |
+| **deferred** | Don't roll now; attach a pending-generator hook instead (see Deferred generation) |
 
 ## Syntax
 - Author in **YAML**, compile to **JSON**, validate with **zod** at load. Errors report the generator id and the line.
@@ -86,6 +87,8 @@ entries:
 ## Recipes
 - The world generator is a **recipe the user chooses** (Classic Fantasy, Dark Fantasy, Magitech, ...). It is not rolled.
 - A recipe is an **ordered list of generator steps**, any number and any kind, all data.
+- **World size is set explicitly by the recipe** (its counts and quotas). Long local-model runs are accepted.
+- The recipe builds a framework, not every NPC: steps can be deferred (see Deferred generation).
 - Example order (not hard-coded): landmasses → regions → settlements → sites → factions → NPCs → threats → past history → future history.
 
 ## Pipeline
@@ -108,6 +111,24 @@ entries:
 - **Firing:** when the clock reaches an event, it fires as a logged event that changes state, and the AI narrates it.
 - **Fixed fate:** the GM can pin an event so it happens regardless.
 
+## Deferred (local) generation
+The world generator builds a framework, not every NPC. The rest is generated locally, when it's needed.
+
+- **Marking.** Any run entry or recipe step can be marked deferred: `deferred 2d6 npc.villager`.
+- **Pending-generator hook.** Instead of rolling, the step attaches a pending-generator hook to the map or entity it would fill. The hook holds the run entry as data.
+- **Triggers** use events that are already logged:
+  | Trigger | Fires when |
+  |---|---|
+  | **on enter** | A PC enters the map, or comes within N maps of it |
+  | **on first look** | The GM or a player opens or inspects the entity |
+  | **on clock** | A day passes, or a history event fires there |
+  | **manual** | The GM clicks generate in Prep or Run |
+- **Autonomy per trigger:** auto / suggest / off. Set per recipe, adjustable by the GM. Fully automated means auto everywhere. Suggest puts the run in the GM's inbox for approval.
+- **Same pipeline, scoped.** A triggered run does the structure roll, linking and details for that subtree only, with ancestor prompts and the existing world as context.
+- **Runs once.** The hook is consumed when it fires, so it never generates twice. Seeded dice make replay reproduce the result.
+- **GM control.** The GM can fire a hook early, reroll the result, edit it, or cancel the hook. Hand-written content in that spot is kept as pinned.
+- **Rule 17.** Pending generators are data hooks. Core doesn't know generator names.
+
 ## Engine fit
 - Generation runs as **activities and steps** (`rollTable` and the others), with all writes through commands and events. Undo, rewind and rebuild-from-log work as they do for combat.
 - Hard rule 17 holds: core never handles content by name; generator ids, recipe ids and tags are data.
@@ -122,4 +143,7 @@ entries:
 5. **Quotas:** what happens when rolls can't satisfy an at-least / at-most quota (reroll limit, force, or flag to the GM)?
 6. **Reroll scope:** what exactly a reroll replaces (the entity, its subtree, its links, its history events).
 7. **Recipe composition:** can recipes share steps (includes, or a base recipe plus additions)?
-8. **World size:** how many maps and entities a world has at creation, given performance and model cost on local models.
+8. **Proximity N:** how many maps away "on enter" fires (a fixed number, per map kind, or set per hook).
+9. **Nested deferral:** can a deferred run defer further? Recommendation: yes, with a depth limit.
+10. **Competing triggers:** when two triggers fire for the same hook at once, which wins? Recommendation: the first logged event consumes it; the rest do nothing.
+11. **Suggest while away:** if a suggest-mode trigger fires when the GM isn't at the console (on clock between sessions), does it wait in the inbox, or block the thing it would fill?

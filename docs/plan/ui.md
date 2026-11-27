@@ -4,7 +4,23 @@
 An ugly HTML page embedded in the exe at `/debug` (`packages/web/debug.html`). Every control posts a command (`POST /api/campaigns/:id/commands`) or canonical slash text; there is no UI-only logic. It creates and opens campaigns, edits the map tree, spawns and moves entities, edits fields and notes as player overrides, posts chat, adds effects to entities and maps (hook JSON plus ring / blessed-ground / aura presets), starts activities, answers decisions, and shows the live event log with undo and rewind-to-here. A Legal section shows NOTICE.
 
 
-## Phase 1 UI (M4.2, Friends & Fables layout)
+## GM console (target, M8 onward)
+The main UI is a console for the human GM, desktop-first, at `/`. It replaces the chat-first layout below as the main frame.
+
+- **Top bar:** campaign switcher, Prep | Run toggle, map breadcrumb, encounter round and whose turn, Undo, AI inbox badge, ☰ menu. Prep | Run is a per-connection view setting like the Debug toggle; it changes no state.
+- **Prep mode:**
+  - Left: world tree (the map tree editor) and an entity list.
+  - Center: entity editor: fields with pin toggles, notes, generated slots with reroll and pin, a "Fill details" button.
+  - Right: generator panels (pick a recipe, set the context, roll), table browser, map image panel (prompt, generate, align the grid overlay).
+- **Run mode:**
+  - Center: the map (image background, grid overlay, tokens, optional blocked squares). Click a token to select, a square to move.
+  - Left: initiative and combat tracker. The GM drives every creature; quick actions come from `legalCommands` for the selected creature, as today.
+  - Right: log and chat with roll cards, decision cards and the Debug toggle; an AI drawer with the ask box, suggestions inbox and approval queue (accept, edit, reject).
+- **Player view** (`/play`, optional, last milestone): revealed entities only, the player's own PC card and quick actions, chat filtered by visibility. Players never get undo, rewind, override or pin. It reuses the mobile tab layout below.
+- **Kept from the M4.2 UI:** WebSocket with `seq` resync, roll and decision cards, `legalCommands` quick actions, the SVG map and token clicks, the Debug trace, the PWA, `/debug`.
+- **Dropped:** the chat-first Friends & Fables frame as the main layout, and free text sent to an AI as the main input. The command input stays for `say` and `/command`.
+
+## Current play UI (M4.2)
 ```
 ┌ top bar ─────────────────────────────────────────────────────────────────────────┐
 │ Campaign ▾   World › Town › Inn › Cellar   ⚔ Round 2 · Fighter's turn   ↶ Undo  ☰ │

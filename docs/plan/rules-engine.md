@@ -72,9 +72,9 @@ interface DecisionRequest {
 ```
 
 - The answer is an offered option or a list of **step atoms** (steps without id/depth); they go to the front of the queue for the paused activity and pass the same validation, hooks and pins as code-built steps.
-- **This is the Phase 2 AI interface.** A human answers in Phase 1; Jev (options) or the director (step atoms within `bounds`) answer in Phase 2. The AI never sets numbers directly.
+- **The GM answers decisions.** The assistant may propose an answer (an option, or step atoms within `bounds`) that the GM accepts (ai.md). The AI never sets numbers directly.
 - **Reaction prompts** are decisions with use / decline options and `decider` = the reacting creature's controller.
-- Who may answer: questions.md Q6. Undo during a pause: state.md and questions.md Q5.
+- Who may answer: the GM, or the controller of the reacting creature for a reaction. Undo during a pause: state.md.
 
 ## Effective stats and modifiers
 Effective stats (AC, saves, skills, Perception, attack, speed, DCs, and the `flat` check) are **computed by one pure function** from base fields plus collected modifier hooks; never stored. A `flat` check matches no selector, so `all-checks` and `all-dcs` hooks do not apply and its value stays 0.
@@ -118,4 +118,4 @@ function effective(state: WorldState, id: EntityId, stat: string): EffectiveStat
 | encounter | Initiative (Perception; verify Remaster tie wording), rounds, 3 actions + reaction, MAP (−5/−10, agile −4/−8) | M5 | Delay/Ready |
 | strike/damage | Melee/ranged, crit ×2, deadly, IWR hooks, temp HP, min 1 damage after penalties (resistance may reduce to 0), nonlethal | M5 | fatal; persistent beyond one test effect |
 | HP/death | Creatures die at 0 (unconscious if nonlethal); PCs dying 1 (2 on crit) + wounded, recovery flat check DC 10 + dying, dying 4 − doomed = dead | M3.3–M5 | massive damage |
-| legal | `legalCommands(state, actor)` → concrete commands; Jev reuses it | M5 | |
+| legal | `legalCommands(state, actor)` → concrete commands; quick actions and assistant tactic suggestions reuse it | M5 | |

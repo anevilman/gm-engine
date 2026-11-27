@@ -12,8 +12,8 @@ gm-engine/                      (codename; rename before public)
     server/    # Bun.serve + ws: CommandEnvelope in, events out, resync by seq; src/main.ts = binary entry (data dir, port, open browser)
     web/       # debug.html, React F&F UI (index.html imported by the server, bundled by Bun), PWA manifest/icons/SW
     cli/       # same commands in a terminal (`bun run play`)
-    ai/        # Phase 2: jev/, director/, voice/, memory/, fakes/ — depends on core, never the reverse
-  evals/       # Phase 2: intent, gate, director, memory cases
+    ai/        # Phase 2: assistant/, ports/ (ModelPort, ImagePort), memory/, fakes/ — depends on core, never the reverse
+  evals/       # Phase 2: fill, lookup, voice, memory cases
   .github/workflows/ci.yml
 ```
 

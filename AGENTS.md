@@ -1,6 +1,6 @@
 # AGENTS.md: gm-engine (codename)
 
-An AI game master in the spirit of Friends & Fables on PF2e Remaster ORC rules, built so the AI **cannot** get rules or numbers wrong and players have the final say. Phase 1 (now): player-driven, no AI; Phase 2: AI over the same commands.
+A game-master console with an AI assistant on PF2e Remaster ORC rules. A human GM runs the game, combat included, and has the final say; the code owns rules, dice and numbers, so the AI **cannot** get them wrong. Phase 1 (now): GM console and random-table generators, no AI. Phase 2: an assistant on local models (no hosted models) that proposes changes the GM accepts, edits or rejects.
 
 **The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M6** (`docs/plan/milestones.md`; M0–M5 done). Read the plan file for the area you touch before changing it.
 
@@ -14,9 +14,9 @@ An AI game master in the spirit of Friends & Fables on PF2e Remaster ORC rules, 
 1. **Everything is a command.** Every state change is a `Command` with a zod schema (`packages/core/src/commands/`) sent as a `CommandEnvelope` to `execute()`. No UI-only logic, no writes outside `execute()`. AI tool defs are generated from the schemas.
 2. **Events are the truth; one SQLite file per campaign** (`state.md`). The projection updates in the same transaction as the event insert; rebuild from the log must equal live (CI test). Rolls are stored as faces, never re-rolled.
 3. **Rewind and undo delete** events (file backup first; a failed backup aborts). Undo = the latest action's whole `caused_by` tree. Never append inverse events. Branch = copy the file.
-4. **Players have final authority.** Pins block engine and hooks (skip-and-note via `engineSet`); only `override` (player or AI) writes a pinned path, and an override fires nothing (no steps, hooks or consequences). Direct writes to a pinned path → `pinnedByPlayer`. Hard invariants only reject. `pin`, `unpin`, `killEntity`, `undo`, `rewind`, `cancelAction`, `upgradeTemplate` are player-only.
+4. **The GM has final authority.** Pins block engine and hooks (skip-and-note via `engineSet`); only `override` (GM only) writes a pinned path, and an override fires nothing (no steps, hooks or consequences). Direct writes to a pinned path → `pinnedByPlayer`. Hard invariants only reject. `pin`, `unpin`, `killEntity`, `undo`, `rewind`, `cancelAction`, `upgradeTemplate`, `override` are GM-only; players never get undo. The AI writes only through `propose` / `assistantNote` (ai.md) and never overrides. Until M7 adds the `gm` actor, players act as the GM.
 5. **All game systems are activities, steps and hooks** (`rules-engine.md`, `activities.md`, `hooks.md`). No rule decisions elsewhere (plumbing and pure math helpers are fine). No generators or `yield`: `run(a, step)` returns `{do, next}` / `{do?, done}`; outputs at `a[step.as ?? step.kind]`. Hooks are data of seven kinds. `modifier`, `before`, `after`, `timing`, and `reaction` name an exact step kind. `iwr` is an immunity, weakness, or resistance entry and does not name a step. `tag` is a participation flag (`no-perception`, `cannot-act`, `no-occupancy`, `out-of-turn-order`, `out-of-encounter`) read by `hasTag` while the hook's `when` matches. It is not stored. No code or evaluated expressions in content; hooks are tolerant. A "condition" is an attribute at `fields.attributes.<slug>` plus hooks in core rules content on the World. Consequences are World `after` hooks. Turns are the `start-turn` / `end-turn` activities. Unresolvable rules become `needsDecision` pauses. A new step type needs two real uses.
-6. **Policy, not trust.** `policy()` is the single gate; write the AI rows and tests even in Phase 1.
+6. **Policy, not trust.** `policy()` is the single gate; write the GM, player and AI rows and tests even in Phase 1.
 7. **Fields vs notes.** The engine reads only `fields`; notes are text and never restate numbers (notes lint). Effective stats come from `effective()` and are never stored.
 8. **`packages/core` is pure:** no I/O, `Math.random`, `Date.now`, network or LLM imports. Randomness comes from `WorldState.rng`.
 9. **Licensing** (`overview.md`): ORC + remaster docs only, Reserved Material stripped, denylist must pass, Foundry commit recorded, `NOTICE` current, no "Pathfinder" in names/UI/domains. Don't hand-edit generated content; fix the importer. No overrides: a duplicate kind fails the build. Copy nothing from P2EVTT or any other VTT.
@@ -42,7 +42,7 @@ bun run check:denylist    # scan packages/content/data
 bun run --filter @gm-engine/content import -- --foundry /workspace/gm-engine-logs/pf2e-gm-archive-2026-11-02/research/foundry-pf2e   # M4
 bun run dev               # server + web with --watch, no browser
 bun run build:win         # → dist/gm-engine.exe   (build:linux → dist/gm-engine)
-EVAL_LIVE=1 bun run eval  # Phase 2 live evals (costs money)
+EVAL_LIVE=1 bun run eval  # Phase 2 live evals against the local model APIs
 ```
 
 ## Adding a kind

@@ -1,6 +1,6 @@
 # Commands
 
-Commands are the single API for players, CLI, UI and AI. Every command has a zod schema, a JSON-schema export (the future AI tool definition), a handler (`commands/<kind>.command.ts`, `defineCommand`), and a policy entry. The same object is a slash command, a UI button payload, a CLI line, and in Phase 2 an LLM tool / Jev option.
+Commands are the single API for players, CLI, UI and AI. Every command has a zod schema, a JSON-schema export (the future AI tool definition), a handler (`commands/<kind>.command.ts`, `defineCommand`), and a policy entry. The same object is a slash command, a UI button payload, a CLI line, and in Phase 2 an assistant tool inside a proposal.
 
 ```ts
 interface CommandEnvelope { cmdId: CmdId; source: Source; actor: Actor; expectedVersion: number; command: Command }
@@ -9,27 +9,31 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 `source` and `actor` travel in the envelope set by the transport, never inside the command payload. HTTP: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`; `POST /api/campaigns/:id/slash {text, playerId}` parses in core and executes as a player command. `RejectReason` is the closed list in `types.ts` (`schema`, `unknownRef`, `mapCycle`, `staleVersion`, `pinnedByPlayer`, `useEngineAction`, `requiresOverride`, `invariant`, `backupFailed`, `actionPending`, `noPendingAction`, `badDecision`, `depthLimit`, `notYourTurn`, `outOfReach`). Opening an older campaign file is a store error, `unsupportedSchema`, not a command reject. Campaign HTTP routes, including the `/ws` upgrade, answer that with status 409 and `{ ok: false, reason: "unsupportedSchema", found, supported }`. A socket that is already open receives `{ type: "error", reason, found, supported }`. Listing campaign files does not open them.
 
 ## Command groups
-| Group | Commands | Kind | Player | AI in encounter (Phase 2) | AI outside encounter |
+| Group | Commands | Kind | GM | Player (M7+) | AI (ai.md) |
 |---|---|---|---|---|---|
-| Chat | `say`, `narrate`, `whisper` (planned) | narrative | ✓ | ✓ | ✓ |
-| Dice | `roll {formula, label?, visibility}` | engine | ✓ | ✓ (gm-visible by default) | ✓ |
-| Checks | `rollCheck {entity, stat, dc?}` | engine | ✓ | ✓ | ✓ |
-| Maps | `createMap`, `editMap` (grid, blocked squares), `moveMap` (reparent) | narrative | ✓ | ✓ | ✓ |
-| Entities | `spawnEntity {templateId or freeform}`, `removeEntity`, `moveEntity {to: Location}` | narrative | ✓ | ✗ for participants (use `stride`/`step` activities); ✓ others | ✓ |
-| Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✓ (not player-pinned notes) | ✓ |
-| Fields | `setField {entity, path, value}` | mechanical | ✓ (as override; no rules fire) | ✗ `useEngineAction` | ✓ limited allow-list (`gold`, `inventory`, healing via `rest`), validated |
-| Effects | `addEffect {target, effect}`, `removeEffect {target, effectId}` | engine (command-owned activity: hooks run) | ✓ | ✗ `useEngineAction` | ✓ validated |
-| Damage | `damage {target, formula or amount, type?, nonlethal?}`, `heal {target, formula or amount}` | engine (command-owned activity) | ✓ | ✗ | ✓ |
-| Decisions | `resolveDecision {rootSeq, decisionId, answer}`, `cancelAction {activityId}` | engine | ✓ (cancel is player-only) | ✓ `resolveDecision` for decisions it owns | ✓ |
-| Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✓ | ✓ |
-| Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step`, `crawl`, `stand`, `drop-prone`, `goblin-scuttle`, `recovery-check` (+ stretch `demoralize`, `trip`) | engine | ✓ own PC / any as override | ✓ creatures it controls | n/a |
-| Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✓ (logged `source: ai`, flagged, player-undoable; not `pin: true` or player-only inner) | ✓ same |
-| Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate` (M4) | override | ✓ | ✗ | ✗ |
+| Chat | `say`, `narrate`, `whisper` (planned) | narrative | ✓ | `say` only | proposal; `say` as a voiced NPC when voice is auto |
+| Dice | `roll {formula, label?, visibility}` | engine | ✓ | ✓ | ✗ |
+| Checks | `rollCheck {entity, stat, dc?}` | engine | ✓ | own PC | ✗ |
+| Maps | `createMap`, `editMap` (grid, blocked squares), `moveMap` (reparent) | narrative | ✓ | ✗ | proposal (`createMap`, `editMap`) |
+| Entities | `spawnEntity {templateId or freeform}`, `removeEntity`, `moveEntity {to: Location}` | narrative | ✓ | ✗ | proposal (`spawnEntity`; `moveEntity` for non-participants) |
+| Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✗ | proposal |
+| Fields | `setField {entity, path, value}` | mechanical | ✓ (as override; no rules fire) | ✗ | ✗ |
+| Effects | `addEffect {target, effect}`, `removeEffect {target, effectId}` | engine (command-owned activity: hooks run) | ✓ | ✗ | ✗ |
+| Damage | `damage {target, formula or amount, type?, nonlethal?}`, `heal {target, formula or amount}` | engine (command-owned activity) | ✓ | ✗ | ✗ |
+| Decisions | `resolveDecision {rootSeq, decisionId, answer}`, `cancelAction {activityId}` | engine | ✓ | own PC's decisions and reactions | proposal (`resolveDecision`, non-player decisions) |
+| Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✗ | proposal |
+| Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step`, `crawl`, `stand`, `drop-prone`, `goblin-scuttle`, `recovery-check` (+ stretch `demoralize`, `trip`) | engine | ✓ any creature | own PC | proposal (tactic suggestion when the GM asks) |
+| Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✗ | ✗ |
+| Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate`, `reveal` (planned) | override | ✓ | ✗ | ✗ |
+| Assistant (planned, M12) | `propose`, `acceptProposal`, `rejectProposal`, `assistantNote` | narrative | accept / reject | ✗ | `propose`, `assistantNote` |
+| Generators (planned, generators.md) | `generate`, `regenerate`, `fillDetails`, `generateMapImage` | engine / narrative | ✓ | ✗ | proposal |
+
+Until M7 adds the `gm` actor, every player acts as the GM.
 
 Activity kinds are not command kinds. There are no `castSpell`, `raiseShield`, `startTurn` or `endTurn` command kinds; such payloads are rejected `schema`.
 
 ## Policy
-`policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride` is a pure function. It rejects `startActivity` with `actionPending` only when the same actor already has an unfinished top-level activity. In Phase 1 every source is a player, but the AI rows are written and tested now. A player `setField` gets a confirm-and-override prompt in the UI ("you're changing the rules"). Authority, pins and invariants: state.md.
+`policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride` is a pure function. It rejects `startActivity` with `actionPending` only when the same actor already has an unfinished top-level activity. The GM, player and AI rows are written and tested now, even before the assistant exists. A GM `setField` gets a confirm-and-override prompt in the UI ("you're changing the rules"). Authority, pins and invariants: state.md.
 
 ## Slash commands
 **One name per command:** the slash name is the command's registered kind, matched case-insensitively (`/spawnEntity`, `/startActivity`, `/STARTACTIVITY`, `/resolveDecision`, `/rollCheck`, …, every kind in `COMMAND_KINDS`). `buildRegistry` rejects two kinds that differ only by case. **There are no aliases** and no other slash names.

@@ -4,6 +4,8 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`. C
 
 **Current milestone: M6.**
 
+> **Under redesign:** the M6+ list below is on hold. It will be rewritten after the generator and world design (generators.md) is settled. The non-combat side (world generation, how it works with the AI, the world as a whole) comes first; the combat base (hooks, step queue) stays as is.
+
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
 - M1: world store, commands, policy, undo/rewind, pins, debug page — `fc26ccc`

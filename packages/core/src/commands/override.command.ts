@@ -1,9 +1,9 @@
 import { normalizeState } from "../canonical.ts";
-import { isSenselessOverride } from "../policy.ts";
+import { overrideApplies } from "../policy.ts";
 import { applyPatches, recordSet } from "../patch.ts";
 import { hardInvariants } from "../invariants.ts";
 import { getCommandRegistry } from "../registry.ts";
-import { NOT_OVERRIDABLE, reject } from "../runtime.ts";
+import { reject } from "../runtime.ts";
 import type { Command, CommandResult } from "../types.ts";
 import { defineCommand, type CommandDef } from "./command-def.ts";
 
@@ -41,7 +41,7 @@ export default defineCommand({
     if (inner.kind === "override" || inner.kind === "undo" || inner.kind === "rewind") {
       return reject("schema", `cannot override ${inner.kind}`);
     }
-    if (isSenselessOverride(inner.kind) || NOT_OVERRIDABLE.has(inner.kind)) {
+    if (!overrideApplies(inner.kind)) {
       return reject("schema", `overriding ${inner.kind} makes no sense; use setField/addEffect override`);
     }
     const def = getCommandRegistry<CommandDef>().get(inner.kind);

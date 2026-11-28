@@ -12,7 +12,6 @@ import {
   WORLD_MAP_ID,
   type Actor,
   type Authority,
-  type Command,
   type CommandEnvelope,
   type CommandResult,
   type GameEvent,
@@ -38,13 +37,6 @@ export const EDITABLE_MAP_KEYS = new Set([
   "prompt",
   "description",
   "generationTags",
-]);
-
-export const NOT_OVERRIDABLE = new Set<Command["kind"]>([
-  "startActivity",
-  "damage",
-  "resolveDecision",
-  "cancelAction",
 ]);
 
 export function reject(reason: RejectReason, detail: string): CommandResult {

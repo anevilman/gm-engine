@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import "./registry.generated.ts";
 import { createEngineTrace } from "./trace.ts";
 import { execute } from "./execute.ts";
-import { PERMISSIONS, SCOPE_CHECKS, SCOPE_NAMES, policy } from "./policy.ts";
+import { PERMISSIONS, SCOPE_CHECKS, SCOPE_NAMES, overrideApplies, policy } from "./policy.ts";
 import { getCommandRegistry } from "./registry.ts";
 import { initialWorldState } from "./state.ts";
 import type { CommandDef } from "./commands/command-def.ts";
@@ -178,8 +178,24 @@ describe("permissions table", () => {
       expect(PERMISSIONS[kind].actors).not.toContain("player");
     }
     expect(PERMISSIONS.say.actors).toContain("player");
+    expect(PERMISSIONS.say.actors as readonly string[]).not.toContain("engine");
     expect(PERMISSIONS.startActivity.scopes).toEqual(["ownsTarget", "isOwnTurn"]);
     expect([...(COMMAND_KINDS as readonly string[])]).not.toContain("upgradeTemplate");
+    for (const row of Object.values(PERMISSIONS)) {
+      expect(typeof row.overrideApplies).toBe("boolean");
+      expect(row.actors as readonly string[]).not.toContain("engine");
+    }
+    expect(overrideApplies("say")).toBe(false);
+    expect(overrideApplies("narrate")).toBe(false);
+    expect(overrideApplies("roll")).toBe(false);
+    expect(overrideApplies("rollCheck")).toBe(false);
+    expect(overrideApplies("startActivity")).toBe(false);
+    expect(overrideApplies("damage")).toBe(false);
+    expect(overrideApplies("resolveDecision")).toBe(false);
+    expect(overrideApplies("cancelAction")).toBe(false);
+    expect(overrideApplies("setField")).toBe(true);
+    expect(overrideApplies("heal")).toBe(true);
+    expect(PERMISSIONS.setField.scopes).toContain("gmRequiresOverride");
   });
 
   test("visibility is not a permission row", () => {
@@ -189,17 +205,30 @@ describe("permissions table", () => {
     }
   });
 
-  test("every command type x gm, owning player, other player, ai, and engine matches the table", () => {
+  test("every command type x gm, owning player, other player, and ai matches the table", () => {
     const state = world();
-    const actors = [gm, own, other, ai, engine];
+    const actors = [gm, own, other, ai];
     for (const kind of COMMAND_KINDS) {
       const command = sample(kind);
       for (const actor of actors) {
-        expect(policy(state, actor.kind === "ai" ? "ai" : actor.kind === "engine" ? "engine" : "player", actor, command)).toEqual(
-          fromTable(state, actor, command),
-        );
+        expect(policy(state, actor.kind === "ai" ? "ai" : "player", actor, command)).toEqual(fromTable(state, actor, command));
       }
     }
+  });
+
+  test("an engine actor bypasses the permissions table", () => {
+    const state = world();
+    const kill = sample("killEntity");
+    expect(policy(state, "player", own, kill)).toEqual({ deny: "notPermitted" });
+    expect(policy(state, "engine", engine, kill)).toBe("allow");
+    const sayOther: Command = { kind: "say", speaker: "ent_other", text: "hi" };
+    expect(policy(state, "player", own, sayOther)).toEqual({ deny: "notPermitted" });
+    expect(policy(state, "engine", engine, sayOther)).toBe("allow");
+    const pinned = world();
+    pinned.entities["ent_pc"] = pc("ent_pc", ["fields.hp"]);
+    const field: Command = { kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 };
+    expect(policy(pinned, "player", gm, field)).toBe("requireOverride");
+    expect(policy(pinned, "engine", engine, field)).toBe("allow");
   });
 
   test("named scope checks", () => {
@@ -231,7 +260,6 @@ describe("permissions table", () => {
     expect(SCOPE_CHECKS.notPinned(pinned, engine, field)).toEqual({ deny: "pinnedByPlayer" });
     expect(SCOPE_CHECKS.gmRequiresOverride(pinned, gm, field)).toBe("requireOverride");
     expect(policy(pinned, "player", gm, field)).toBe("requireOverride");
-    expect(policy(pinned, "engine", engine, field)).toEqual({ deny: "pinnedByPlayer" });
     expect(policy(pinned, "player", own, field)).toEqual({ deny: "notPermitted" });
 
     const idle = initialWorldState("camp", "Test");

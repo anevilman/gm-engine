@@ -295,7 +295,7 @@ describe("execute world commands", () => {
     expect(canonicalJson(normalize(undone))).toBe(canonicalJson(initial));
   });
 
-  test("killEntity sets dead; a pin blocks an engine setField and an AI setField is not permitted", () => {
+  test("killEntity sets dead; an AI setField is not permitted; an engine setField bypasses the pin", () => {
     let state = initialWorldState("camp", "Test");
     state = { ...state, entities: { ent_pc: pc("ent_pc", 12) } };
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_pc" }, "k")));
@@ -311,14 +311,10 @@ describe("execute world commands", () => {
     if (!aiWrite.ok) {
       expect(aiWrite.reason).toBe("notPermitted");
     }
-    const engineWrite = execute(
-      pinned.state,
-      engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 3 }, "ehp"),
+    const engineWrite = must(
+      execute(pinned.state, engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 3 }, "ehp")),
     );
-    expect(engineWrite.ok).toBe(false);
-    if (!engineWrite.ok) {
-      expect(engineWrite.reason).toBe("pinnedByPlayer");
-    }
+    expect(engineWrite.state.entities["ent_pc"]?.kind === "pc" && engineWrite.state.entities["ent_pc"].fields.hp.current).toBe(3);
   });
 
   test("actionsLeft outside 0..3 is a hard invariant", () => {

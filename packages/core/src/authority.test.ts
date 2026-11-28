@@ -161,7 +161,7 @@ describe("authority", () => {
     }
   });
 
-  test("direct write to a pinned path is rejected pinnedByPlayer for GM moveEntity/editNotes and engine setField", () => {
+  test("direct write to a pinned path is rejected pinnedByPlayer for GM moveEntity and editNotes", () => {
     let state = withEntities({ ent_pc: pc("ent_pc") });
     state = must(execute(state, env({ kind: "pin", id: "ent_pc", path: "location" }, "pl"))).state;
     state = must(execute(state, env({ kind: "pin", id: "ent_pc", path: "notes.public" }, "pn"))).state;
@@ -179,11 +179,8 @@ describe("authority", () => {
     if (!notes.ok) {
       expect(notes.reason).toBe("pinnedByPlayer");
     }
-    const field = execute(state, engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 }, "sf"));
-    expect(field.ok).toBe(false);
-    if (!field.ok) {
-      expect(field.reason).toBe("pinnedByPlayer");
-    }
+    const field = must(execute(state, engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 }, "sf")));
+    expect(field.state.entities["ent_pc"]?.kind === "pc" && field.state.entities["ent_pc"].fields.hp.current).toBe(1);
     const aiField = execute(state, ai({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 }, "aisf"));
     expect(aiField.ok).toBe(false);
     if (!aiField.ok) {

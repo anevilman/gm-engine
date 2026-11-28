@@ -21,7 +21,7 @@ A campaign setting, changed by a command.
 | Tactic suggestions | off (only when the GM asks) | off, suggest |
 | Mechanical writes | never | never |
 
-"Auto" is a campaign setting for later. The permissions table does not let an `ai` actor run those inner commands. The only AI commands are `propose` and `assistantNote`.
+"Auto" is a campaign setting for later. The permissions table does not let an `ai` actor run those inner commands. The only AI commands are `propose` and `assistantNote`. The engine actor `{kind:"engine"}` is a superuser and bypasses `PERMISSIONS`. It is not an assistant grant.
 
 ## Approval flow
 1. The AI sends `propose {items: Command[], rationale, basisSeq}`. That command writes a `propose` event (`visibility: "gm"`, payload is the command) and does not run the items. The approvals inbox and its projection are M16.
@@ -31,7 +31,7 @@ A campaign setting, changed by a command.
 5. Undo of an accept removes its whole tree, like any command.
 
 ## Interaction surface
-An envelope whose actor is `ai` may hold only `propose` and `assistantNote`. `PERMISSIONS` enforces that. Areas set to auto do not add command kinds; the inbox is M16.
+An envelope whose actor is `ai` may hold only `propose` and `assistantNote`. `PERMISSIONS` enforces that. An actor `{kind:"engine"}` is a superuser and bypasses that table. Areas set to auto do not add command kinds; the inbox is M16.
 
 | Tier | Commands / tools | Notes |
 |---|---|---|

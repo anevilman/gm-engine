@@ -3,9 +3,11 @@ import type { ActivityCost, Actor, Command, PolicyDecision, Source, WorldState }
 
 /**
  * One permissions table. `policy()` looks up the command type and runs the
- * named scope checks. It does not branch on command names. Visibility is a
- * read-side filter and is not a row in this table. `revealedOnly` is registered
- * so callers can apply it on read; no command lists it.
+ * named scope checks. It does not branch on command names. An actor
+ * `{kind:"engine"}` is a superuser and never consults this table.
+ * `overrideApplies` is data on the row. Visibility is a read-side filter and
+ * is not a row in this table. `revealedOnly` is registered so callers can
+ * apply it on read; no command lists it.
  */
 export const SCOPE_NAMES = [
   "ownsTarget",
@@ -20,53 +22,52 @@ export const SCOPE_NAMES = [
 
 export type ScopeName = (typeof SCOPE_NAMES)[number];
 
-export type PermissionActor = "gm" | "player" | "ai" | "engine";
+export type PermissionActor = "gm" | "player" | "ai";
 
 export interface PermissionRow {
   readonly actors: readonly PermissionActor[];
   readonly scopes: readonly ScopeName[];
+  /** False when wrapping this command in `override` is rejected. */
+  readonly overrideApplies: boolean;
 }
 
-const GM_ENGINE: readonly PermissionActor[] = ["gm", "engine"];
 const GM_ONLY: readonly PermissionActor[] = ["gm"];
 
 export const PERMISSIONS = {
-  say: { actors: ["gm", "player", "engine"], scopes: ["ownsTarget"] },
-  narrate: { actors: GM_ENGINE, scopes: [] },
-  roll: { actors: ["gm", "player", "engine"], scopes: [] },
-  rollCheck: { actors: ["gm", "player", "engine"], scopes: ["ownsTarget"] },
-  createMap: { actors: GM_ENGINE, scopes: [] },
-  editMap: { actors: GM_ENGINE, scopes: [] },
-  moveMap: { actors: GM_ENGINE, scopes: [] },
-  setWorldMap: { actors: GM_ENGINE, scopes: [] },
-  spawnEntity: { actors: GM_ENGINE, scopes: [] },
-  removeEntity: { actors: GM_ENGINE, scopes: [] },
-  moveEntity: { actors: GM_ENGINE, scopes: ["notPinned"] },
-  editNotes: { actors: GM_ENGINE, scopes: ["notPinned"] },
-  setField: { actors: GM_ENGINE, scopes: ["gmRequiresOverride", "notPinned"] },
-  killEntity: { actors: GM_ONLY, scopes: [] },
-  addEffect: { actors: GM_ENGINE, scopes: [] },
-  removeEffect: { actors: GM_ENGINE, scopes: [] },
-  startActivity: { actors: ["gm", "player"], scopes: ["ownsTarget", "isOwnTurn"] },
-  damage: { actors: GM_ONLY, scopes: [] },
-  heal: { actors: GM_ONLY, scopes: [] },
-  resolveDecision: { actors: ["gm", "player"], scopes: ["needsPending", "ownsDecision"] },
-  cancelAction: { actors: GM_ONLY, scopes: ["needsCancelTarget"] },
-  override: { actors: GM_ONLY, scopes: [] },
-  pin: { actors: GM_ONLY, scopes: [] },
-  unpin: { actors: GM_ONLY, scopes: [] },
-  reveal: { actors: GM_ONLY, scopes: [] },
-  undo: { actors: GM_ONLY, scopes: [] },
-  rewind: { actors: GM_ONLY, scopes: [] },
-  startEncounter: { actors: GM_ONLY, scopes: [] },
-  endEncounter: { actors: GM_ONLY, scopes: [] },
-  propose: { actors: ["ai"], scopes: [] },
-  assistantNote: { actors: ["ai"], scopes: [] },
+  say: { actors: ["gm", "player"], scopes: ["ownsTarget"], overrideApplies: false },
+  narrate: { actors: GM_ONLY, scopes: [], overrideApplies: false },
+  roll: { actors: ["gm", "player"], scopes: [], overrideApplies: false },
+  rollCheck: { actors: ["gm", "player"], scopes: ["ownsTarget"], overrideApplies: false },
+  createMap: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  editMap: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  moveMap: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  setWorldMap: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  spawnEntity: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  removeEntity: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  moveEntity: { actors: GM_ONLY, scopes: ["notPinned"], overrideApplies: true },
+  editNotes: { actors: GM_ONLY, scopes: ["notPinned"], overrideApplies: true },
+  setField: { actors: GM_ONLY, scopes: ["gmRequiresOverride", "notPinned"], overrideApplies: true },
+  killEntity: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  addEffect: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  removeEffect: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  startActivity: { actors: ["gm", "player"], scopes: ["ownsTarget", "isOwnTurn"], overrideApplies: false },
+  damage: { actors: GM_ONLY, scopes: [], overrideApplies: false },
+  heal: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  resolveDecision: { actors: ["gm", "player"], scopes: ["needsPending", "ownsDecision"], overrideApplies: false },
+  cancelAction: { actors: GM_ONLY, scopes: ["needsCancelTarget"], overrideApplies: false },
+  override: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  pin: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  unpin: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  reveal: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  undo: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  rewind: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  startEncounter: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  endEncounter: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  propose: { actors: ["ai"], scopes: [], overrideApplies: true },
+  assistantNote: { actors: ["ai"], scopes: [], overrideApplies: true },
 } as const satisfies Record<Command["kind"], PermissionRow>;
 
 export type ScopeCheck = (state: WorldState, actor: Actor, cmd: Command) => PolicyDecision;
-
-const SENSELESS_OVERRIDE = new Set<Command["kind"]>(["say", "narrate", "roll", "rollCheck"]);
 
 function normFieldPath(path: string): string {
   return path.startsWith("fields.") ? path.slice("fields.".length) : path;
@@ -86,8 +87,9 @@ export function isPinnedPath(state: WorldState, id: string, path: string): boole
   return entityPins(state, id).some((pin) => pathsConflict(pin, path));
 }
 
-export function isSenselessOverride(kind: Command["kind"]): boolean {
-  return SENSELESS_OVERRIDE.has(kind);
+/** Whether override may wrap this command. The value comes from the row. */
+export function overrideApplies(kind: Command["kind"]): boolean {
+  return PERMISSIONS[kind].overrideApplies;
 }
 
 function recordOf(cmd: Command): Record<string, unknown> {
@@ -241,9 +243,13 @@ export const SCOPE_CHECKS: Record<ScopeName, ScopeCheck> = {
 
 /**
  * Single gate. Allowed actor kinds and named scope checks come from `PERMISSIONS`.
+ * `{kind:"engine"}` is allowed without a table lookup or scope checks.
  * A missing row denies. Scope checks run only after the actor kind is allowed.
  */
 export function policy(state: WorldState, _source: Source, actor: Actor, cmd: Command): PolicyDecision {
+  if (actor.kind === "engine") {
+    return "allow";
+  }
   const row = PERMISSIONS[cmd.kind];
   if (!row || !(row.actors as readonly string[]).includes(actor.kind)) {
     return { deny: "notPermitted" };

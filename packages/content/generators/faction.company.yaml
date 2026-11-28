@@ -1,0 +1,25 @@
+id: faction.company
+name: Company
+license: own
+entries:
+  - weight: 1
+    output: entity
+    kind: feature
+    tags: [faction]
+    name: "Copper Ledger"
+    description: "A company of factors who buy grain ahead of the harvest."
+    prompt: "They want the market towns and a seal on every gate fee. They do not fight if a bribe works."
+  - weight: 1
+    output: entity
+    kind: feature
+    tags: [faction]
+    name: "Ash Banner"
+    description: "A free company between contracts, camped where the road forks."
+    prompt: "Thirty spears, a captain, and a contract that ended last month. They will take the next one."
+  - weight: 1
+    output: entity
+    kind: feature
+    tags: [faction]
+    name: ""
+    description: "A compact of millers and barge crews along one river."
+    prompt: "They control flour and freight. They have no banner and dislike soldiers."

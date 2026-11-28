@@ -266,4 +266,38 @@ svg.grid { touch-action: manipulation; }
   .topbar { flex-wrap: wrap; gap: 0.4rem; }
   .toasts { bottom: 8rem; }
   .drawer { width: 100%; }
+  .world-layout { flex-direction: column; }
+  .world-tree, .world-inspector { width: 100%; flex: 1 1 auto; border: 0; }
 }
+
+.world-screen { display: none; flex: 1; min-height: 0; }
+.app.view-world .columns,
+.app.view-world .mobile-tabs,
+.app.view-world .bottom { display: none; }
+.app.view-world .world-screen { display: flex; }
+.world-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.world-create { gap: 0.6rem; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); align-items: end; flex-wrap: wrap; }
+.world-create label { display: flex; flex-direction: column; gap: 0.2rem; color: var(--muted); font-size: 0.85rem; }
+.world-layout { display: flex; flex: 1; min-height: 0; }
+.world-tree, .world-inspector {
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem;
+}
+.world-tree { flex: 1; }
+.world-inspector {
+  width: var(--right);
+  flex: 0 0 var(--right);
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+.tree-node {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+.tree-node[aria-current="true"] { background: #243044; color: var(--accent); }
+.tree-node.pending { color: var(--muted); }

@@ -1,0 +1,32 @@
+id: region.province
+name: Province
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: region
+    tags: [region, hills]
+    name: "Briar Downs"
+    description: "Chalk hills cut by sheep tracks and low stone walls."
+    prompt: "Wind, gorse, and barrows nobody admits to opening. The nearest lord is a day's ride."
+  - weight: 1
+    output: map
+    kind: region
+    tags: [region, forest]
+    name: ""
+    description: "Oak and beech, with charcoal clearings that grow back crooked."
+    prompt: "The wood is worked, not wild. Charcoalers know the paths. Strangers do not."
+  - weight: 1
+    output: map
+    kind: region
+    tags: [region, coast]
+    name: "Salt Reach"
+    description: "A long shingle coast and a tide that uncovers old posts."
+    prompt: "Fishing families, wreck timber, and a lighthouse that is sometimes lit."
+  - weight: 1
+    output: map
+    kind: region
+    tags: [region, marsh]
+    name: ""
+    description: ""
+    prompt: "Reed water, raised causeways, and villages that move when the river does."

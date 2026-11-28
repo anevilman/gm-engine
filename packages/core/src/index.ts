@@ -55,6 +55,8 @@ export { buildGeneratorCatalog, compileGeneratorYaml, loadGeneratorYaml } from "
 export { normalizeRun, parseRun } from "./generators/run-syntax.ts";
 export { GENERATOR_DEPTH_LIMIT, QUOTA_REROLL_LIMIT } from "./generators/types.ts";
 export type { GeneratorCatalog, GeneratorLoadError, GeneratorTable, RunSpec } from "./generators/types.ts";
+export { generatorSummary, listWorldGenerators, WORLD_GENERATOR_TAG } from "./generators/world-catalog.ts";
+export type { WorldGeneratorListing } from "./generators/world-catalog.ts";
 export { initialWorldState, validateEntity, validateMapNode } from "./state.ts";
 export {
   INITIAL_RNG,

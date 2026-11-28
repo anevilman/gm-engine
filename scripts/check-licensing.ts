@@ -25,7 +25,8 @@ function mustContain(label: string, haystack: string, needle: string): string[] 
   return [];
 }
 
-const LICENSE_FIELD = /(?:^|\n)\s*license\s*:\s*["']?(ORC|own|user)["']?\s*(?:\n|$)|"license"\s*:\s*"(ORC|own|user)"/;
+// YAML `license:` (real newlines, or the `\n` escapes inside embedded.json) or a JSON "license" field.
+const LICENSE_FIELD = /(?:^|\n|\\n)\s*license\s*:\s*["']?(ORC|own|user)["']?\s*(?:\n|\\n|$)|"license"\s*:\s*"(ORC|own|user)"/;
 
 function walkContent(dir: string, acc: string[]): void {
   if (!existsSync(dir)) {

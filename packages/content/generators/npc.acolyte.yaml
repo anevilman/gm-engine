@@ -1,0 +1,11 @@
+id: npc.acolyte
+name: Acolyte
+license: own
+entries:
+  - weight: 1
+    output: entity
+    kind: npc
+    tags: [npc]
+    name: ""
+    description: ""
+    prompt: "Tends this shrine. Not placed until someone comes looking."

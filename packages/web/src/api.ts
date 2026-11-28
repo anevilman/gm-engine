@@ -72,6 +72,16 @@ export function getNotice(): Promise<{ text: string }> {
   return api("/api/notice");
 }
 
+export type GeneratorListing = { id: string; label: string; license: string };
+
+export function listWorldGenerators(): Promise<{ generators: GeneratorListing[] }> {
+  return api("/api/world-generators");
+}
+
+export function getGenerator(id: string): Promise<GeneratorListing> {
+  return api(`/api/generators/${encodeURIComponent(id)}`);
+}
+
 export function postCommand(id: string, envelope: unknown): Promise<CommandResult> {
   return api(`/api/campaigns/${encodeURIComponent(id)}/commands`, {
     method: "POST",

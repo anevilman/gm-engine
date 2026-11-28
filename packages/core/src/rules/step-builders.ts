@@ -286,7 +286,7 @@ export function generate(
     depth: number;
     hostKind: "map" | "entity";
     hostId: string;
-    attach?: "loose" | "child" | { ancestor: string };
+    attach?: "loose" | "child" | "unparented" | { ancestor: string };
   },
   extra?: { as?: string },
 ): Step {

@@ -1,0 +1,18 @@
+id: world.classic-fantasy
+name: Classic fantasy
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: region
+    tags: [world]
+    name: ""
+    description: ""
+    prompt: "A familiar high-fantasy land of old roads, petty lords, and places the maps leave blank."
+    run:
+      - "1d3+1 region.province"
+      - "each map[region] settlement.hamlet"
+      - "1 site.waystone as loose"
+      - "2 faction.company as loose"
+      - "1d3 npc.wanderer as loose"
+      - "deferred 1d4 npc.rumor"

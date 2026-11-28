@@ -4,9 +4,11 @@ import { z } from "zod";
 import {
   ACTIVITY_KINDS,
   effective,
+  generatorSummary,
   isCreature,
   createEngineTrace,
   legalCommands,
+  listWorldGenerators,
   parseClientUp,
   parseEnvelope,
   parseSlash,
@@ -24,6 +26,7 @@ import { isOriginAllowed, type OriginPolicy } from "./origin.ts";
 import { CampaignRegistry } from "./registry.ts";
 import { UnsupportedSchemaError, type CampaignStore } from "@gm-engine/store";
 import { SERVICE_WORKER_SOURCE } from "../../web/src/sw-routing.ts";
+import { shippedGeneratorCatalog } from "./shipped-generators.ts";
 
 const BUNDLED_ASSETS: Record<string, { path: string; type: string }> = {
   "/assets/placeholder-battlemap-cellar.jpg": { path: cellarJpgPath, type: "image/jpeg" },
@@ -134,6 +137,7 @@ export function createApp(opts: HandlerOpts) {
   mkdirSync(campaignsRoot, { recursive: true });
   const registry = new CampaignRegistry(campaignsRoot);
   const hub = createHub();
+  const generators = shippedGeneratorCatalog();
   const originPolicy: OriginPolicy = {
     allowAnyOrigin: opts.allowAnyOrigin ?? true,
     allowedOrigins: opts.allowedOrigins ?? [],
@@ -205,6 +209,20 @@ export function createApp(opts: HandlerOpts) {
     }
     if (req.method === "GET" && url.pathname === "/api/activities") {
       return json({ kinds: [...ACTIVITY_KINDS] });
+    }
+    if (req.method === "GET" && url.pathname === "/api/world-generators") {
+      return json({ generators: listWorldGenerators(generators) });
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/api/generators/")) {
+      const id = decodeURIComponent(url.pathname.slice("/api/generators/".length));
+      if (!/^[A-Za-z0-9.-]+$/.test(id)) {
+        return json({ ok: false, error: "not found" }, 404);
+      }
+      const summary = generatorSummary(generators, id);
+      if (!summary) {
+        return json({ ok: false, error: "not found" }, 404);
+      }
+      return json(summary);
     }
     if (req.method === "POST" && url.pathname === "/api/campaigns") {
       const body = await readOptionalObject(req);
@@ -350,7 +368,8 @@ export function createApp(opts: HandlerOpts) {
   function applyLive(campaignId: string, store: CampaignStore, input: unknown): { result: ReturnType<CampaignStore["apply"]>; trace?: Record<string, unknown> } {
     const debugOn = hub.anyDebug(campaignId);
     const collector = debugOn ? createEngineTrace() : undefined;
-    const result = collector ? store.apply(input, { trace: collector.trace }) : store.apply(input);
+    const exec = collector ? { generators, trace: collector.trace } : { generators };
+    const result = store.apply(input, exec);
     if (!collector || !input || typeof input !== "object") {
       return { result };
     }

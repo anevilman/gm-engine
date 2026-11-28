@@ -1,0 +1,25 @@
+id: npc.villager
+name: Villager
+license: own
+entries:
+  - weight: 2
+    output: entity
+    kind: npc
+    tags: [npc, villager]
+    name: ""
+    description: ""
+    prompt: "Lives in this settlement. Knows the neighbors and little beyond the next hill."
+  - weight: 1
+    output: entity
+    kind: npc
+    tags: [npc, villager]
+    name: ""
+    description: "Keeps the well and the argument about whose turn it is."
+    prompt: "Practical, tired, and the person others send a stranger to."
+  - weight: 1
+    output: entity
+    kind: npc
+    tags: [npc, villager]
+    name: "Edda Moss"
+    description: "Sells tallow and listens more than she speaks."
+    prompt: "Shop on the green. Remembers who owes what. Will not say so unasked."

@@ -70,6 +70,10 @@ export type Entity = {
   description?: string;
   generationTags?: string[];
   visibility?: "all" | "gm";
+  sourceGeneratorId?: string;
+  sourceEntryIndex?: number;
+  pendingGenerators?: Record<string, unknown>[];
+  unplaced?: boolean;
   pins: string[];
   controller: { kind: string; playerId?: string };
   fields: CreatureFields;
@@ -86,6 +90,10 @@ export type MapNode = {
   description?: string;
   generationTags?: string[];
   visibility?: "all" | "gm";
+  sourceGeneratorId?: string;
+  sourceEntryIndex?: number;
+  pendingGenerators?: Record<string, unknown>[];
+  unplaced?: boolean;
   grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
   background?: { asset: string };
   notes: { public: string; gm: string };

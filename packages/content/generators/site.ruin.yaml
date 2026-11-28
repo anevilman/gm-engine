@@ -1,0 +1,18 @@
+id: site.ruin
+name: Ruin
+license: own
+entries:
+  - weight: 2
+    output: map
+    kind: site
+    tags: [site, ruin]
+    name: ""
+    description: "Collapsed stone and a stair that ends in rubble."
+    prompt: "Old, picked over, and still not empty. No one in the settlement claims it."
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site, ruin]
+    name: "Broken Spindle"
+    description: "A fallen mill whose wheel ditch still holds water."
+    prompt: "The mill burned. The wheel is gone. Something nests in the race."

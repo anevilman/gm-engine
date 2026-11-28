@@ -129,6 +129,8 @@ function sample(kind: Command["kind"]): Command {
       return { kind, text: "note" };
     case "runGenerator":
       return { kind, generatorId: "fixture.pocket" };
+    case "createWorld":
+      return { kind, generatorId: "world.classic-fantasy", seed: "seed" };
     default: {
       const unreachable: never = kind;
       return unreachable;

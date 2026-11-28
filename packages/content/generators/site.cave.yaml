@@ -1,0 +1,18 @@
+id: site.cave
+name: Cave
+license: own
+entries:
+  - weight: 2
+    output: map
+    kind: site
+    tags: [site, cave]
+    name: ""
+    description: "A damp mouth in the rock, wide enough for a cart if the lip were cut."
+    prompt: "Used as a store, then abandoned. The back is unmapped."
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site, cave]
+    name: "Echo Shelf"
+    description: "A limestone shelf that answers a shout twice."
+    prompt: "Local children dare each other to the first bend and no further."

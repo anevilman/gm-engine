@@ -13,7 +13,7 @@ import {
   type RollRecord,
   type WorldState,
 } from "../types.ts";
-import { currentGeneratorCatalog } from "./catalog.ts";
+import { currentGeneratorCatalog, currentPlacedRootHook } from "./catalog.ts";
 import {
   GENERATOR_DEPTH_LIMIT,
   QUOTA_REROLL_LIMIT,
@@ -288,6 +288,9 @@ function resolvePlacement(
 ): Placement | GenHalt {
   const state = ctx.writer.working;
   const hostMap = mapOf(state, host) ?? state.worldMapId;
+  if (attach === "unparented") {
+    return { parentMapId: null, entityMapId: hostMap, unplaced: false };
+  }
   if (attach === "loose") {
     return { parentMapId: null, entityMapId: state.worldMapId, unplaced: true };
   }
@@ -435,6 +438,7 @@ function placeResolved(
   host: GenHost,
   attach: AttachSpec | undefined,
   depth: number,
+  afterPlace?: (created: GenHost) => GenHalt | { ok: true },
 ): Placed | GenHalt {
   if (depth >= GENERATOR_DEPTH_LIMIT) {
     return halt("depthLimit", `generator depth exceeds ${GENERATOR_DEPTH_LIMIT}`);
@@ -442,6 +446,12 @@ function placeResolved(
   const placed = placeEntry(ctx, table, entryIndex, host, attach);
   if (!placed.ok) {
     return placed;
+  }
+  if (afterPlace) {
+    const hooked = afterPlace(placed.host);
+    if (isHalt(hooked)) {
+      return hooked;
+    }
   }
   for (const run of table.entries[entryIndex]?.run ?? []) {
     const step = executeRun(ctx, placed.host, run, depth + 1);
@@ -612,7 +622,22 @@ export function realizeEntry(writer: DraftWriter, args: RealizeArgs): { ok: true
     return table;
   }
   const ctx: GenCtx = { writer, cmdId: args.cmdId, dice: [], seq: { n: 0 }, seen: new Set() };
-  const placed = placeResolved(ctx, table, args.entryIndex, args.host, args.attach, args.depth);
+  const hook = currentPlacedRootHook();
+  const placed = placeResolved(
+    ctx,
+    table,
+    args.entryIndex,
+    args.host,
+    args.attach,
+    args.depth,
+    hook
+      ? (created) =>
+          hook(ctx.writer, {
+            id: created.id,
+            output: table.entries[args.entryIndex]?.output === "entity" ? "entity" : "map",
+          })
+      : undefined,
+  );
   if (isHalt(placed)) {
     return placed;
   }

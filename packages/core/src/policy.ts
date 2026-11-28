@@ -60,6 +60,7 @@ export const PERMISSIONS = {
   unpin: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   reveal: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   runGenerator: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  createWorld: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   undo: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   rewind: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   startEncounter: { actors: GM_ONLY, scopes: [], overrideApplies: true },

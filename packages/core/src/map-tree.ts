@@ -1,3 +1,17 @@
+/** Why a map cannot become `campaign.worldMapId`. Null means the checks pass. */
+export function campaignRootProblem(map: { parentMapId: string | null; kind: string; grid?: unknown }): string | null {
+  if (map.parentMapId !== null) {
+    return "the campaign root cannot have a parent";
+  }
+  if (map.kind !== "region") {
+    return "the campaign root must be a region";
+  }
+  if (map.grid) {
+    return "the campaign root is theater-of-mind";
+  }
+  return null;
+}
+
 /** A map the projection can order. `children` is not a field. */
 type OrderedMap = {
   id: string;

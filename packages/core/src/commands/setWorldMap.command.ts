@@ -1,3 +1,4 @@
+import { campaignRootProblem } from "../map-tree.ts";
 import { reject, runPatches } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
 
@@ -10,14 +11,9 @@ export default defineCommand({
       if (!map) {
         return reject("unknownRef", `unknown map ${command.mapId}`);
       }
-      if (map.parentMapId !== null) {
-        return reject("invariant", "the campaign root cannot have a parent");
-      }
-      if (map.kind !== "region") {
-        return reject("invariant", "the campaign root must be a region");
-      }
-      if (map.grid) {
-        return reject("invariant", "the campaign root is theater-of-mind");
+      const problem = campaignRootProblem(map);
+      if (problem) {
+        return reject("invariant", problem);
       }
       writer.set(["worldMapId"], command.mapId);
       return { perceiverMapIds: [command.mapId], type: "setWorldMap", payload: command };

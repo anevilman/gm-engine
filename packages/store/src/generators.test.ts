@@ -43,4 +43,30 @@ describe("generator projection", () => {
     expect(store.readLive().generationFlags).toEqual([]);
     store.close();
   });
+
+  test("createWorld rebuilds the shipped world from the log", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-world-"));
+    dirs.push(dir);
+    const contentDir = join(import.meta.dir, "../../content/generators");
+    const docs = readdirSync(contentDir)
+      .filter((name) => name.endsWith(".yaml"))
+      .sort()
+      .map((name) => ({ text: readFileSync(join(contentDir, name), "utf8"), file: name }));
+    const built = buildGeneratorCatalog(docs);
+    if (!built.ok) {
+      throw new Error(built.detail);
+    }
+    const store = CampaignStore.create(dir, "camp", "Lands");
+    const command: Command = { kind: "createWorld", generatorId: "world.classic-fantasy", seed: "north" };
+    const applied = store.apply(
+      { cmdId: "world", source: "player", actor: { kind: "gm" }, visibility: "all", command },
+      { generators: built.catalog },
+    );
+    expect(applied.ok).toBe(true);
+    expect(canonicalJson(store.rebuild())).toBe(canonicalJson(store.readLive()));
+    const live = store.readLive();
+    expect(live.worldMapId).not.toBe("world");
+    expect(live.maps[live.worldMapId]?.generationTags).toContain("world");
+    store.close();
+  });
 });

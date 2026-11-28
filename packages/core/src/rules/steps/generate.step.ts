@@ -4,7 +4,7 @@ import type { AttachSpec } from "../../generators/types.ts";
 import { defineStep, rejectHalt } from "../step-def.ts";
 
 function attachOf(value: unknown): AttachSpec | undefined {
-  if (value === "loose" || value === "child") {
+  if (value === "loose" || value === "child" || value === "unparented") {
     return value;
   }
   if (value && typeof value === "object" && !Array.isArray(value)) {

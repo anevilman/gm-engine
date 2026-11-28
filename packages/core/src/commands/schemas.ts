@@ -328,6 +328,14 @@ export const RunGeneratorCommandSchema = z
   })
   .strict();
 
+export const CreateWorldCommandSchema = z
+  .object({
+    kind: z.literal("createWorld"),
+    generatorId: z.string().min(1).max(200),
+    seed: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -377,6 +385,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     ProposeCommandSchema,
     AssistantNoteCommandSchema,
     RunGeneratorCommandSchema,
+    CreateWorldCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
@@ -474,6 +483,7 @@ export const COMMAND_SCHEMAS = {
   propose: ProposeCommandSchema,
   assistantNote: AssistantNoteCommandSchema,
   runGenerator: RunGeneratorCommandSchema,
+  createWorld: CreateWorldCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

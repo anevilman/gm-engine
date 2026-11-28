@@ -201,6 +201,7 @@ function loadEntry(loc: YamlLoc, generatorId: string, file?: string): { ok: true
 function finishTable(
   id: string,
   license: GeneratorTable["license"],
+  name: string | undefined,
   entries: GeneratorEntry[],
   entryLines: number[],
   file?: string,
@@ -232,6 +233,7 @@ function finishTable(
   }
   const table: GeneratorTable = {
     id,
+    ...(name ? { name } : {}),
     license,
     mode: ranged ? "range" : "weight",
     ...(ranged ? { rangeFaces: Math.max(...entries.map((entry) => entry.range?.[1] ?? 1)) } : {}),
@@ -261,6 +263,18 @@ export function loadGeneratorYaml(text: string, file?: string): { ok: true; tabl
   if (typeof license !== "string" || !(GENERATOR_LICENSES as readonly string[]).includes(license)) {
     return err(generatorId, licenseLoc?.line ?? parsed.doc.line, "license must be ORC, own, or user", file);
   }
+  const nameLoc = mapGet(parsed.doc, "name");
+  const nameRaw = scalar(nameLoc?.value);
+  let name: string | undefined;
+  if (nameRaw !== undefined && nameRaw !== null) {
+    if (typeof nameRaw !== "string") {
+      return err(generatorId, nameLoc?.line ?? parsed.doc.line, "name must be a string", file);
+    }
+    const trimmed = nameRaw.trim();
+    if (trimmed.length > 0) {
+      name = trimmed;
+    }
+  }
   const entriesLoc = mapGet(parsed.doc, "entries");
   if (!entriesLoc || entriesLoc.value.t !== "list" || entriesLoc.value.items.length === 0) {
     return err(generatorId, entriesLoc?.line ?? parsed.doc.line, "entries must be a non-empty list", file);
@@ -275,7 +289,7 @@ export function loadGeneratorYaml(text: string, file?: string): { ok: true; tabl
     entries.push(loaded.entry);
     entryLines.push(loaded.line);
   }
-  return finishTable(id, license as GeneratorTable["license"], entries, entryLines, file);
+  return finishTable(id, license as GeneratorTable["license"], name, entries, entryLines, file);
 }
 
 function idFromBroken(text: string): string {

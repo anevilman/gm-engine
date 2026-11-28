@@ -103,7 +103,7 @@ export interface MapNode {
   /** Generator that placed this map. */
   sourceGeneratorId?: string;
   sourceEntryIndex?: number;
-  /** Deferred run objects waiting for M14. They do not fire during M8. */
+  /** Deferred run objects waiting for M14. They are recorded and do not fire. */
   pendingGenerators?: Record<string, unknown>[];
   /** `ref` results. `id` is null when nothing matched. */
   generationRefs?: GenerationRef[];
@@ -796,7 +796,8 @@ export type Command =
   | { kind: "endEncounter" }
   | { kind: "propose"; items: Command[]; rationale: string; basisSeq: number }
   | { kind: "assistantNote"; text: string; refs?: string[] }
-  | { kind: "runGenerator"; generatorId: string; parentMapId?: MapId };
+  | { kind: "runGenerator"; generatorId: string; parentMapId?: MapId }
+  | { kind: "createWorld"; generatorId: string; seed?: string };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -853,6 +854,7 @@ export const COMMAND_KINDS = [
   "propose",
   "assistantNote",
   "runGenerator",
+  "createWorld",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

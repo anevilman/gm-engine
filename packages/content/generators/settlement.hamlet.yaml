@@ -1,0 +1,42 @@
+id: settlement.hamlet
+name: Hamlet
+license: own
+entries:
+  - weight: 2
+    output: map
+    kind: settlement
+    tags: [settlement, village]
+    name: ""
+    description: "A dozen houses, a well, and a green worn to mud."
+    prompt: "Poor, proud, and short of strangers. The elder speaks for the village."
+    run:
+      - "1d2 npc.villager"
+      - "1 site.ruin"
+      - "50% site.cave"
+      - "40% site.tower"
+      - "45% site.shrine"
+  - weight: 2
+    output: map
+    kind: settlement
+    tags: [settlement, market]
+    name: "Market Cross"
+    description: "A walled crossroads where two roads still pay a gate fee."
+    prompt: "Traders, a weekly market, and a reeve who writes everything down."
+    run:
+      - "1d2 npc.villager"
+      - "1 site.ruin"
+      - "50% site.cave"
+      - "40% site.tower"
+      - "45% site.shrine"
+  - weight: 1
+    output: map
+    kind: settlement
+    tags: [settlement, fort]
+    name: ""
+    description: "A timber hall on a mound, with a ditch that has slumped."
+    prompt: "A minor captain holds the hall. The levy is late and the stores are thin."
+    run:
+      - "1 npc.villager"
+      - "1 site.tower"
+      - "1 site.ruin"
+      - "30% site.shrine"

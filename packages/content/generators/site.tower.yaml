@@ -1,0 +1,18 @@
+id: site.tower
+name: Tower
+license: own
+entries:
+  - weight: 2
+    output: map
+    kind: site
+    tags: [site, tower]
+    name: ""
+    description: "A square tower with a new door in an old frame."
+    prompt: "Watch post, then pigeon loft, then nobody's. The stair is sound."
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site, tower]
+    name: "Lantern Stair"
+    description: "A round tower on a rise, its roof open to the weather."
+    prompt: "Built to signal the next hill. The beacon iron is still there."

@@ -1,0 +1,11 @@
+id: site.waystone
+name: Waystone
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site, landmark]
+    name: "Leaning Stone"
+    description: "A shoulder-high stone beside a track, carved with a worn arrow."
+    prompt: "Nobody agrees which road the arrow means. Travelers still stop."

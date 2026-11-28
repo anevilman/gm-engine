@@ -71,7 +71,7 @@ export interface ActivityView {
   depth?: number;
   hostKind?: "map" | "entity";
   hostId?: string;
-  attach?: "loose" | "child" | { ancestor: string };
+  attach?: "loose" | "child" | "unparented" | { ancestor: string };
 }
 
 export type RunResult = { do: Step[]; next: number } | { do?: Step[]; done: true };

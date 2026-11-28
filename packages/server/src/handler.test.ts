@@ -67,6 +67,44 @@ describe("http handler", () => {
     expect(body.text).toBe(notice);
   });
 
+  test("world generator routes and createWorld use the shipped catalog", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
+    const handler = handlerFor(tmp);
+    const list = await handler(new Request("http://127.0.0.1/api/world-generators"));
+    expect(list.status).toBe(200);
+    const listed = (await list.json()) as { generators: { id: string; label: string; license: string }[] };
+    const ids = listed.generators.map((row) => row.id);
+    expect(ids).toContain("world.classic-fantasy");
+    expect(ids).not.toContain("site.ruin");
+    expect(ids).not.toContain("region.province");
+    const one = await handler(new Request("http://127.0.0.1/api/generators/world.classic-fantasy"));
+    expect(one.status).toBe(200);
+    expect(await one.json()).toEqual({ id: "world.classic-fantasy", label: "Classic fantasy", license: "own" });
+    const missing = await handler(new Request("http://127.0.0.1/api/generators/no.such"));
+    expect(missing.status).toBe(404);
+    const createdRes = await handler(
+      new Request("http://127.0.0.1/api/campaigns", { method: "POST", body: JSON.stringify({ name: "Lands" }) }),
+    );
+    const created = (await createdRes.json()) as { id: string };
+    const rolled = await handler(
+      new Request(`http://127.0.0.1/api/campaigns/${created.id}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          cmdId: "w1",
+          source: "player",
+          visibility: "all",
+          command: { kind: "createWorld", generatorId: "world.classic-fantasy", seed: "north" },
+        }),
+      }),
+    );
+    expect(rolled.status).toBe(200);
+    const body = (await rolled.json()) as { ok: boolean; detail?: string; state?: { worldMapId: string } };
+    expect(body.ok).toBe(true);
+    expect(body.detail ?? "").not.toContain("no generator catalog");
+    expect(body.state?.worldMapId).not.toBe("world");
+  });
+
   test("POST /api/campaigns creates sqlite", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "gm-handler-"));
     const res = await handlerFor(tmp)(

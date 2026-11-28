@@ -4,18 +4,22 @@ import {
   createCampaign,
   getEffective,
   getEvents,
+  getGenerator,
   getLegal,
   getNotice,
   getState,
   listCampaigns,
+  listWorldGenerators,
   postCommand,
   postSlash,
   type CommandResult,
+  type GeneratorListing,
 } from "./api.ts";
 import { Chat } from "./components/Chat.tsx";
 import { Drawers } from "./components/Drawers.tsx";
 import { LeftColumn } from "./components/LeftColumn.tsx";
 import { MapPane } from "./components/MapPane.tsx";
+import { WorldPanel } from "./components/WorldPanel.tsx";
 import { actionsOf, breadcrumb, currentTurnId, isCreature, iwrText } from "./creature.ts";
 import type { Drawer, Entity, LegalCommand, WorldState } from "./model.ts";
 import { projectFeed } from "./projection.ts";
@@ -58,6 +62,9 @@ export function App(props: { initial?: ClientState } = {}) {
   const [state, dispatch] = useReducer(reduce, props.initial ?? { ...initialClient, mapExpanded: readExpanded() });
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "map" | "party">("chat");
+  const [worldView, setWorldView] = useState(false);
+  const [worldGenerators, setWorldGenerators] = useState<GeneratorListing[]>([]);
+  const [generatorLabels, setGeneratorLabels] = useState<Record<string, string>>({});
   const [debug, setDebug] = useState(readDebug);
   const [traces, setTraces] = useState<TraceFrame[]>([]);
   const socket = useRef<CampaignSocket | null>(null);
@@ -76,6 +83,15 @@ export function App(props: { initial?: ClientState } = {}) {
     }
     socket.current?.send({ type: "debug", enabled: next });
   }
+
+  useEffect(() => {
+    if (!worldView) {
+      return;
+    }
+    listWorldGenerators()
+      .then((body) => setWorldGenerators(body.generators))
+      .catch((err: Error) => fail(err));
+  }, [worldView]);
 
   useEffect(() => {
     listCampaigns()
@@ -253,7 +269,7 @@ export function App(props: { initial?: ClientState } = {}) {
   const turnEntity = state.world && currentTurnId(state.world) ? state.world.entities[currentTurnId(state.world)!] : undefined;
 
   return (
-    <div className={`app ${state.mapExpanded ? "expanded" : ""} tab-${mobileTab}`}>
+    <div className={`app ${state.mapExpanded ? "expanded" : ""} tab-${mobileTab}${worldView ? " view-world" : ""}`}>
       <header className="topbar">
         <select
           value={state.campaignId ?? ""}
@@ -316,6 +332,9 @@ export function App(props: { initial?: ClientState } = {}) {
             ? `⚔ Round ${state.world.encounter.round} · ${turnEntity?.name ?? "—"}'s turn`
             : "No encounter"}
         </div>
+        <button type="button" aria-pressed={worldView} onClick={() => setWorldView(!worldView)}>
+          World
+        </button>
         <button type="button" disabled={!state.campaignId} onClick={() => send({ kind: "undo" })}>
           ↶ Undo
         </button>
@@ -342,6 +361,15 @@ export function App(props: { initial?: ClientState } = {}) {
             >
               Load demo: fighter vs skeleton + goblins
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWorldView(true);
+                setMenuOpen(false);
+              }}
+            >
+              World
+            </button>
             {(["log", "maps", "spawn", "legal", "settings"] as Drawer[]).map((drawer) => (
               <button
                 key={drawer}
@@ -357,6 +385,28 @@ export function App(props: { initial?: ClientState } = {}) {
           </div>
         ) : null}
       </header>
+      <div className="world-screen">
+        <WorldPanel
+          world={state.world}
+          generators={worldGenerators}
+          labels={generatorLabels}
+          onCreate={(generatorId, seed) => {
+            const command: Record<string, unknown> = { kind: "createWorld", generatorId };
+            if (seed) {
+              command["seed"] = seed;
+            }
+            send(command).catch((err: Error) => fail(err));
+          }}
+          onLookup={(id) => {
+            if (generatorLabels[id]) {
+              return;
+            }
+            getGenerator(id)
+              .then((row) => setGeneratorLabels((current) => ({ ...current, [row.id]: row.label })))
+              .catch(() => undefined);
+          }}
+        />
+      </div>
       <div className="columns">
         {state.world ? (
           <LeftColumn

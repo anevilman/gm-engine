@@ -1,0 +1,22 @@
+id: site.shrine
+name: Shrine
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site, shrine]
+    name: "The Quiet Niche"
+    description: "A roadside niche with fresh flowers and no inscription."
+    prompt: "Tended, unnamed, and older than the village. People leave bread, not coins."
+    run:
+      - "deferred 1 npc.acolyte"
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site, shrine]
+    name: ""
+    description: ""
+    prompt: "A spring under a lintel. The water is drunk. The lintel is not read."
+    run:
+      - "deferred 1 npc.acolyte"

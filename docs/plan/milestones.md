@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`. CI is manual and runs checks only; the Windows exe is built locally (`bun run build:win`). Unit tests make no network calls.
 
-**Current milestone: M8** (generator format and seeded runner, no AI). M0–M7 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
+**Current milestone: M9** (world generators, picker, and structure roll). M0–M8 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -18,6 +18,7 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`. C
 - M6: map hierarchy, generation tags, campaign root — `49f6d48`
 - M7: GM role, one permissions table, denial log — `3492921`
 - M7.1: engine actor bypasses the table; `overrideApplies` is a row flag — `4ea76fc`
+- M8: generator format and seeded runner (generate activity, fixture pack)
 
 ## Upcoming
 **Constraints that apply to every slice:** the GM has final authority; players never get undo; the AI writes only through `propose` / `assistantNote`; local models only (no Jev, no hosted models); `ModelPort` / `ImagePort` contracts TBD with LLM Chat Dev Bot; core never handles content by name (hard rule 17); every write is a command in the log; unit tests make no network calls (fakes for model ports).
@@ -41,7 +42,7 @@ Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, hist
 **Exit.** The permissions matrix test (every command type × gm / player / ai, including the named scope checks) is green. An engine actor is allowed on a command the table would deny. A player actor is rejected on undo/override/pin. Denials show up in the log. No remaining `jev` or `director` identifiers in code (docs already dropped them).
 
 ## M8 — Generator format and seeded runner (no AI)
-**Goal.** Any generator is one weighted table that the engine can load and roll, replayably, with no model involved. This is the current milestone. The runner is the `generate` activity.
+**Goal.** Any generator is one weighted table that the engine can load and roll, replayably, with no model involved. The runner is the `generate` activity.
 
 **Deliverables.** YAML compiled to JSON, zod-validated at load, errors with generator id and line. Compact `run` grammar parses to the same object as the long form. Weighted and dice-range entries. Run modes: count, for each, chance, pick, unique, at-most/at-least, scope/attach, ref (`deferred` is recognized and skipped or stored, but does not fire until M14). `generate` / `rollTable` as an activity and steps. Dice from `WorldState.rng`, faces stored, rebuild-from-log exact. Licensing on every table (`ORC` | `own` | `user`); denylist and `check:licensing` cover them. Small fixture pack only (no shipped world yet). Rule 17: core never branches on a generator id.
 
@@ -50,9 +51,9 @@ Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, hist
 ## M9 — World generators, picker, and structure roll
 **Goal.** The GM picks a world generator and a seed and gets a framework map tree, still with no AI.
 
-**Deliverables.** A generator is a world generator when an entry outputs a map tagged `world`. The picker lists all such generators; anything else is only rolled. Rolling one creates that map and sets `campaign.worldMapId`. A small shipped `world.classic-fantasy` (and the region / settlement / site / faction / NPC generators it calls), including some `deferred` and `as loose` entries left unplaced. NPC entries may set `templateRef` from imported content. Full Monster Core ORC import, so level-and-tag picks have a real roster. Blank names stay blank; no linking or details yet.
+**Deliverables.** A generator is a world generator when an entry outputs a map tagged `world`. That tag string lives in `WORLD_GENERATOR_TAG` at the catalog edge. The picker lists exactly those generators (`id`, label, license). `createWorld` is the GM command: optional `seed`, then the `generate` activity with the root left unparented, then the same root checks as `setWorldMap`. It sets `campaign.worldMapId` and, when the new map's effect list is empty, copies the previous root's effects onto it so world rules stay on the campaign root. `runGenerator` still does not change the root. The server embeds `packages/content/generators` and passes that catalog on every apply. `GET /api/world-generators` and `GET /api/generators/:id` are the read endpoints. Shipped content is `world.classic-fantasy` plus the region, settlement, site, faction, and NPC tables it calls, with `as loose` results and `deferred` markers. Deferred runs are recorded and do not fire. Blank names stay blank. NPC entries omit `templateRef`. The full Monster Core ORC import is a gap in this slice. The play UI has a read-only world tree (ui.md).
 
-**Exit.** Pick the starter world generator and a seed; get a tagged map tree with a single `worldMapId`. The same seed rebuilds the same tree from the log. The picker does not list non-world generators. Loose results exist with no parent; deferred entries are recorded but not rolled.
+**Exit.** Pick the starter world generator and a seed; get a tagged map tree with a single `worldMapId`. The same seed rebuilds the same tree from the log. The picker does not list non-world generators. Loose results exist with no parent; deferred entries are recorded but not rolled. The server resolves `world.classic-fantasy`.
 
 ## M10 — GM Prep console: browse, edit, pin, reroll
 **Goal.** The GM can review a generated world before play, with no model yet.

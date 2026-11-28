@@ -1,0 +1,18 @@
+id: npc.wanderer
+name: Wanderer
+license: own
+entries:
+  - weight: 2
+    output: entity
+    kind: npc
+    tags: [npc, wanderer]
+    name: ""
+    description: ""
+    prompt: "On the road alone. Has a trade and a reason not to stay. No home is set yet."
+  - weight: 1
+    output: entity
+    kind: npc
+    tags: [npc, wanderer]
+    name: "Mara Quinn"
+    description: "A surveyor with a tin case of charcoal maps."
+    prompt: "Maps roads for whoever pays. Keeps a second set of notes she does not sell."

@@ -1,0 +1,11 @@
+id: npc.rumor
+name: Rumor
+license: own
+entries:
+  - weight: 1
+    output: entity
+    kind: npc
+    tags: [npc]
+    name: ""
+    description: ""
+    prompt: "A person the structure roll did not place. Fill them in when the rumor is needed."

@@ -1,4 +1,4 @@
-import type { Session } from "../draft.ts";
+import type { DraftWriter, Session } from "../draft.ts";
 import { resolveMapId } from "../location.ts";
 import { getActivityRegistry, getCommandRegistry, getStepRegistry } from "../registry.ts";
 import {
@@ -41,6 +41,8 @@ export interface QueueOpts {
   actor: string;
   rootSeq: number;
   wrapRoot?: { type: string; payload: unknown; perceiverMapIds: string[]; actorEntityId?: string };
+  /** Patches on the root event, before the activity entity is written. */
+  beforeRoot?: (writer: DraftWriter) => void;
   causedBy?: number;
   cancelOnPreFail?: boolean;
   rootSource?: Source;
@@ -771,6 +773,7 @@ export function beginActivity(session: Session, opts: QueueOpts, args: BeginActi
     return { ok: false, reason: "invariant", detail: forbidden };
   }
   const writer = session.begin();
+  opts.beforeRoot?.(writer);
   const activityId = nextActivityId(writer, session.cmdId);
   traceActivity(session, "start", String(args.kind), args.actor, activityId);
   const mapId = writer.working.maps[args.actor] && !writer.working.entities[args.actor]

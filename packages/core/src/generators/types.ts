@@ -29,8 +29,12 @@ export interface RunSpec {
   unique?: "run" | "world";
   atMost?: CountExpr;
   atLeast?: CountExpr;
-  /** Omitted means child of the current result. */
-  attach?: "loose" | "child" | { ancestor: string };
+  /**
+   * Omitted means child of the current result.
+   * `unparented` is engine placement for a campaign root: no parent, and not loose.
+   * Table text cannot spell it.
+   */
+  attach?: "loose" | "child" | "unparented" | { ancestor: string };
 }
 
 /** Where a run places its output. Omitted on the object means child. */
@@ -51,6 +55,8 @@ export interface GeneratorEntry {
 
 export interface GeneratorTable {
   id: string;
+  /** Picker label. Absent means the id. */
+  name?: string;
   license: GeneratorLicense;
   /** `weight` or `range`. A table is one or the other, never mixed. */
   mode: "weight" | "range";

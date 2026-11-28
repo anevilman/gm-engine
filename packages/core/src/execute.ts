@@ -17,7 +17,7 @@ import { tracing, type Trace } from "./trace.ts";
 
 export interface ExecuteOptions {
   templates?: readonly TemplateRecord[];
-  /** Tables the generator runner reads. Omitted means `runGenerator` has nothing to roll. */
+  /** Tables the generator runner reads. Omitted means `runGenerator` and `createWorld` have nothing to roll. */
   generators?: GeneratorCatalog;
   /** Observer. Omitted means the command does no trace work. */
   trace?: Trace;

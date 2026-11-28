@@ -27,7 +27,7 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 | Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✗ | ✗ |
 | Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate`, `reveal` | override | ✓ | ✗ | ✗ |
 | Assistant | `propose`, `assistantNote` (inbox `acceptProposal` / `rejectProposal` is M16) | narrative | accept / reject later | ✗ | `propose`, `assistantNote` |
-| Generators | `runGenerator {generatorId, parentMapId?}` (GM; catalog is `ExecuteOptions.generators`). `regenerate`, `fillDetails`, `generateMapImage` are later milestones | engine | ✓ | ✗ | ✗ |
+| Generators | `runGenerator {generatorId, parentMapId?}` (GM; does not change `worldMapId`). `createWorld {generatorId, seed?}` (GM; world generators only; sets `worldMapId`). Catalog is `ExecuteOptions.generators`. Slash is `/createWorld <generatorId> [seed]`. `regenerate`, `fillDetails`, `generateMapImage` are later milestones | engine | ✓ | ✗ | ✗ |
 
 Activity kinds are not command kinds. There are no `castSpell`, `raiseShield`, `startTurn` or `endTurn` command kinds; such payloads are rejected `schema`. `upgradeTemplate` is GM-only in the authority list and is not a command yet.
 

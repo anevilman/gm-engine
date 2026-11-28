@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS campaign (
   schema_version INTEGER NOT NULL,
   rng_state TEXT NOT NULL,
   pending TEXT,
-  world_map_id TEXT NOT NULL
+  world_map_id TEXT NOT NULL,
+  generation_flags TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS templates (
@@ -83,7 +84,8 @@ CREATE TABLE IF NOT EXISTS maps (
   description TEXT NOT NULL DEFAULT '',
   generation_tags TEXT NOT NULL DEFAULT '[]',
   visibility TEXT NOT NULL DEFAULT 'all',
-  link_seq INTEGER NOT NULL DEFAULT 0
+  link_seq INTEGER NOT NULL DEFAULT 0,
+  generation TEXT
 );
 
 CREATE TABLE IF NOT EXISTS encounters (

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const ORC_NOTICE =
@@ -25,6 +25,40 @@ function mustContain(label: string, haystack: string, needle: string): string[] 
   return [];
 }
 
+const LICENSE_FIELD = /(?:^|\n)\s*license\s*:\s*["']?(ORC|own|user)["']?\s*(?:\n|$)|"license"\s*:\s*"(ORC|own|user)"/;
+
+function walkContent(dir: string, acc: string[]): void {
+  if (!existsSync(dir)) {
+    return;
+  }
+  for (const name of readdirSync(dir)) {
+    if (name === ".gitkeep") {
+      continue;
+    }
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      walkContent(full, acc);
+      continue;
+    }
+    if (name.endsWith(".yaml") || name.endsWith(".yml") || name.endsWith(".json")) {
+      acc.push(full);
+    }
+  }
+}
+
+function generatorLicenses(dir: string): string[] {
+  const files: string[] = [];
+  walkContent(dir, files);
+  const errors: string[] = [];
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    if (!LICENSE_FIELD.test(text)) {
+      errors.push(`${file} needs license ORC, own, or user`);
+    }
+  }
+  return errors;
+}
+
 function main(): void {
   const root = findRepoRoot(import.meta.dir);
   const errors: string[] = [];
@@ -49,6 +83,12 @@ function main(): void {
   errors.push(...mustContain("LICENSE-CONTENT", licenseContent, "TX 9-307-067"));
   errors.push(...mustContain("LICENSE-CONTENT", licenseContent, ORC_NOTICE));
   errors.push(...mustContain("LICENSE", license, "all rights are reserved"));
+  for (const dir of [
+    join(root, "packages/content/generators"),
+    join(root, "packages/core/src/__fixtures__/generators"),
+  ]) {
+    errors.push(...generatorLicenses(dir));
+  }
 
   if (errors.length > 0) {
     for (const err of errors) {

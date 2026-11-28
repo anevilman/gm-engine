@@ -1,0 +1,12 @@
+id: fixture.unique
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [unique]
+    name: Unique
+    description: ""
+    prompt: ""
+    run:
+      - 1 fixture.one unique at-least 3

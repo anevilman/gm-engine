@@ -275,6 +275,24 @@ export function move(
   return withAs({ kind: "move", params: { who, ...params } }, extra);
 }
 
+export function rollTable(generatorId: string, extra?: { as?: string }): Step {
+  return withAs({ kind: "rollTable", params: { generatorId } }, extra);
+}
+
+export function generate(
+  params: {
+    generatorId: string;
+    entryIndex: number;
+    depth: number;
+    hostKind: "map" | "entity";
+    hostId: string;
+    attach?: "loose" | "child" | { ancestor: string };
+  },
+  extra?: { as?: string },
+): Step {
+  return withAs({ kind: "generate", params }, extra);
+}
+
 export function setEncounter(
   params: { mapId: string; order: string[]; round?: number } | { clear: true },
   extra?: { as?: string },
@@ -315,6 +333,8 @@ const BUILDERS: Record<StepKind, (...args: never[]) => Step> = {
   needsDecision,
   move,
   setEncounter,
+  rollTable,
+  generate,
 };
 void BUILDERS;
 

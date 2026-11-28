@@ -51,6 +51,10 @@ export { parseFormula, rollDice } from "./rules/dice.ts";
 export { effective } from "./rules/effective.ts";
 export { hasTag } from "./rules/hooks.ts";
 export { int, next, seedRng } from "./rules/rng.ts";
+export { buildGeneratorCatalog, compileGeneratorYaml, loadGeneratorYaml } from "./generators/load.ts";
+export { normalizeRun, parseRun } from "./generators/run-syntax.ts";
+export { GENERATOR_DEPTH_LIMIT, QUOTA_REROLL_LIMIT } from "./generators/types.ts";
+export type { GeneratorCatalog, GeneratorLoadError, GeneratorTable, RunSpec } from "./generators/types.ts";
 export { initialWorldState, validateEntity, validateMapNode } from "./state.ts";
 export {
   INITIAL_RNG,

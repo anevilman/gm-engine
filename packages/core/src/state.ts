@@ -533,11 +533,26 @@ const ControllerSchema = z.discriminatedUnion("kind", [
 
 const EntityCommon = {
   id: z.string().min(1),
-  name: z.string().min(1),
+  name: z.string(),
   prompt: z.string().default(""),
   description: z.string().default(""),
   generationTags: z.array(z.string().min(1)).default([]),
   visibility: z.enum(["all", "gm"]).default("all"),
+  sourceGeneratorId: z.string().min(1).optional(),
+  sourceEntryIndex: z.number().int().nonnegative().optional(),
+  pendingGenerators: z.array(z.record(z.string(), z.unknown())).optional(),
+  generationRefs: z
+    .array(
+      z
+        .object({
+          kind: z.enum(["map", "entity"]),
+          tags: z.array(z.string().min(1)),
+          id: z.string().min(1).nullable(),
+        })
+        .strict(),
+    )
+    .optional(),
+  unplaced: z.boolean().optional(),
   location: LocationSchema,
   notes: NotesSchema,
   controller: ControllerSchema,
@@ -583,11 +598,26 @@ export const MapNodeSchema = z
     id: z.string().min(1),
     parentMapId: z.string().min(1).nullable(),
     linkSeq: z.number().int().nonnegative().default(0),
-    name: z.string().min(1),
+    name: z.string(),
     prompt: z.string().default(""),
     description: z.string().default(""),
     generationTags: z.array(z.string().min(1)).default([]),
     visibility: z.enum(["all", "gm"]).default("all"),
+    sourceGeneratorId: z.string().min(1).optional(),
+    sourceEntryIndex: z.number().int().nonnegative().optional(),
+    pendingGenerators: z.array(z.record(z.string(), z.unknown())).optional(),
+    generationRefs: z
+      .array(
+        z
+          .object({
+            kind: z.enum(["map", "entity"]),
+            tags: z.array(z.string().min(1)),
+            id: z.string().min(1).nullable(),
+          })
+          .strict(),
+      )
+      .optional(),
+    unplaced: z.boolean().optional(),
     kind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
     background: MapBackgroundSchema.optional(),
@@ -657,6 +687,7 @@ export function initialWorldState(campaignId: string, name: string): WorldState 
     entities: {},
     encounter: null,
     pending: null,
+    generationFlags: [],
   });
 }
 

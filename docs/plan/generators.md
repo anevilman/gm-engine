@@ -1,6 +1,6 @@
 # Generators and world generation (draft design)
 
-**Status: draft to iterate on with Bradley.** Decisions below are agreed unless marked **Open**. Generator tables, the runner, and the AI passes are not built. The campaign root, map parent, sibling order, and generation-tag fields are engine state. Open questions are collected at the end.
+**Status: the table format and the seeded runner are in the engine.** AI passes (linking, detail, history narration) are not built. The campaign root, map parent, sibling order, and generation-tag fields are engine state. Open questions are collected at the end.
 
 ## Goals
 - **Hybrid world.** The skeleton of the world is generated up front, so it feels alive without the players. Detail can come later.
@@ -44,7 +44,7 @@
 | **chance** | Run with a % chance |
 | **pick** | Roll a table to choose which generator runs |
 | **unique** | No repeats, within this run or world-wide |
-| **at-most / at-least** | World quotas, enforced by reroll or by forcing |
+| **at-most / at-least** | World quotas. Reroll up to 8 times, then flag. Do not force a partial (see Quotas) |
 | **scope / attach** | Child of the current result, `loose` for the AI to place, or attached to a named ancestor by tag |
 | **ref** | Point at an existing map/entity by tag instead of creating one |
 | **deferred** | Don't roll now; attach a pending-generator hook instead (see Deferred generation) |
@@ -59,6 +59,13 @@
   - `each map[settlement] town.market`
   - `ref map[region]`
   - `deferred 2d6 npc.villager`
+- Load is parse, expand, validate. YAML is parsed with source lines, compact `run` strings expand into objects, zod checks the table, then generator id references resolve. The runner only sees the typed object. A load error is `{ generatorId, line, detail, file? }`. `scripts/compile-generators.ts <dir>` writes a sibling `.json` for each YAML file. The runner does not read the files itself; `ExecuteOptions.generators` is the catalog.
+- The compact string and the long form normalize to the same object. Absent fields are the defaults: attach is child (so `as child` is omitted), not deferred, not unique. `unique` with no scope is `run`. `unique: true` in the long form is the same.
+- A run has one head: `pick <id>`, `ref <selector>`, `each <selector> [within <selector>] <id>`, `<n>% [count] <id>`, or `<count> <id>`. `deferred` may prefix any of those. Modifiers, in any order, are `unique [run|world]`, `at-most <count>`, `at-least <count>`, and `as loose`, `as child`, or `as ancestor[<tag>]`. A selector is `map[tag]` or `entity[tag]` with comma-separated tags. A count is an integer ≥ 1 or a dice formula.
+- Examples of the object (only present keys): `1d4 npc.villager` is `{ count: { formula: "1d4" }, generator: "npc.villager" }`. `30% site.sea-cave as loose` is `{ chance: 30, generator: "site.sea-cave", attach: "loose" }`. `1 npc.captain unique` is `{ count: { fixed: 1 }, generator: "npc.captain", unique: "run" }`. `each map[settlement] town.market` is `{ each: { kind: "map", tags: ["settlement"] }, generator: "town.market" }`. `ref map[region]` is `{ ref: { kind: "map", tags: ["region"] } }`. `deferred 2d6 npc.villager` is `{ deferred: true, count: { formula: "2d6" }, generator: "npc.villager" }`.
+- Every table has `license`: `ORC`, `own`, or `user`. `check:licensing` and `check:denylist` scan `packages/content/generators` and `packages/core/src/__fixtures__/generators` the same way they scan other content. Shipped world tables are M9. The fixture pack under the core fixtures directory is the only tables in the tree.
+- An entry has `weight` or `range`, not both. A table is all weights or all ranges. Overlapping ranges are a load error. A gap is allowed; a roll that lands in a gap is an invariant. Map `kind` is a map kind (default `site`). Entity `kind` is `npc`, `creature`, `item`, or `feature` (default `npc`). A blank `name` stays `""`.
+- Generator ids are dotted (`fixture.pocket`, `npc.villager`). A self-reference is allowed. The depth limit breaks the cycle.
 
 World generator example (its entry outputs a map tagged `world`):
 ```yaml
@@ -149,9 +156,24 @@ The world generator builds a framework, not every NPC. The rest is generated loc
 - **GM control.** The GM can fire a hook early, reroll the result, edit it, or cancel the hook. Hand-written content in that spot is kept as pinned.
 - **Rule 17.** Pending generators are data hooks. Core doesn't know generator names.
 
+## Quotas
+The quota number is rolled once. The count is what gets rerolled, up to 8 extra rolls (`QUOTA_REROLL_LIMIT`). A fixed count does not use the RNG, so it stays over the cap and the runner flags `{ code: "quota", detail: "at-most" }` and creates none of that run. `at-least` adds one result at a time, up to 8 extras, and still respects `at-most`. If the count is still short, the flag detail is `at-least`. An `each` list is not dice: if the matches exceed `at-most`, the runner flags and takes none. `unique` rerolls the entry the same way, then flags `{ code: "unique", detail: "entry repeated" }` and skips that placement. `unique` is this run; `unique world` also looks at maps and entities already placed. Quotas on `ref` and `deferred` are ignored. Flags live on `WorldState.generationFlags` and do not stop the rest of the run.
+
+## Seeded runner
+- `runGenerator` is GM-only (`overrideApplies: true`). It starts one `generate` activity on the parent map (`parentMapId`, or `worldMapId`). It does not change `worldMapId`. The root result is a child of that map. The catalog is `ExecuteOptions.generators`. A missing catalog or an unknown id is `unknownRef`. The live server passes no catalog until M9.
+- The activity's first step is `rollTable` (event `tableRolled`: `generatorId`, `entryIndex`, dice on the event). The second is `generate` (event `generated`: `createdId`, `output`, `generatorId`, `entryIndex`, and the nested rolls' dice). Nested tables call the same pick and materialize functions inside that step. They are not child activities, because the host may be a map id. That inner call is the second use of each operation.
+- Dice come from `WorldState.rng`. A weighted table rolls `1..sum(weights)`. A range table rolls `1..` the highest range end. A one-face roll still logs `faces`. Fold replays patches and does not re-roll. The same seed and the same catalog produce the same tree. Rebuild-from-log equals live.
+- Created maps and entities go through the same node shape as create and spawn: `visibility: "gm"`, `generationTags`, `prompt`, `description`, `sourceGeneratorId`, `sourceEntryIndex`. Ids are `map_<cmdId>_g<n>` and `ent_<cmdId>_g<n>`. A loose map has `parentMapId: null` and `unplaced: true`. A loose entity sits on the world map with `unplaced: true`. A child of an entity is placed on that entity's map; maps are not parented to entities.
+- `as ancestor[tag]` walks `parentMapId` for a map with that tag. If none matches, the runner flags `{ code: "attach" }` and places the result loose.
+- `ref` stores `{ kind, tags, id }` on `generationRefs`. `id` is null when nothing matches, and that is not a flag. `within` limits `each` and `ref` to the host subtree and to an ancestor that matches the within tags.
+- `pick` rolls the named table and generates the chosen entry in place.
+- `deferred` appends the run object to `pendingGenerators` and does not roll. M14 fires those markers. The marker is the whole run.
+- Depth starts at 0 for the root. A nested call at depth 8 or more rejects `depthLimit` and the command writes nothing (`GENERATOR_DEPTH_LIMIT` is 8).
+- Generators write text fields only. There is no model call.
+
 ## Engine fit
-- Generation runs as **activities and steps** (`rollTable` and the others), with all writes through commands and events. Undo, rewind and rebuild-from-log work as they do for combat.
-- Hard rule 17 holds: core never handles content by name; generator ids and tags are data.
+- Generation runs as **activities and steps** (`rollTable` and `generate`), with all writes through commands and events. Undo, rewind and rebuild-from-log work as they do for combat.
+- Hard rule 17 holds: core never handles content by name; generator ids and tags are data. The runner looks ids up in the catalog. It does not branch on an id or a tag.
 - The combat base (hooks, step queue) is reused as is. Scheduled-event preconditions are hooks.
 - AI calls go through `ModelPort` on local models. Model output enters state only through validated commands.
 
@@ -160,7 +182,6 @@ The world generator builds a framework, not every NPC. The rest is generated loc
 2. **Prompt chains:** where is the ancestor prompt chain cut off (depth, token budget, or by map kind)?
 3. **History tables:** how do they pick dates and participants?
 4. **Linking log:** how are the linking pass's choices logged, and how do they become editable links in Prep?
-5. **Quotas:** what happens when rolls can't satisfy an at-least / at-most quota (reroll limit, force, or flag to the GM)?
-6. **Reroll scope:** what exactly a reroll replaces (the entity, its subtree, its links, its history events).
-7. **Competing triggers:** when two triggers fire for the same hook at once, which wins? Recommendation: the first logged event consumes it; the rest do nothing.
-8. **Suggest while away:** if a suggest-mode trigger fires when the GM isn't at the console (on clock between sessions), does it wait in the inbox, or block the thing it would fill?
+5. **Reroll scope:** what exactly a reroll replaces (the entity, its subtree, its links, its history events).
+6. **Competing triggers:** when two triggers fire for the same hook at once, which wins? Recommendation: the first logged event consumes it; the rest do nothing.
+7. **Suggest while away:** if a suggest-mode trigger fires when the GM isn't at the console (on clock between sessions), does it wait in the inbox, or block the thing it would fill?

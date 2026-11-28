@@ -189,6 +189,7 @@ describe("parseSlash", () => {
       endEncounter: {},
       propose: { items: [{ kind: "say", speaker: "gm", text: "hi" }], rationale: "voice", basisSeq: 0 },
       assistantNote: { text: "note", refs: ["ent_f"] },
+      runGenerator: { generatorId: "fixture.pocket" },
     };
     for (const kind of COMMAND_KINDS) {
       const flipped = kind[0] === kind[0]!.toLowerCase() ? kind.toUpperCase() : kind.toLowerCase();

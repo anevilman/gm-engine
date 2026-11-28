@@ -70,6 +70,20 @@ export interface MapBackground {
 /** Narrative visibility. Generated places start `"gm"` until `reveal`. */
 export type RecordVisibility = "all" | "gm";
 
+/** A `ref` run stored on the result that asked for it. */
+export interface GenerationRef {
+  kind: "map" | "entity";
+  tags: string[];
+  id: string | null;
+}
+
+/** Quota, unique, or attach failure the runner could not satisfy. */
+export interface GenerationFlag {
+  code: string;
+  generatorId: string;
+  detail: string;
+}
+
 export interface MapNode {
   id: MapId;
   /** Set only by createMap and moveMap. Null on the campaign root and on loose maps. */
@@ -86,6 +100,15 @@ export interface MapNode {
   /** Generation keywords. Not PF2e traits. Rules hooks never match this field. */
   generationTags?: string[];
   visibility?: RecordVisibility;
+  /** Generator that placed this map. */
+  sourceGeneratorId?: string;
+  sourceEntryIndex?: number;
+  /** Deferred run objects waiting for M14. They do not fire during M8. */
+  pendingGenerators?: Record<string, unknown>[];
+  /** `ref` results. `id` is null when nothing matched. */
+  generationRefs?: GenerationRef[];
+  /** Loose output. A map also has `parentMapId: null`. */
+  unplaced?: boolean;
   kind: MapKind;
   grid?: Grid;
   /** Optional battlemap art, stretched under the grid. */
@@ -183,6 +206,8 @@ export const STEP_KINDS = [
   "needsDecision",
   "move",
   "setEncounter",
+  "rollTable",
+  "generate",
 ] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
@@ -200,6 +225,7 @@ export const ACTIVITY_KINDS = [
   "recovery-check",
   "goblin-scuttle",
   "resolve-damage",
+  "generate",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -550,6 +576,12 @@ interface EntityBase {
   generationTags?: string[];
   /** Generated entities start `"gm"` until `reveal`. */
   visibility?: RecordVisibility;
+  sourceGeneratorId?: string;
+  sourceEntryIndex?: number;
+  pendingGenerators?: Record<string, unknown>[];
+  generationRefs?: GenerationRef[];
+  /** Loose output. The entity still has a location so the schema can store it. */
+  unplaced?: boolean;
   location: Location;
   notes: Notes;
   controller: Controller;
@@ -615,6 +647,8 @@ export interface WorldState {
   encounter: Encounter | null;
   /** Shared queue. `null` when idle. Shape: `{ queue, paused? }` plus reaction bookkeeping. */
   pending: CampaignPending | null;
+  /** Quota and unique flags from generator runs. Empty when nothing was flagged. */
+  generationFlags: GenerationFlag[];
 }
 
 export interface Patch {
@@ -761,7 +795,8 @@ export type Command =
   | { kind: "startEncounter"; mapId: MapId; participants: EntityId[] }
   | { kind: "endEncounter" }
   | { kind: "propose"; items: Command[]; rationale: string; basisSeq: number }
-  | { kind: "assistantNote"; text: string; refs?: string[] };
+  | { kind: "assistantNote"; text: string; refs?: string[] }
+  | { kind: "runGenerator"; generatorId: string; parentMapId?: MapId };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -782,7 +817,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -817,6 +852,7 @@ export const COMMAND_KINDS = [
   "endEncounter",
   "propose",
   "assistantNote",
+  "runGenerator",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

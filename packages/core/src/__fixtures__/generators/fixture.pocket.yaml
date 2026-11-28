@@ -1,0 +1,16 @@
+id: fixture.pocket
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: region
+    tags: [region]
+    name: Pocket
+    description: ""
+    prompt: ""
+    run:
+      - 1d2 fixture.site
+      - each map[site] fixture.npc
+      - deferred 1 fixture.cave
+      - ref map[region]
+      - 50% fixture.cave as loose

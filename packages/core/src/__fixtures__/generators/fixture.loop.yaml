@@ -1,0 +1,12 @@
+id: fixture.loop
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [loop]
+    name: Loop
+    description: ""
+    prompt: ""
+    run:
+      - 1 fixture.loop

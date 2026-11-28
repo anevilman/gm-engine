@@ -1,0 +1,12 @@
+id: fixture.loose
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [host]
+    name: Host
+    description: ""
+    prompt: ""
+    run:
+      - 100% fixture.cave as loose

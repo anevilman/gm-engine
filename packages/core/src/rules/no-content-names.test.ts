@@ -85,6 +85,7 @@ function scannedFiles(): string[] {
     ...listed,
     ...walkTs(join(root, "packages/core/src/rules/hooks")),
     ...walkTs(join(root, "packages/core/src/rules/before")),
+    ...walkTs(join(root, "packages/core/src/generators")),
     ...walkTs(join(root, "packages/store/src")),
     ...walkTs(join(root, "packages/server/src")),
   ];

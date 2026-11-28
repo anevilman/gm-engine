@@ -64,6 +64,14 @@ export interface ActivityView {
   participants?: string[];
   initiativeStats?: string[];
   mapId?: string;
+  /** `rollTable` output. The generate activity reads `entryIndex` on the next step. */
+  rollTable?: { ok?: boolean; entryIndex?: number };
+  generate?: { ok?: boolean; createdId?: string; output?: string; generatorId?: string; entryIndex?: number };
+  generatorId?: string;
+  depth?: number;
+  hostKind?: "map" | "entity";
+  hostId?: string;
+  attach?: "loose" | "child" | { ancestor: string };
 }
 
 export type RunResult = { do: Step[]; next: number } | { do?: Step[]; done: true };

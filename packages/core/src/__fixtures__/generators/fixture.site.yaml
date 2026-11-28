@@ -1,0 +1,10 @@
+id: fixture.site
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [site]
+    name: Hollow
+    description: ""
+    prompt: ""

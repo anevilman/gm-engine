@@ -1,0 +1,13 @@
+id: fixture.quota
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [quota]
+    name: Quota
+    description: ""
+    prompt: ""
+    run:
+      - 4 fixture.one at-most 1
+      - 1 fixture.two at-least 3

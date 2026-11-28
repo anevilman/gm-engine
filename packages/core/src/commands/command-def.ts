@@ -1,3 +1,4 @@
+import type { GeneratorCatalog } from "../generators/types.ts";
 import type { ActivityView, RunResult } from "../rules/activity-def.ts";
 import type { TemplateRecord } from "../templates.ts";
 import type { Trace } from "../trace.ts";
@@ -12,6 +13,8 @@ export interface CommandRunCtx {
   asOverride: boolean;
   /** Template rows visible to this command. Absent means the shipped catalog. */
   templates?: readonly TemplateRecord[];
+  /** Generator tables for `runGenerator`. Absent means the command cannot roll. */
+  generators?: GeneratorCatalog;
   /** Present only when a debug subscriber asked for an engine trace. */
   trace?: Trace;
 }

@@ -40,6 +40,7 @@ describe("shipped content", () => {
       "recovery-check",
       "goblin-scuttle",
       "resolve-damage",
+      "generate",
     ]);
     expect(activityRegistry.size).toBe(ACTIVITY_KINDS.length);
   });

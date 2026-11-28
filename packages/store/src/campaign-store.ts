@@ -15,6 +15,7 @@ import {
   type Entity,
   type Trace,
   type GameEvent,
+  type GeneratorCatalog,
   type MapNode,
   type RollRecord,
   type TemplateRecord,
@@ -113,10 +114,11 @@ export class CampaignStore {
     return this.loadEvents(after);
   }
 
-  apply(input: unknown, exec?: { trace?: Trace }): ApplyResult {
+  apply(input: unknown, exec?: { trace?: Trace; generators?: GeneratorCatalog }): ApplyResult {
     const result = execute(this.state, input, {
       templates: this.loadTemplates(),
       ...(exec?.trace ? { trace: exec.trace } : {}),
+      ...(exec?.generators ? { generators: exec.generators } : {}),
     });
     if (!result.ok) {
       if (result.denial) {
@@ -190,7 +192,7 @@ export class CampaignStore {
     const maps: Record<string, MapNode> = {};
     const mapRows = this.db
       .query(
-        "SELECT id, parent_map_id, name, kind, grid, background, notes, effects, prompt, description, generation_tags, visibility, link_seq FROM maps",
+        "SELECT id, parent_map_id, name, kind, grid, background, notes, effects, prompt, description, generation_tags, visibility, link_seq, generation FROM maps",
       )
       .all() as {
       id: string;
@@ -206,6 +208,7 @@ export class CampaignStore {
       generation_tags: string;
       visibility: string;
       link_seq: number;
+      generation: string | null;
     }[];
     for (const row of mapRows) {
       const node: MapNode = {
@@ -226,6 +229,24 @@ export class CampaignStore {
       }
       if (row.background !== null) {
         node.background = JSON.parse(row.background) as MapNode["background"];
+      }
+      if (row.generation !== null) {
+        const extra = JSON.parse(row.generation) as Partial<MapNode>;
+        if (extra.sourceGeneratorId !== undefined) {
+          node.sourceGeneratorId = extra.sourceGeneratorId;
+        }
+        if (extra.sourceEntryIndex !== undefined) {
+          node.sourceEntryIndex = extra.sourceEntryIndex;
+        }
+        if (extra.pendingGenerators !== undefined) {
+          node.pendingGenerators = extra.pendingGenerators;
+        }
+        if (extra.generationRefs !== undefined) {
+          node.generationRefs = extra.generationRefs;
+        }
+        if (extra.unplaced === true) {
+          node.unplaced = true;
+        }
       }
       maps[row.id] = node;
     }
@@ -257,6 +278,7 @@ export class CampaignStore {
           }
         : null,
       pending: parsePending(campaign.pending),
+      generationFlags: JSON.parse(campaign.generation_flags) as WorldState["generationFlags"],
     };
     return normalizeState(state);
   }
@@ -437,13 +459,14 @@ export class CampaignStore {
     this.db.run("DELETE FROM maps");
     this.db.run("DELETE FROM encounters");
     this.db.run(
-      `INSERT INTO campaign (id, name, schema_version, rng_state, pending, world_map_id) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO campaign (id, name, schema_version, rng_state, pending, world_map_id, generation_flags) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schema_version = excluded.schema_version,
          rng_state = excluded.rng_state,
          pending = excluded.pending,
-         world_map_id = excluded.world_map_id`,
+         world_map_id = excluded.world_map_id,
+         generation_flags = excluded.generation_flags`,
       [
         state.campaignId,
         state.name,
@@ -451,12 +474,13 @@ export class CampaignStore {
         JSON.stringify(state.rng),
         state.pending === null ? null : JSON.stringify(state.pending),
         state.worldMapId,
+        JSON.stringify(state.generationFlags ?? []),
       ],
     );
     const insertMap = this.db.query(
       `INSERT INTO maps (
-         id, parent_map_id, name, kind, grid, background, notes, effects, prompt, description, generation_tags, visibility, link_seq
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         id, parent_map_id, name, kind, grid, background, notes, effects, prompt, description, generation_tags, visibility, link_seq, generation
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const map of Object.values(state.maps)) {
       insertMap.run(
@@ -473,6 +497,7 @@ export class CampaignStore {
         JSON.stringify(map.generationTags ?? []),
         map.visibility ?? "all",
         map.linkSeq ?? 0,
+        mapGeneration(map),
       );
     }
     const insertEntity = this.db.query(
@@ -572,8 +597,11 @@ export class CampaignStore {
     rng_state: string;
     pending: string | null;
     world_map_id: string;
+    generation_flags: string;
   } {
-    const row = this.db.query("SELECT id, name, schema_version, rng_state, pending, world_map_id FROM campaign").get() as
+    const row = this.db
+      .query("SELECT id, name, schema_version, rng_state, pending, world_map_id, generation_flags FROM campaign")
+      .get() as
       | {
           id: string;
           name: string;
@@ -581,6 +609,7 @@ export class CampaignStore {
           rng_state: string;
           pending: string | null;
           world_map_id: string;
+          generation_flags: string;
         }
       | null;
     if (!row) {
@@ -588,6 +617,26 @@ export class CampaignStore {
     }
     return row;
   }
+}
+
+function mapGeneration(map: MapNode): string | null {
+  const blob: Record<string, unknown> = {};
+  if (map.sourceGeneratorId !== undefined) {
+    blob["sourceGeneratorId"] = map.sourceGeneratorId;
+  }
+  if (map.sourceEntryIndex !== undefined) {
+    blob["sourceEntryIndex"] = map.sourceEntryIndex;
+  }
+  if (map.pendingGenerators !== undefined) {
+    blob["pendingGenerators"] = map.pendingGenerators;
+  }
+  if (map.generationRefs !== undefined) {
+    blob["generationRefs"] = map.generationRefs;
+  }
+  if (map.unplaced === true) {
+    blob["unplaced"] = true;
+  }
+  return Object.keys(blob).length === 0 ? null : JSON.stringify(blob);
 }
 
 function withDefaults(opts: StoreOptions): Required<Pick<StoreOptions, "snapshotEvery" | "now">> & StoreOptions {

@@ -20,6 +20,7 @@ function main(): void {
   const root = findRepoRoot(import.meta.dir);
   const report = checkDenylistPaths({
     dataDir: join(root, "packages/content/data"),
+    extraDirs: [join(root, "packages/content/generators"), join(root, "packages/core/src/__fixtures__/generators")],
     denylistPath: join(root, "packages/content/reserved-denylist.txt"),
     allowlistPath: join(root, "packages/content/reserved-allowlist.txt"),
   });

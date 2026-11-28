@@ -91,6 +91,7 @@ function walkFiles(dir: string, acc: string[]): void {
 
 export function checkDenylist(opts: {
   dataDir: string;
+  extraDirs?: readonly string[];
   denylistText: string;
   allowlistText: string;
 }): DenylistReport {
@@ -98,6 +99,11 @@ export function checkDenylist(opts: {
   const allow = parseAllowlist(opts.allowlistText);
   const files: string[] = [];
   walkFiles(opts.dataDir, files);
+  for (const dir of opts.extraDirs ?? []) {
+    if (existsSync(dir)) {
+      walkFiles(dir, files);
+    }
+  }
   const hits: DenylistHit[] = [];
   for (const file of files) {
     const text = readFileSync(file, "utf8");
@@ -110,10 +116,16 @@ export function checkDenylist(opts: {
 
 export function checkDenylistPaths(opts: {
   dataDir: string;
+  extraDirs?: readonly string[];
   denylistPath: string;
   allowlistPath: string;
 }): DenylistReport {
   const denylistText = existsSync(opts.denylistPath) ? readFileSync(opts.denylistPath, "utf8") : "";
   const allowlistText = existsSync(opts.allowlistPath) ? readFileSync(opts.allowlistPath, "utf8") : "";
-  return checkDenylist({ dataDir: opts.dataDir, denylistText, allowlistText });
+  return checkDenylist({
+    dataDir: opts.dataDir,
+    ...(opts.extraDirs ? { extraDirs: opts.extraDirs } : {}),
+    denylistText,
+    allowlistText,
+  });
 }

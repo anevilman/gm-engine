@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`. CI is manual and runs checks only; the Windows exe is built locally (`bun run build:win`). Unit tests make no network calls.
 
-**Current milestone: M7** (GM role, policy, leftover Jev/director names). M0–M6 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
+**Current milestone: M8** (generator format and seeded runner, no AI). M0–M7 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -16,13 +16,15 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`. C
 - M4.2: real UI + minimal `legalCommands` (React F&F layout at `/`, debug page at `/debug`, WebSocket seq resync)
 - M5: one combat (Stand, Drop Prone, recovery checks, frightened, nonlethal, dying/wounded, skeleton resistance, `legalCommands`, fighter vs skeleton demo)
 - M6: map hierarchy, generation tags, campaign root — `49f6d48`
+- M7: GM role, one permissions table, denial log — `3492921`
+- M7.1: engine actor bypasses the table; `overrideApplies` is a row flag — `4ea76fc`
 
 ## Upcoming
 **Constraints that apply to every slice:** the GM has final authority; players never get undo; the AI writes only through `propose` / `assistantNote`; local models only (no Jev, no hosted models); `ModelPort` / `ImagePort` contracts TBD with LLM Chat Dev Bot; core never handles content by name (hard rule 17); every write is a command in the log; unit tests make no network calls (fakes for model ports).
 
 Non-combat world generation comes first. The GM console's Run mode, combat integration, and the optional player view come last.
 
-Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, history dates/participants, linking log, unsatisfiable quotas, reroll scope, competing triggers, suggest-while-away) should not block a slice: each slice picks a conservative default, documents it, and stays easy to change.
+Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, history dates/participants, linking log, reroll scope, competing triggers, suggest-while-away) should not block a slice: each slice picks a conservative default, documents it, and stays easy to change. Quotas reroll up to 8 times and then flag; they do not force a partial.
 
 ## M6 — Map hierarchy, generation tags, campaign root
 **Goal.** The world data model matches generators.md, with no generators yet.
@@ -39,7 +41,7 @@ Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, hist
 **Exit.** The permissions matrix test (every command type × gm / player / ai, including the named scope checks) is green. An engine actor is allowed on a command the table would deny. A player actor is rejected on undo/override/pin. Denials show up in the log. No remaining `jev` or `director` identifiers in code (docs already dropped them).
 
 ## M8 — Generator format and seeded runner (no AI)
-**Goal.** Any generator is one weighted table that the engine can load and roll, replayably, with no model involved.
+**Goal.** Any generator is one weighted table that the engine can load and roll, replayably, with no model involved. This is the current milestone. The runner is the `generate` activity.
 
 **Deliverables.** YAML compiled to JSON, zod-validated at load, errors with generator id and line. Compact `run` grammar parses to the same object as the long form. Weighted and dice-range entries. Run modes: count, for each, chance, pick, unique, at-most/at-least, scope/attach, ref (`deferred` is recognized and skipped or stored, but does not fire until M14). `generate` / `rollTable` as an activity and steps. Dice from `WorldState.rng`, faces stored, rebuild-from-log exact. Licensing on every table (`ORC` | `own` | `user`); denylist and `check:licensing` cover them. Small fixture pack only (no shipped world yet). Rule 17: core never branches on a generator id.
 

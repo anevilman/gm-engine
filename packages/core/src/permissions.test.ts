@@ -127,6 +127,8 @@ function sample(kind: Command["kind"]): Command {
       return { kind, items: [{ kind: "say", speaker: "ent_pc", text: "hi" }], rationale: "voice", basisSeq: 0 };
     case "assistantNote":
       return { kind, text: "note" };
+    case "runGenerator":
+      return { kind, generatorId: "fixture.pocket" };
     default: {
       const unreachable: never = kind;
       return unreachable;

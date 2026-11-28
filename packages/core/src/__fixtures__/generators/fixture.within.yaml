@@ -1,0 +1,14 @@
+id: fixture.within
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: region
+    tags: [region, coastal]
+    name: Coast
+    description: ""
+    prompt: ""
+    run:
+      - 1 fixture.site as loose
+      - 1 fixture.site
+      - each map[site] within map[region] fixture.npc

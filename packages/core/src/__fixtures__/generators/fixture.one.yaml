@@ -1,0 +1,10 @@
+id: fixture.one
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [one]
+    name: One
+    description: ""
+    prompt: ""

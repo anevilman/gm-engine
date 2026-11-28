@@ -320,6 +320,14 @@ export const AssistantNoteCommandSchema = z
   })
   .strict();
 
+export const RunGeneratorCommandSchema = z
+  .object({
+    kind: z.literal("runGenerator"),
+    generatorId: z.string().min(1).max(200),
+    parentMapId: IdSchema.optional(),
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -368,6 +376,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     EndEncounterCommandSchema,
     ProposeCommandSchema,
     AssistantNoteCommandSchema,
+    RunGeneratorCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
@@ -464,6 +473,7 @@ export const COMMAND_SCHEMAS = {
   endEncounter: EndEncounterCommandSchema,
   propose: ProposeCommandSchema,
   assistantNote: AssistantNoteCommandSchema,
+  runGenerator: RunGeneratorCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

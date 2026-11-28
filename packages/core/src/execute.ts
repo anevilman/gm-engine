@@ -8,6 +8,7 @@ import { policy } from "./policy.ts";
 import { beginCommandActivity } from "./commands/activity-command.ts";
 import { runQueue } from "./rules/runner.ts";
 import { authorityFor, finishQueue, fromPolicy, reject, stampRoot, unique } from "./runtime.ts";
+import type { GeneratorCatalog } from "./generators/types.ts";
 import type { TemplateRecord } from "./templates.ts";
 import { shippedTemplates } from "./templates.ts";
 import type { Actor, CommandEnvelope, CommandResult, GameEvent, WorldState } from "./types.ts";
@@ -16,6 +17,8 @@ import { tracing, type Trace } from "./trace.ts";
 
 export interface ExecuteOptions {
   templates?: readonly TemplateRecord[];
+  /** Tables the generator runner reads. Omitted means `runGenerator` has nothing to roll. */
+  generators?: GeneratorCatalog;
   /** Observer. Omitted means the command does no trace work. */
   trace?: Trace;
 }
@@ -75,6 +78,7 @@ function executeCommand(state: WorldState, input: unknown, options?: ExecuteOpti
     visibility,
     asOverride: false as const,
     templates: options?.templates ?? shippedTemplates(),
+    ...(options?.generators ? { generators: options.generators } : {}),
   };
   if (options?.trace) {
     return def.run({ ...ctx, trace: options.trace });

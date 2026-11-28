@@ -1,0 +1,10 @@
+id: fixture.cave
+license: own
+entries:
+  - weight: 1
+    output: map
+    kind: site
+    tags: [cave]
+    name: Cave
+    description: ""
+    prompt: ""

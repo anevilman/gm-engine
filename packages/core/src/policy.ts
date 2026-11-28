@@ -13,13 +13,14 @@ const PLAYER_ONLY = new Set<Command["kind"]>([
   "rewind",
   "killEntity",
   "cancelAction",
+  "reveal",
 ]);
 
 const ENGINE_ACTIONS = new Set<Command["kind"]>(["startActivity", "damage", "heal"]);
 
 const SENSELESS_OVERRIDE = new Set<Command["kind"]>(["say", "narrate", "roll", "rollCheck"]);
 
-const NARRATIVE = new Set<Command["kind"]>(["say", "narrate", "createMap", "editMap", "moveMap", "editNotes"]);
+const NARRATIVE = new Set<Command["kind"]>(["say", "narrate", "createMap", "editMap", "moveMap", "setWorldMap", "editNotes"]);
 
 function normFieldPath(path: string): string {
   return path.startsWith("fields.") ? path.slice("fields.".length) : path;

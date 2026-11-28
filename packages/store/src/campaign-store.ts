@@ -170,21 +170,35 @@ export class CampaignStore {
   readLive(): WorldState {
     const campaign = this.campaignRow();
     const maps: Record<string, MapNode> = {};
-    const mapRows = this.db.query("SELECT id, parent_id, name, kind, grid, background, notes, effects FROM maps").all() as {
+    const mapRows = this.db
+      .query(
+        "SELECT id, parent_map_id, name, kind, grid, background, notes, effects, prompt, description, generation_tags, visibility, link_seq FROM maps",
+      )
+      .all() as {
       id: string;
-      parent_id: string | null;
+      parent_map_id: string | null;
       name: string;
       kind: MapNode["kind"];
       grid: string | null;
       background: string | null;
       notes: string;
       effects: string | null;
+      prompt: string;
+      description: string;
+      generation_tags: string;
+      visibility: string;
+      link_seq: number;
     }[];
     for (const row of mapRows) {
       const node: MapNode = {
         id: row.id,
-        parentId: row.parent_id,
+        parentMapId: row.parent_map_id,
+        linkSeq: row.link_seq,
         name: row.name,
+        prompt: row.prompt,
+        description: row.description,
+        generationTags: JSON.parse(row.generation_tags) as string[],
+        visibility: row.visibility === "gm" ? "gm" : "all",
         kind: row.kind,
         notes: JSON.parse(row.notes) as MapNode["notes"],
         effects: row.effects ? (JSON.parse(row.effects) as MapNode["effects"]) : [],
@@ -212,6 +226,7 @@ export class CampaignStore {
       campaignId: campaign.id,
       name: campaign.name,
       schemaVersion: campaign.schema_version,
+      worldMapId: campaign.world_map_id,
       rng: JSON.parse(campaign.rng_state) as WorldState["rng"],
       maps,
       entities,
@@ -404,33 +419,42 @@ export class CampaignStore {
     this.db.run("DELETE FROM maps");
     this.db.run("DELETE FROM encounters");
     this.db.run(
-      `INSERT INTO campaign (id, name, schema_version, rng_state, pending) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO campaign (id, name, schema_version, rng_state, pending, world_map_id) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schema_version = excluded.schema_version,
          rng_state = excluded.rng_state,
-         pending = excluded.pending`,
+         pending = excluded.pending,
+         world_map_id = excluded.world_map_id`,
       [
         state.campaignId,
         state.name,
         state.schemaVersion,
         JSON.stringify(state.rng),
         state.pending === null ? null : JSON.stringify(state.pending),
+        state.worldMapId,
       ],
     );
     const insertMap = this.db.query(
-      "INSERT INTO maps (id, parent_id, name, kind, grid, background, notes, effects) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO maps (
+         id, parent_map_id, name, kind, grid, background, notes, effects, prompt, description, generation_tags, visibility, link_seq
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const map of Object.values(state.maps)) {
       insertMap.run(
         map.id,
-        map.parentId,
+        map.parentMapId,
         map.name,
         map.kind,
         map.grid ? JSON.stringify(map.grid) : null,
         map.background ? JSON.stringify(map.background) : null,
         JSON.stringify(map.notes),
         JSON.stringify(map.effects ?? []),
+        map.prompt ?? "",
+        map.description ?? "",
+        JSON.stringify(map.generationTags ?? []),
+        map.visibility ?? "all",
+        map.linkSeq ?? 0,
       );
     }
     const insertEntity = this.db.query(
@@ -523,9 +547,23 @@ export class CampaignStore {
     return row.n;
   }
 
-  private campaignRow(): { id: string; name: string; schema_version: number; rng_state: string; pending: string | null } {
-    const row = this.db.query("SELECT id, name, schema_version, rng_state, pending FROM campaign").get() as
-      | { id: string; name: string; schema_version: number; rng_state: string; pending: string | null }
+  private campaignRow(): {
+    id: string;
+    name: string;
+    schema_version: number;
+    rng_state: string;
+    pending: string | null;
+    world_map_id: string;
+  } {
+    const row = this.db.query("SELECT id, name, schema_version, rng_state, pending, world_map_id FROM campaign").get() as
+      | {
+          id: string;
+          name: string;
+          schema_version: number;
+          rng_state: string;
+          pending: string | null;
+          world_map_id: string;
+        }
       | null;
     if (!row) {
       throw new Error("campaign row missing");

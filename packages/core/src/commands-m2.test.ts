@@ -54,7 +54,7 @@ function fighter(): Entity {
 function roundTrip(before: WorldState, result: Extract<CommandResult, { ok: true }>): void {
   expect(canonicalJson(fold(before, result.events))).toBe(canonicalJson(result.state));
   const undone = applyInverseHistory(result.state, result.events, before.version);
-  expect(canonicalJson(normalizeState(undone))).toBe(canonicalJson(before));
+  expect(canonicalJson(normalizeState(undone))).toBe(canonicalJson(normalizeState(before)));
 }
 
 describe("M2 commands", () => {

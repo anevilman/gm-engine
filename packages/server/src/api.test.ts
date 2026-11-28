@@ -98,7 +98,7 @@ describe("campaign command API", () => {
       new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
         method: "POST",
         body: JSON.stringify(
-          envelope({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }, "town"),
+          envelope({ kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" }, "town"),
         ),
       }),
     );

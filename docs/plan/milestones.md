@@ -26,7 +26,7 @@ Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, hist
 ## M6 — Map hierarchy, generation tags, campaign root
 **Goal.** The world data model matches generators.md, with no generators yet.
 
-**Deliverables.** `campaign.worldMapId` is the authoritative root (maps do not know they are the root; the engine never finds the root by tag). Maps store `parentMapId` (today's `parentId`, renamed or aliased), set only by create/move events; the root has none. `children` is an ordered list derived in projection from those events, never stored on its own. Generation tags live in their own field, separate from PF2e traits, and rules hooks never match them. Maps and entities can carry `prompt`, name, and description. Generated maps/entities start GM-only (`visibility: "gm"`) until `reveal`.
+**Deliverables.** `campaign.worldMapId` is the authoritative root (maps do not know they are the root; the engine never finds the root by tag). `setWorldMap` sets it. Maps store `parentMapId`, set only by create and move events; the root has none. `children` is an ordered list derived in projection (`mapChildren`, by `linkSeq` then id) from those events, never stored on its own. `linkSeq` is the ordering key those events write. Generation tags live in `generationTags`, separate from PF2e traits, and rules hooks never match them. Maps and entities carry `prompt`, name, and description. Generated maps and entities start GM-only (`visibility: "gm"`) until `reveal`.
 
 **Exit.** Commands build a map tree; rebuild-from-log equals live; `children` order matches create/move; moving a map updates parent and children; a generation tag never trips a rules hook; the no-content-names scan still passes.
 

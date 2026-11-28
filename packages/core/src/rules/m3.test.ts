@@ -669,7 +669,7 @@ describe("schema, fold, effective spell stats", () => {
     expect(effective(state, "ent_c", "dc:spell").value).toBe(17);
     const start = must(execute(state, env({ kind: "startActivity", activity: "start-turn", actor: "ent_c", targets: [] }, "st")));
     expect(canonicalJson(fold(state, start.events))).toBe(canonicalJson(start.state));
-    expect(canonicalJson(normalizeState(applyInverseHistory(start.state, start.events, state.version)))).toBe(canonicalJson(state));
+    expect(canonicalJson(normalizeState(applyInverseHistory(start.state, start.events, state.version)))).toBe(canonicalJson(normalizeState(state)));
     const raised = must(execute(start.state, env({ kind: "startActivity", activity: "raise-a-shield", actor: "ent_c", targets: [] }, "rs")));
     expect(canonicalJson(fold(start.state, raised.events))).toBe(canonicalJson(raised.state));
   });

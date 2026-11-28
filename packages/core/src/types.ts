@@ -54,10 +54,25 @@ export interface MapBackground {
   asset: string;
 }
 
+/** Narrative visibility. Generated places start `"gm"` until `reveal`. */
+export type RecordVisibility = "all" | "gm";
+
 export interface MapNode {
   id: MapId;
-  parentId: MapId | null;
+  /** Set only by createMap and moveMap. Null on the campaign root and on loose maps. */
+  parentMapId: MapId | null;
+  /**
+   * Order key for the projection's children list. Set only by createMap and moveMap.
+   * The children list itself is not stored.
+   */
+  linkSeq?: number;
   name: string;
+  /** GM-only guidance kept after generation. */
+  prompt?: string;
+  description?: string;
+  /** Generation keywords. Not PF2e traits. Rules hooks never match this field. */
+  generationTags?: string[];
+  visibility?: RecordVisibility;
   kind: MapKind;
   grid?: Grid;
   /** Optional battlemap art, stretched under the grid. */
@@ -216,6 +231,7 @@ export interface HookWhen {
   self?: "actor" | "target";
   /** Exact type, or "physical" (bludgeoning/piercing/slashing). */
   damageType?: string;
+  /** Step param trait or, for `activityTraits`, an activity trait. Not a generation tag. */
   trait?: string;
   /** Step/activity traits do not include this slug. */
   withoutTrait?: string;
@@ -514,6 +530,13 @@ export interface FeatureFields {
 interface EntityBase {
   id: EntityId;
   name: string;
+  /** GM-only guidance kept after generation. */
+  prompt?: string;
+  description?: string;
+  /** Generation keywords. Not PF2e traits. Rules hooks never match this field. */
+  generationTags?: string[];
+  /** Generated entities start `"gm"` until `reveal`. */
+  visibility?: RecordVisibility;
   location: Location;
   notes: Notes;
   controller: Controller;
@@ -571,6 +594,8 @@ export interface WorldState {
   campaignId: string;
   name: string;
   schemaVersion: number;
+  /** Authoritative campaign root. Maps do not store this, and it is not found by tag. */
+  worldMapId: MapId;
   rng: RngState;
   maps: Record<string, MapNode>;
   entities: Record<string, Entity>;
@@ -648,15 +673,36 @@ export type Command =
   | { kind: "narrate"; text: string }
   | { kind: "roll"; formula: string; label?: string; visibility?: "all" | "gm" }
   | { kind: "rollCheck"; entity: EntityId; stat: string; dc?: number; label?: string }
-  | { kind: "createMap"; parentId: MapId; name: string; mapKind: MapKind; grid?: Grid; background?: MapBackground }
+  | {
+      kind: "createMap";
+      /** Omitted for a loose map (no parent). Does not change `worldMapId`. */
+      parentMapId?: MapId;
+      name: string;
+      mapKind: MapKind;
+      grid?: Grid;
+      background?: MapBackground;
+      prompt?: string;
+      description?: string;
+      generationTags?: string[];
+      visibility?: RecordVisibility;
+      /** Forces `visibility: "gm"` until `reveal`. */
+      generated?: boolean;
+    }
   | { kind: "editMap"; mapId: MapId; patch: Patch[] }
   | { kind: "moveMap"; mapId: MapId; newParent: MapId }
+  | { kind: "setWorldMap"; mapId: MapId }
   | {
       kind: "spawnEntity";
       from: { templateId: string } | { freeform: FreeformEntity };
       at: Location;
       name?: string;
       side?: string;
+      prompt?: string;
+      description?: string;
+      generationTags?: string[];
+      visibility?: RecordVisibility;
+      /** Forces `visibility: "gm"` until `reveal`. */
+      generated?: boolean;
     }
   | { kind: "removeEntity"; id: EntityId }
   | { kind: "moveEntity"; id: EntityId; to: Location }
@@ -690,6 +736,7 @@ export type Command =
   | { kind: "override"; inner: Command; pin?: boolean }
   | { kind: "pin"; id: EntityId; path: string }
   | { kind: "unpin"; id: EntityId; path: string }
+  | { kind: "reveal"; id: EntityId | MapId }
   | { kind: "undo" }
   | { kind: "rewind"; toSeq: number }
   | { kind: "startEncounter"; mapId: MapId; participants: EntityId[] }
@@ -712,8 +759,9 @@ export type CommandResult =
     }
   | { ok: false; reason: RejectReason; detail: string };
 
+/** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -724,6 +772,7 @@ export const COMMAND_KINDS = [
   "createMap",
   "editMap",
   "moveMap",
+  "setWorldMap",
   "spawnEntity",
   "removeEntity",
   "moveEntity",
@@ -740,6 +789,7 @@ export const COMMAND_KINDS = [
   "override",
   "pin",
   "unpin",
+  "reveal",
   "undo",
   "rewind",
   "startEncounter",

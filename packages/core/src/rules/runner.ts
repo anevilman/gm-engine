@@ -2,7 +2,6 @@ import type { Session } from "../draft.ts";
 import { resolveMapId } from "../location.ts";
 import { getActivityRegistry, getCommandRegistry, getStepRegistry } from "../registry.ts";
 import {
-  WORLD_MAP_ID,
   type ActivityFields,
   type Actor,
   type Authority,
@@ -67,7 +66,7 @@ function mapRef(state: WorldState, id: string): string | null {
 }
 
 function mapsFor(state: WorldState, ids: readonly string[]): string[] {
-  return unique(ids.map((id) => mapRef(state, id) ?? WORLD_MAP_ID));
+  return unique(ids.map((id) => mapRef(state, id) ?? state.worldMapId));
 }
 
 function clonePending(pending: CampaignPending): CampaignPending {
@@ -776,7 +775,7 @@ export function beginActivity(session: Session, opts: QueueOpts, args: BeginActi
   traceActivity(session, "start", String(args.kind), args.actor, activityId);
   const mapId = writer.working.maps[args.actor] && !writer.working.entities[args.actor]
     ? args.actor
-    : (resolveMapId(writer.working, args.actor) ?? WORLD_MAP_ID);
+    : (resolveMapId(writer.working, args.actor) ?? writer.working.worldMapId);
   const entity = makeActivityEntity({
     id: activityId,
     kind: args.kind,

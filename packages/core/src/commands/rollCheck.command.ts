@@ -3,7 +3,7 @@ import { degreeOf } from "../rules/check.ts";
 import { effective } from "../rules/effective.ts";
 import { int } from "../rules/rng.ts";
 import { formatD20Formula } from "../rules/rolls.ts";
-import { creatureOf, reject, runPatches, WORLD_MAP_ID } from "../runtime.ts";
+import { creatureOf, reject, runPatches } from "../runtime.ts";
 import type { Modifier, RollRecord, Selector } from "../types.ts";
 import { defineCommand } from "./command-def.ts";
 import { resolveEntity } from "./slash-default.ts";
@@ -94,7 +94,7 @@ export default defineCommand({
       }
       writer.setDice([record]);
       return {
-        perceiverMapIds: [resolveMapId(ctx.state, command.entity) ?? WORLD_MAP_ID],
+        perceiverMapIds: [resolveMapId(ctx.state, command.entity) ?? ctx.state.worldMapId],
         actorEntityId: command.entity,
         type: "rollCheck",
         payload: { kind: "checkRolled", by: command.entity, stat: command.stat, roll: record },

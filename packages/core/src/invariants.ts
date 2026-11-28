@@ -1,12 +1,6 @@
 import { carryCycle } from "./location.ts";
 import { validateEntity, validateMapNode } from "./state.ts";
-import {
-  WORLD_MAP_ID,
-  type Entity,
-  type MapNode,
-  type RejectReason,
-  type WorldState,
-} from "./types.ts";
+import { type Entity, type MapNode, type RejectReason, type WorldState } from "./types.ts";
 
 export interface HardFailure {
   ok: false;
@@ -25,11 +19,11 @@ function fail(reason: RejectReason, detail: string): HardFailure {
  * caused them.
  */
 export function hardInvariants(state: WorldState): { ok: true } | HardFailure {
-  const world = state.maps[WORLD_MAP_ID];
+  const world = state.maps[state.worldMapId];
   if (!world) {
     return fail("invariant", "missing world root");
   }
-  if (world.parentId !== null) {
+  if (world.parentMapId !== null) {
     return fail("invariant", "world root cannot have a parent");
   }
   if (world.kind !== "region") {
@@ -39,19 +33,13 @@ export function hardInvariants(state: WorldState): { ok: true } | HardFailure {
     return fail("invariant", "world root is theater-of-mind");
   }
 
-  let roots = 0;
   for (const map of Object.values(state.maps)) {
     const checked = validateMapNode(map);
     if (!checked.ok) {
       return fail("schema", checked.detail);
     }
-    if (map.parentId === null) {
-      roots += 1;
-      if (map.id !== WORLD_MAP_ID) {
-        return fail("invariant", `map ${map.id} is an extra root`);
-      }
-    } else if (!state.maps[map.parentId]) {
-      return fail("unknownRef", `map ${map.id} parent ${map.parentId} does not exist`);
+    if (map.parentMapId !== null && !state.maps[map.parentMapId]) {
+      return fail("unknownRef", `map ${map.id} parent ${map.parentMapId} does not exist`);
     }
     const seen = new Set<string>();
     let current: string | null = map.id;
@@ -64,11 +52,8 @@ export function hardInvariants(state: WorldState): { ok: true } | HardFailure {
       if (!node) {
         return fail("unknownRef", `missing map ${current}`);
       }
-      current = node.parentId;
+      current = node.parentMapId;
     }
-  }
-  if (roots !== 1) {
-    return fail("invariant", "the map tree must have exactly one root");
   }
 
   for (const entity of Object.values(state.entities)) {

@@ -119,7 +119,7 @@ describe("hook scope store", () => {
     );
     const hall = {
       id: "map_hall",
-      parentId: "world",
+      parentMapId: "world",
       name: "Hall",
       kind: "room",
       notes: { public: "quiet", gm: "" },

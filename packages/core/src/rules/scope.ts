@@ -108,14 +108,14 @@ export function scopeWalk(state: WorldState, entityId: string): ScopeBearer[] {
   }
   out.push({ kind: "map", id: mapId, via: "map" });
   const seenMaps = new Set<string>([mapId]);
-  let parent = state.maps[mapId]?.parentId ?? null;
+  let parent = state.maps[mapId]?.parentMapId ?? null;
   while (parent) {
     if (seenMaps.has(parent) || !state.maps[parent]) {
       break;
     }
     seenMaps.add(parent);
     out.push({ kind: "map", id: parent, via: "ancestor" });
-    parent = state.maps[parent]?.parentId ?? null;
+    parent = state.maps[parent]?.parentMapId ?? null;
   }
   return out;
 }

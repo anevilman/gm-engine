@@ -31,6 +31,7 @@ export { MAX_STEP_DEPTH, MAX_STEPS_PER_ACTION } from "./rules/steps.ts";
 export { RAISE_A_SHIELD, raiseAShieldEffect } from "./rules/core/raise-a-shield.ts";
 export { SHIELD_BLOCK, shieldBlockEffect } from "./rules/core/shield-block.ts";
 export { fold } from "./fold.ts";
+export { mapChildren, nextLinkSeq } from "./map-tree.ts";
 export { hardInvariants } from "./invariants.ts";
 export {
   attributeNumber,

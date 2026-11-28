@@ -34,6 +34,10 @@ const FreeformSchema = z
       .strict()
       .optional(),
     persona: z.string().optional(),
+    prompt: z.string().optional(),
+    description: z.string().optional(),
+    generationTags: z.array(z.string().min(1)).optional(),
+    visibility: z.enum(["all", "gm"]).optional(),
     controller: z
       .discriminatedUnion("kind", [
         z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
@@ -116,14 +120,23 @@ export const RemoveEffectCommandSchema = z
   })
   .strict();
 
+const NarrativeCommandFields = {
+  prompt: z.string().optional(),
+  description: z.string().optional(),
+  generationTags: z.array(z.string().min(1)).optional(),
+  visibility: z.enum(["all", "gm"]).optional(),
+  generated: z.boolean().optional(),
+};
+
 export const CreateMapCommandSchema = z
   .object({
     kind: z.literal("createMap"),
-    parentId: IdSchema,
+    parentMapId: IdSchema.optional(),
     name: z.string().min(1).max(200),
     mapKind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
     background: MapBackgroundSchema.optional(),
+    ...NarrativeCommandFields,
   })
   .strict();
 
@@ -143,6 +156,20 @@ export const MoveMapCommandSchema = z
   })
   .strict();
 
+export const SetWorldMapCommandSchema = z
+  .object({
+    kind: z.literal("setWorldMap"),
+    mapId: IdSchema,
+  })
+  .strict();
+
+export const RevealCommandSchema = z
+  .object({
+    kind: z.literal("reveal"),
+    id: IdSchema,
+  })
+  .strict();
+
 export const SpawnEntityCommandSchema = z
   .object({
     kind: z.literal("spawnEntity"),
@@ -153,6 +180,7 @@ export const SpawnEntityCommandSchema = z
     at: LocationSchema,
     name: z.string().min(1).max(200).optional(),
     side: z.string().min(1).max(80).optional(),
+    ...NarrativeCommandFields,
   })
   .strict();
 
@@ -293,6 +321,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     CreateMapCommandSchema,
     EditMapCommandSchema,
     MoveMapCommandSchema,
+    SetWorldMapCommandSchema,
     SpawnEntityCommandSchema,
     RemoveEntityCommandSchema,
     MoveEntityCommandSchema,
@@ -315,6 +344,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
       .strict(),
     PinCommandSchema,
     UnpinCommandSchema,
+    RevealCommandSchema,
     UndoCommandSchema,
     RewindCommandSchema,
     StartEncounterCommandSchema,
@@ -390,6 +420,7 @@ export const COMMAND_SCHEMAS = {
   createMap: CreateMapCommandSchema,
   editMap: EditMapCommandSchema,
   moveMap: MoveMapCommandSchema,
+  setWorldMap: SetWorldMapCommandSchema,
   spawnEntity: SpawnEntityCommandSchema,
   removeEntity: RemoveEntityCommandSchema,
   moveEntity: MoveEntityCommandSchema,
@@ -405,6 +436,7 @@ export const COMMAND_SCHEMAS = {
   cancelAction: CancelActionCommandSchema,
   pin: PinCommandSchema,
   unpin: UnpinCommandSchema,
+  reveal: RevealCommandSchema,
   undo: UndoCommandSchema,
   rewind: RewindCommandSchema,
   startEncounter: StartEncounterCommandSchema,

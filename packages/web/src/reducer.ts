@@ -100,7 +100,7 @@ export function reduce(state: ClientState, action: ClientAction): ClientState {
         campaignId: action.id,
         world: action.world,
         events: ingest([], action.events),
-        currentMapId: action.world.encounter?.mapId ?? (action.world.maps[state.currentMapId] ? state.currentMapId : "world"),
+        currentMapId: action.world.encounter?.mapId ?? (action.world.maps[state.currentMapId] ? state.currentMapId : action.world.worldMapId),
         selectedId: null,
         legal: [],
         rejects: [],

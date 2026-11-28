@@ -14,7 +14,7 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 | Chat | `say`, `narrate`, `whisper` (planned) | narrative | ✓ | `say` only | proposal; `say` as a voiced NPC when voice is auto |
 | Dice | `roll {formula, label?, visibility}` | engine | ✓ | ✓ | ✗ |
 | Checks | `rollCheck {entity, stat, dc?}` | engine | ✓ | own PC | ✗ |
-| Maps | `createMap`, `editMap` (grid, blocked squares), `moveMap` (reparent) | narrative | ✓ | ✗ | proposal (`createMap`, `editMap`) |
+| Maps | `createMap` (parent optional; `generated` forces `visibility: "gm"`), `editMap` (name, grid, blocked squares, prompt, description, generation tags), `moveMap` (reparent; rejects the campaign root and cycles), `setWorldMap` | narrative | ✓ | ✗ | proposal (`createMap`, `editMap`) |
 | Entities | `spawnEntity {templateId or freeform}`, `removeEntity`, `moveEntity {to: Location}` | narrative | ✓ | ✗ | proposal (`spawnEntity`; `moveEntity` for non-participants) |
 | Notes | `editNotes {entity, which: public/gm/persona, text}` | narrative | ✓ | ✗ | proposal |
 | Fields | `setField {entity, path, value}` | mechanical | ✓ (as override; no rules fire) | ✗ | ✗ |
@@ -24,7 +24,7 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 | Encounter | `startEncounter {mapId, participants}`, `endEncounter` | engine | ✓ | ✗ | proposal |
 | Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step`, `crawl`, `stand`, `drop-prone`, `goblin-scuttle`, `recovery-check` (+ stretch `demoralize`, `trip`) | engine | ✓ any creature | own PC | proposal (tactic suggestion when the GM asks) |
 | Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✗ | ✗ |
-| Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate`, `reveal` (planned) | override | ✓ | ✗ | ✗ |
+| Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate`, `reveal` | override | ✓ | ✗ | ✗ |
 | Assistant (planned, M16) | `propose`, `acceptProposal`, `rejectProposal`, `assistantNote` | narrative | accept / reject | ✗ | `propose`, `assistantNote` |
 | Generators (planned, generators.md) | `generate`, `regenerate`, `fillDetails`, `generateMapImage` | engine / narrative | ✓ | ✗ | proposal |
 

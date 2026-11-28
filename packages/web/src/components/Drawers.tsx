@@ -1,3 +1,4 @@
+import { mapChildren } from "@gm-engine/core";
 import { useState } from "react";
 import type { Drawer, Entity, MapNode, WorldState } from "../model.ts";
 import { iwrText } from "../creature.ts";
@@ -111,27 +112,30 @@ function EventLog(props: {
 
 function MapTree(props: { world: WorldState; onCommand: (command: Record<string, unknown>) => void }) {
   const maps = Object.values(props.world.maps);
-  const [parent, setParent] = useState("world");
+  const [parent, setParent] = useState(props.world.worldMapId);
   const [name, setName] = useState("Town");
   const [kind, setKind] = useState("settlement");
-  const [selected, setSelected] = useState(maps[0]?.id ?? "world");
+  const [selected, setSelected] = useState(props.world.worldMapId);
   const [gridOn, setGridOn] = useState(false);
   const [cols, setCols] = useState(10);
   const [rows, setRows] = useState(10);
   const [rename, setRename] = useState("");
-  const [newParent, setNewParent] = useState("world");
+  const [newParent, setNewParent] = useState(props.world.worldMapId);
+  const [generated, setGenerated] = useState(false);
   return (
     <div>
       <ul>
-        {walkMaps(props.world.maps).map((row) => (
+        {walkMaps(props.world).map((row) => (
           <li key={row.map.id}>
             {"  ".repeat(row.depth)}
             {row.map.name} [{row.map.kind}] {row.map.grid ? `${row.map.grid.cols}×${row.map.grid.rows}` : ""}
+            {row.map.visibility === "gm" ? " gm" : ""}
           </li>
         ))}
       </ul>
       <div className="row">
         <select value={parent} onChange={(ev) => setParent(ev.target.value)}>
+          <option value="">(loose)</option>
           {maps.map((map) => (
             <option key={map.id} value={map.id}>
               {map.name}
@@ -148,6 +152,9 @@ function MapTree(props: { world: WorldState; onCommand: (command: Record<string,
         <label>
           <input type="checkbox" checked={gridOn} onChange={(ev) => setGridOn(ev.target.checked)} /> grid
         </label>
+        <label>
+          <input type="checkbox" checked={generated} onChange={(ev) => setGenerated(ev.target.checked)} /> generated
+        </label>
         <input type="number" value={cols} onChange={(ev) => setCols(Number(ev.target.value))} />
         <input type="number" value={rows} onChange={(ev) => setRows(Number(ev.target.value))} />
         <button
@@ -155,10 +162,11 @@ function MapTree(props: { world: WorldState; onCommand: (command: Record<string,
           onClick={() =>
             props.onCommand({
               kind: "createMap",
-              parentId: parent,
+              ...(parent ? { parentMapId: parent } : {}),
               name,
               mapKind: kind,
               ...(gridOn ? { grid: { cols, rows, squareFt: 5, blocked: [] } } : {}),
+              ...(generated ? { generated: true } : {}),
             })
           }
         >
@@ -187,6 +195,12 @@ function MapTree(props: { world: WorldState; onCommand: (command: Record<string,
         <button type="button" onClick={() => props.onCommand({ kind: "moveMap", mapId: selected, newParent })}>
           Reparent
         </button>
+        <button type="button" onClick={() => props.onCommand({ kind: "setWorldMap", mapId: selected })}>
+          Set as world
+        </button>
+        <button type="button" onClick={() => props.onCommand({ kind: "reveal", id: selected })}>
+          Reveal
+        </button>
         <button
           type="button"
           onClick={() => props.onCommand({ kind: "editMap", mapId: selected, patch: [{ op: "set", path: ["grid"], value: { cols, rows, squareFt: 5, blocked: [] } }] })}
@@ -201,24 +215,24 @@ function MapTree(props: { world: WorldState; onCommand: (command: Record<string,
   );
 }
 
-function walkMaps(maps: Record<string, MapNode>): { map: MapNode; depth: number }[] {
+function walkMaps(world: WorldState): { map: MapNode; depth: number }[] {
   const rows: { map: MapNode; depth: number }[] = [];
   const seen = new Set<string>();
   function walk(id: string, depth: number) {
-    if (seen.has(id) || !maps[id]) {
+    const map = world.maps[id];
+    if (seen.has(id) || !map) {
       return;
     }
     seen.add(id);
-    rows.push({ map: maps[id]!, depth });
-    const children = Object.values(maps)
-      .filter((node) => node.parentId === id)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    for (const child of children) {
-      walk(child.id, depth + 1);
+    rows.push({ map, depth });
+    for (const childId of mapChildren(world, id)) {
+      walk(childId, depth + 1);
     }
   }
-  walk("world", 0);
-  for (const map of Object.values(maps)) {
+  if (world.worldMapId) {
+    walk(world.worldMapId, 0);
+  }
+  for (const map of Object.values(world.maps)) {
     if (!seen.has(map.id)) {
       rows.push({ map, depth: 0 });
     }
@@ -239,6 +253,7 @@ function SpawnTools(props: { world: WorldState; onCommand: (command: Record<stri
   const [hooks, setHooks] = useState("");
   const [fxValue, setFxValue] = useState("1");
   const [participants, setParticipants] = useState<string[]>([]);
+  const [generated, setGenerated] = useState(false);
   function at(): { kind: "map"; mapId: string; at?: { x: number; y: number } } {
     const loc: { kind: "map"; mapId: string; at?: { x: number; y: number } } = { kind: "map", mapId };
     if (x !== "" && y !== "") {
@@ -268,9 +283,19 @@ function SpawnTools(props: { world: WorldState; onCommand: (command: Record<stri
         </select>
         <input value={x} onChange={(ev) => setX(ev.target.value)} placeholder="x" />
         <input value={y} onChange={(ev) => setY(ev.target.value)} placeholder="y" />
+        <label>
+          <input type="checkbox" checked={generated} onChange={(ev) => setGenerated(ev.target.checked)} /> generated
+        </label>
         <button
           type="button"
-          onClick={() => props.onCommand({ kind: "spawnEntity", from: { freeform: { name, kind } }, at: at() })}
+          onClick={() =>
+            props.onCommand({
+              kind: "spawnEntity",
+              from: { freeform: { name, kind } },
+              at: at(),
+              ...(generated ? { generated: true } : {}),
+            })
+          }
         >
           Spawn
         </button>
@@ -303,6 +328,9 @@ function SpawnTools(props: { world: WorldState; onCommand: (command: Record<stri
         </select>
         <button type="button" onClick={() => props.onCommand({ kind: "removeEntity", id: selected })}>
           Remove
+        </button>
+        <button type="button" onClick={() => props.onCommand({ kind: "reveal", id: selected })}>
+          Reveal
         </button>
         <button type="button" onClick={() => props.onCommand({ kind: "killEntity", id: selected })}>
           Kill

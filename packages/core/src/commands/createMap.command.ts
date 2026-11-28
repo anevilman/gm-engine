@@ -1,3 +1,4 @@
+import { nextLinkSeq } from "../map-tree.ts";
 import { emptyNotes, validateMapNode } from "../state.ts";
 import { reject, runPatches, unique } from "../runtime.ts";
 import { mapId } from "../types.ts";
@@ -8,8 +9,9 @@ export default defineCommand({
   run: (ctx) =>
     runPatches(ctx, (writer) => {
       const command = ctx.command;
-      if (!ctx.state.maps[command.parentId]) {
-        return reject("unknownRef", `unknown parent map ${command.parentId}`);
+      const parent = command.parentMapId;
+      if (parent !== undefined && !ctx.state.maps[parent]) {
+        return reject("unknownRef", `unknown parent map ${parent}`);
       }
       const id = mapId(`map_${ctx.env.cmdId}`);
       if (ctx.state.maps[id]) {
@@ -17,10 +19,16 @@ export default defineCommand({
       }
       const node = {
         id,
-        parentId: mapId(command.parentId),
+        parentMapId: parent === undefined ? null : mapId(parent),
+        linkSeq: nextLinkSeq(writer.working),
         name: command.name,
+        prompt: command.prompt ?? "",
+        description: command.description ?? "",
+        generationTags: command.generationTags ?? [],
+        visibility: command.generated === true ? ("gm" as const) : (command.visibility ?? "all"),
         kind: command.mapKind,
         notes: emptyNotes(),
+        effects: [] as [],
         ...(command.grid ? { grid: command.grid } : {}),
         ...(command.background ? { background: command.background } : {}),
       };
@@ -29,6 +37,6 @@ export default defineCommand({
         return reject("schema", checked.detail);
       }
       writer.set(["maps", id], checked.map);
-      return { perceiverMapIds: unique([command.parentId]), type: "createMap", payload: command };
+      return { perceiverMapIds: unique([parent ?? id]), type: "createMap", payload: command };
     }),
 });

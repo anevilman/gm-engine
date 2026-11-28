@@ -1,5 +1,5 @@
 import { parseFormula, rollTerms } from "../rules/dice.ts";
-import { reject, runPatches, WORLD_MAP_ID } from "../runtime.ts";
+import { reject, runPatches } from "../runtime.ts";
 import type { Command } from "../types.ts";
 import { defineCommand } from "./command-def.ts";
 
@@ -41,6 +41,6 @@ export default defineCommand({
         writer.set(["rng"], rolled.rng);
       }
       writer.setDice([rolled.record]);
-      return { perceiverMapIds: [WORLD_MAP_ID], type: "roll", payload: { kind: "rolled", roll: rolled.record } };
+      return { perceiverMapIds: [ctx.state.worldMapId], type: "roll", payload: { kind: "rolled", roll: rolled.record } };
     }),
 });

@@ -1,7 +1,7 @@
 # UI
 
 ## Debug page (now)
-An ugly HTML page embedded in the exe at `/debug` (`packages/web/debug.html`). Every control posts a command (`POST /api/campaigns/:id/commands`) or canonical slash text; there is no UI-only logic. It creates and opens campaigns, edits the map tree, spawns and moves entities, edits fields and notes as player overrides, posts chat, adds effects to entities and maps (hook JSON plus ring / blessed-ground / aura presets), starts activities, answers decisions, and shows the live event log with undo and rewind-to-here. A Legal section shows NOTICE.
+An ugly HTML page embedded in the exe at `/debug` (`packages/web/debug.html`). Every control posts a command (`POST /api/campaigns/:id/commands`) or canonical slash text; there is no UI-only logic. The map tree is rooted at `worldMapId` and lists children in create/move order (`linkSeq`, then id). It creates and opens campaigns, edits the map tree (create, reparent, set the campaign root, reveal), spawns and moves entities, edits fields and notes as player overrides, posts chat, adds effects to entities and maps (hook JSON plus ring / blessed-ground / aura presets), starts activities, answers decisions, and shows the live event log with undo and rewind-to-here. A Legal section shows NOTICE.
 
 
 ## GM console (Prep in M10, Run in M18)
@@ -9,7 +9,7 @@ The main UI is a console for the human GM, desktop-first, at `/`. It replaces th
 
 - **Top bar:** campaign switcher, Prep | Run toggle, map breadcrumb, encounter round and whose turn, Undo, AI inbox badge, ☰ menu. Prep | Run is a per-connection view setting like the Debug toggle; it changes no state.
 - **Prep mode:**
-  - Left: world tree (the map tree editor) and an entity list.
+  - Left: world tree (the map tree editor, same `worldMapId` / `linkSeq` order) and an entity list.
   - Center: entity editor: fields with pin toggles, notes, generated slots with reroll and pin, a "Fill details" button.
   - Right: generator panels (pick a recipe, set the context, roll), table browser, map image panel (prompt, generate, align the grid overlay).
 - **Run mode:**

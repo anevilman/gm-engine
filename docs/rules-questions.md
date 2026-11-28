@@ -136,7 +136,7 @@ A `map` or `aura` hook reached from both the actor and the target of one step is
 - **Encounter auto-end.** After `leaveInitiative`, if the leaver is dead and `encounterSides` is at most 1, a World `after` hook queues `setEncounter {clear:true}`. The same clear runs after `knockOut` when that target is unconscious, not dying, and the count is at most 1.
 - **Turn order.** During an encounter, `startActivity` for a participant who is not the current turn is `notYourTurn`, except reactions and free activities. Free activities marked `turnBound` (`start-turn`, `end-turn`, `recovery-check`) are also `notYourTurn` off-turn.
 - **Schema v7.** `encounter.turn` is removed. Older files are `unsupportedSchema`.
-- **Schema is 10.** World effects include participation `tag` hooks and Shield Block. Immunity, weakness, and resistance are `iwr` hooks on an effect. Older files are `unsupportedSchema`. There are no migrations.
+- **Schema is 11.** Campaigns store `worldMapId`. Maps store `parentMapId`, `linkSeq`, prompt, description, generation tags, and visibility. World effects include participation `tag` hooks and Shield Block. Immunity, weakness, and resistance are `iwr` hooks on an effect. A generation tag is not a trait and does not match a hook. Older files are `unsupportedSchema`. There are no migrations.
 
 ## M5 one combat
 

@@ -49,7 +49,7 @@ function grid(state: WorldState, cmdId = "pit"): { state: WorldState; mapId: str
     state,
     {
       kind: "createMap",
-      parentId: "world",
+      parentMapId: "world",
       name: "Pit",
       mapKind: "battlemap",
       grid: { cols: 12, rows: 8, squareFt: 5, blocked: [] },

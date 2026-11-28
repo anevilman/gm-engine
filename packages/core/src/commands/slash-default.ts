@@ -4,7 +4,7 @@ import { commandSchemaFor } from "./schemas.ts";
 import type { SlashParse } from "./command-def.ts";
 
 const ENTITY_FIELDS = new Set(["id", "entity", "actor", "target", "speaker"]);
-const MAP_FIELDS = new Set(["parentId", "mapId", "newParent"]);
+const MAP_FIELDS = new Set(["parentMapId", "mapId", "newParent"]);
 const BEARER_FIELDS = new Set(["target"]);
 
 export function resolveEntity(state: WorldState, token: string): { ok: true; entity: Entity } | { ok: false; detail: string } {

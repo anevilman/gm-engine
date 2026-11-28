@@ -10,7 +10,7 @@ import { legalCommands } from "../legal.ts";
 import { isCreature } from "../location.ts";
 import { initialWorldState } from "../state.ts";
 import { createEngineTrace } from "../trace.ts";
-import { WORLD_MAP_ID, type Command, type CommandEnvelope, type CommandResult, type CreatureFields, type EffectInstance, type Entity, type Hook, type WorldState } from "../types.ts";
+import { type Command, type CommandEnvelope, type CommandResult, type CreatureFields, type EffectInstance, type Entity, type Hook, type WorldState } from "../types.ts";
 import { coreWorldEffects } from "./core/index.ts";
 import { findSeed } from "./scripted-seed.ts";
 import { seedRng } from "./rng.ts";
@@ -341,7 +341,7 @@ describe("resolve-damage", () => {
     expect(damageEffect?.hooks[0]).toMatchObject({ kind: "before", on: "applyDamage", op: { op: "replaceStep" } });
     const state = initialWorldState("camp", "Iwr");
     state.entities["ent_t"] = creature("ent_t");
-    const world = state.maps[WORLD_MAP_ID];
+    const world = state.maps[state.worldMapId];
     if (!world) {
       throw new Error("missing world");
     }

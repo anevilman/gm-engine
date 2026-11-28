@@ -159,7 +159,7 @@ describe("engine trace", () => {
         env(
           {
             kind: "createMap",
-            parentId: "world",
+            parentMapId: "world",
             name: "Pit",
             mapKind: "battlemap",
             grid: { cols: 12, rows: 8, squareFt: 5, blocked: [] },

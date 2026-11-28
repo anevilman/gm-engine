@@ -87,11 +87,11 @@ describe("execute world commands", () => {
 
   test("createMap, rename via editMap, reparent, and reject a cycle", () => {
     let state = initialWorldState("camp", "Test");
-    const created = must(execute(state, env({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }, "town")));
+    const created = must(execute(state, env({ kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" }, "town")));
     state = created.state;
     const townId = "map_town";
     expect(state.maps[townId]?.name).toBe("Town");
-    expect(state.maps[townId]?.parentId).toBe("world");
+    expect(state.maps[townId]?.parentMapId).toBe("world");
     expect(created.events[0]?.patches.length).toBeGreaterThan(0);
     expect(created.events[0]?.dice).toBeNull();
 
@@ -104,7 +104,7 @@ describe("execute world commands", () => {
     expect(renamed.state.maps[townId]?.name).toBe("Millbrook");
 
     const inn = must(
-      execute(renamed.state, env({ kind: "createMap", parentId: townId, name: "Inn", mapKind: "site" }, "inn")),
+      execute(renamed.state, env({ kind: "createMap", parentMapId: townId, name: "Inn", mapKind: "site" }, "inn")),
     );
     const cycle = execute(
       inn.state,
@@ -114,7 +114,7 @@ describe("execute world commands", () => {
     if (!cycle.ok) {
       expect(cycle.reason).toBe("mapCycle");
     }
-    expect(inn.state.maps[townId]?.parentId).toBe("world");
+    expect(inn.state.maps[townId]?.parentMapId).toBe("world");
   });
 
   test("spawn, move, carry, notes lint, say, and perceivers", () => {
@@ -125,7 +125,7 @@ describe("execute world commands", () => {
         env(
           {
             kind: "createMap",
-            parentId: "world",
+            parentMapId: "world",
             name: "Cellar",
             mapKind: "room",
             grid: { cols: 3, rows: 3, squareFt: 5, blocked: [{ x: 0, y: 0 }] },
@@ -279,7 +279,7 @@ describe("execute world commands", () => {
     let state = initialWorldState("camp", "Test");
     const events = [];
     const steps = [
-      env({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }, "t"),
+      env({ kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" }, "t"),
       env({ kind: "spawnEntity", from: { freeform: { name: "Ada", kind: "npc" } }, at: { kind: "map", mapId: "world" } }, "a"),
       env({ kind: "say", speaker: "gm", text: "The road is quiet." }, "s"),
     ];

@@ -102,7 +102,15 @@ export default defineCommand({
           return reject("schema", built.detail);
         }
       }
-      writer.set(["entities", id], built.entity);
+      const visibility = command.generated === true ? "gm" : (command.visibility ?? built.entity.visibility ?? "all");
+      const entity = {
+        ...built.entity,
+        prompt: command.prompt ?? built.entity.prompt ?? "",
+        description: command.description ?? built.entity.description ?? "",
+        generationTags: command.generationTags ?? built.entity.generationTags ?? [],
+        visibility,
+      };
+      writer.set(["entities", id], entity);
       const map = resolveMapId(writer.working, id);
       return { perceiverMapIds: unique([map]), actorEntityId: id, type: "spawnEntity", payload: command };
     }),

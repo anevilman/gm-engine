@@ -63,9 +63,10 @@ describe("policy table", () => {
     const commands: Command[] = [
       { kind: "say", speaker: "gm", text: "hello" },
       { kind: "narrate", text: "The inn is quiet." },
-      { kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" },
+      { kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" },
       { kind: "editMap", mapId: "world", patch: [{ op: "set", path: ["notes", "public"], value: "home" }] },
       { kind: "moveMap", mapId: "town", newParent: "world" },
+      { kind: "setWorldMap", mapId: "world" },
       { kind: "editNotes", id: "ent_bystander", which: "public", text: "wary" },
       {
         kind: "spawnEntity",
@@ -124,11 +125,12 @@ describe("policy table", () => {
     expect(decide(state, "engine", remove)).toBe("allow");
   });
 
-  test("pin, unpin, undo, rewind, and killEntity are player-only; override is player and AI", () => {
+  test("pin, unpin, reveal, undo, rewind, and killEntity are player-only; override is player and AI", () => {
     const state = base();
     const playerOnly: Command[] = [
       { kind: "pin", id: "ent_pc", path: "fields.ac" },
       { kind: "unpin", id: "ent_pc", path: "fields.hp.current" },
+      { kind: "reveal", id: "ent_pc" },
       { kind: "undo" },
       { kind: "rewind", toSeq: 0 },
       { kind: "killEntity", id: "ent_pc" },

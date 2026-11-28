@@ -1,7 +1,7 @@
 import type { DraftWriter } from "../draft.ts";
 import { tracing } from "../trace.ts";
 import { resolveMapId } from "../location.ts";
-import { WORLD_MAP_ID, type ActivityEntity, type ActivityFields, type ActivityKind, type RejectReason } from "../types.ts";
+import { type ActivityEntity, type ActivityFields, type ActivityKind, type RejectReason } from "../types.ts";
 import { activityOf, type ActivityDef } from "./activity-def.ts";
 import { activityStartStep, forbidReason } from "./before/forbid.beforeop.ts";
 import { getActivityRegistry } from "../registry.ts";
@@ -82,7 +82,7 @@ export function spawnChildActivity(
     return { ok: false, reason: "unknownRef", detail: `unknown parent activity ${args.parent}` };
   }
   const id = nextActivityId(ctx.writer, ctx.session.cmdId);
-  const mapId = resolveMapId(ctx.writer.working, args.actor) ?? WORLD_MAP_ID;
+  const mapId = resolveMapId(ctx.writer.working, args.actor) ?? ctx.writer.working.worldMapId;
   const entity = makeActivityEntity({
     id,
     kind: args.kind,

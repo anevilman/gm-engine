@@ -1,6 +1,6 @@
 # Generators and world generation (draft design)
 
-**Status: draft to iterate on with Bradley.** Decisions below are agreed unless marked **Open**. Nothing here is built yet. Open questions are collected at the end.
+**Status: draft to iterate on with Bradley.** Decisions below are agreed unless marked **Open**. Generator tables, the runner, and the AI passes are not built. The campaign root, map parent, sibling order, and generation-tag fields are engine state. Open questions are collected at the end.
 
 ## Goals
 - **Hybrid world.** The skeleton of the world is generated up front, so it feels alive without the players. Detail can come later.
@@ -8,8 +8,8 @@
 - **Local models only**, through `ModelPort` (ai.md).
 
 ## The world
-- A campaign has **exactly one root map**, the world map. It is stored as a campaign attribute (e.g. `campaign.worldMapId`), not as a property of the map. Maps don't know they're the root. The engine never finds the root by tag; the campaign field is authoritative.
-- Maps store `parentMapId`, set by the create/move event. The root has none; only the campaign points at it. `children` is an ordered list derived in projection from the same events, never stored independently, so both directions stay consistent. Loose results placed by the linking pass just set their parent.
+- A campaign has **exactly one root map**, the world map. It is stored as `campaign.worldMapId`, not as a property of the map. Maps don't know they're the root. The engine never finds the root by tag; the campaign field is authoritative. `setWorldMap` changes it.
+- Maps store `parentMapId`, set by the create/move event. The root has none; only the campaign points at it. `children` is an ordered list derived in projection (`mapChildren`) from `parentMapId` and `linkSeq`, never stored independently, so both directions stay consistent. Create and move write `linkSeq` so sibling order follows those events. Loose results placed by the linking pass just set their parent.
 - The `world` generation tag only marks world-generator output and is how the picker finds world generators. When a world generator runs, the campaign points at the map it produced. Continents, planes and the rest depend on that generator's `run` list.
 - At creation the world gets primary places, maps, NPCs and factions, plus a **history**, both past and future.
 - **Time is tracked in days.** The GM and AI handle finer time (hours, rounds) only when players are present.

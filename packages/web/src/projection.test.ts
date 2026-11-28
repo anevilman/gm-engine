@@ -61,7 +61,7 @@ describe("chat projection", () => {
     const state = initialWorldState("c", "t");
     const map = run(
       state,
-      { kind: "createMap", parentId: "world", name: "Pit", mapKind: "battlemap", grid: { cols: 4, rows: 4, squareFt: 5, blocked: [] } } as never,
+      { kind: "createMap", parentMapId: "world", name: "Pit", mapKind: "battlemap", grid: { cols: 4, rows: 4, squareFt: 5, blocked: [] } } as never,
       "mk1",
     );
     const spawned = spawn(map.state, "sp1", Object.keys(map.state.maps).find((id) => id !== "world")!);
@@ -196,7 +196,7 @@ describe("chat projection", () => {
   test("damage-to-zero death line", () => {
     const made = run(
       initialWorldState("c", "t"),
-      { kind: "createMap", parentId: "world", name: "Pit", mapKind: "battlemap", grid: { cols: 80, rows: 8, squareFt: 5, blocked: [] } },
+      { kind: "createMap", parentMapId: "world", name: "Pit", mapKind: "battlemap", grid: { cols: 80, rows: 8, squareFt: 5, blocked: [] } },
       "pit",
     );
     const a = spawn(made.state, "a", "map_pit", { x: 0, y: 0, side: "a", name: "A" });
@@ -265,7 +265,7 @@ describe("chat projection", () => {
   test("reaction decision card pending (Scuttle)", () => {
     const made = run(
       initialWorldState("c", "t"),
-      { kind: "createMap", parentId: "world", name: "Pit", mapKind: "battlemap", grid: { cols: 80, rows: 8, squareFt: 5, blocked: [] } },
+      { kind: "createMap", parentMapId: "world", name: "Pit", mapKind: "battlemap", grid: { cols: 80, rows: 8, squareFt: 5, blocked: [] } },
       "pit",
     );
     const a = spawn(made.state, "a", "map_pit", { x: 0, y: 0, side: "a", name: "A" });

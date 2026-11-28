@@ -84,9 +84,9 @@ function mod(id: string, slug: string, selector: string, value: number, reach?: 
 function scene(): WorldState {
   const state = initialWorldState("camp", "Scope");
   state.rng = seedRng("scope");
-  const room = (id: string, name: string, parentId: string): MapNode => ({
+  const room = (id: string, name: string, parentMapId: string): MapNode => ({
     id,
-    parentId,
+    parentMapId,
     name,
     kind: "room",
     notes: notes(),

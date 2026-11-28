@@ -29,7 +29,16 @@ export { creatureOf };
 const BLOCKED_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 const STAT_NOTE = /\d+\s*(hp|ac|dc)\b/gi;
 
-export const EDITABLE_MAP_KEYS = new Set(["name", "kind", "grid", "background", "notes"]);
+export const EDITABLE_MAP_KEYS = new Set([
+  "name",
+  "kind",
+  "grid",
+  "background",
+  "notes",
+  "prompt",
+  "description",
+  "generationTags",
+]);
 
 export const NOT_OVERRIDABLE = new Set<Command["kind"]>([
   "startActivity",
@@ -123,7 +132,7 @@ export function isDescendant(state: WorldState, ancestorId: string, nodeId: stri
       return true;
     }
     seen.add(current);
-    current = state.maps[current]?.parentId ?? null;
+    current = state.maps[current]?.parentMapId ?? null;
   }
   return false;
 }

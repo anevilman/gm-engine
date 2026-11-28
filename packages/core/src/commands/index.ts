@@ -11,6 +11,8 @@ export {
   KillEntityCommandSchema,
   MoveEntityCommandSchema,
   MoveMapCommandSchema,
+  SetWorldMapCommandSchema,
+  RevealCommandSchema,
   NarrateCommandSchema,
   PinCommandSchema,
   RemoveEffectCommandSchema,

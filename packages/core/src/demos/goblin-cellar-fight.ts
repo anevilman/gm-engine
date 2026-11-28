@@ -39,10 +39,10 @@ export function cellarGrid(): Grid {
   return { cols: CELLAR_COLS, rows: CELLAR_ROWS, squareFt: 5, blocked: cellarBlockedSquares() };
 }
 
-export function goblinCellarCreateMap(parentId = "world"): Command {
+export function goblinCellarCreateMap(parentMapId = "world"): Command {
   return {
     kind: "createMap",
-    parentId,
+    parentMapId,
     name: "Cellar",
     mapKind: "battlemap",
     grid: cellarGrid(),

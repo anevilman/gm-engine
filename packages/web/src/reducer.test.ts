@@ -6,6 +6,7 @@ const world = {
   version: 1,
   campaignId: "c",
   name: "T",
+  worldMapId: "world",
   maps: {},
   entities: {},
   encounter: null,

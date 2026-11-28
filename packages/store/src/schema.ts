@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS campaign (
   name TEXT NOT NULL,
   schema_version INTEGER NOT NULL,
   rng_state TEXT NOT NULL,
-  pending TEXT
+  pending TEXT,
+  world_map_id TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS templates (
@@ -71,13 +72,18 @@ CREATE TABLE IF NOT EXISTS entities (
 
 CREATE TABLE IF NOT EXISTS maps (
   id TEXT PRIMARY KEY NOT NULL,
-  parent_id TEXT,
+  parent_map_id TEXT,
   name TEXT NOT NULL,
   kind TEXT NOT NULL,
   grid TEXT,
   background TEXT,
   notes TEXT NOT NULL,
-  effects TEXT NOT NULL DEFAULT '[]'
+  effects TEXT NOT NULL DEFAULT '[]',
+  prompt TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  generation_tags TEXT NOT NULL DEFAULT '[]',
+  visibility TEXT NOT NULL DEFAULT 'all',
+  link_seq INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS encounters (

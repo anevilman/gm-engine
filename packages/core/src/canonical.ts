@@ -3,8 +3,21 @@ import {
   type CampaignPending,
   type CreatureFields,
   type EffectInstance,
+  type RecordVisibility,
   type WorldState,
 } from "./types.ts";
+
+function fillNarrative<T extends { prompt?: string; description?: string; generationTags?: string[]; visibility?: RecordVisibility }>(
+  value: T,
+): T & { prompt: string; description: string; generationTags: string[]; visibility: RecordVisibility } {
+  return {
+    ...value,
+    prompt: value.prompt ?? "",
+    description: value.description ?? "",
+    generationTags: value.generationTags ?? [],
+    visibility: value.visibility ?? "all",
+  };
+}
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -63,9 +76,14 @@ function fillBearerEffects(state: WorldState): WorldState {
   }
   const maps: WorldState["maps"] = {};
   for (const [id, map] of Object.entries(state.maps)) {
-    maps[id] = map.effects ? map : { ...map, effects: [] };
+    const withEffects = map.effects ? map : { ...map, effects: [] };
+    maps[id] = { ...fillNarrative(withEffects), linkSeq: withEffects.linkSeq ?? 0 };
   }
-  return { ...state, entities, maps };
+  const filledEntities: WorldState["entities"] = {};
+  for (const [id, entity] of Object.entries(entities)) {
+    filledEntities[id] = fillNarrative(entity);
+  }
+  return { ...state, entities: filledEntities, maps };
 }
 
 function normalizePending(pending: WorldState["pending"] | unknown): CampaignPending | null {

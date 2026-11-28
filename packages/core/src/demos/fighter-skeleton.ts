@@ -8,8 +8,8 @@ export const FIGHTER_SKELETON_SPAWNS = [
   { templateId: "goblin-warrior", name: "Goblin B", side: "b", x: 7, y: 5 },
 ] as const;
 
-export function fighterSkeletonCreateMap(parentId = "world"): Command {
-  return goblinCellarCreateMap(parentId);
+export function fighterSkeletonCreateMap(parentMapId = "world"): Command {
+  return goblinCellarCreateMap(parentMapId);
 }
 
 export function fighterSkeletonSpawn(mapId: string, index: 0 | 1 | 2 | 3): Command {

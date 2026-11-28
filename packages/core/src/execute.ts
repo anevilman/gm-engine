@@ -7,7 +7,7 @@ import { resolveMapId } from "./location.ts";
 import { policy } from "./policy.ts";
 import { beginCommandActivity } from "./commands/activity-command.ts";
 import { runQueue } from "./rules/runner.ts";
-import { authorityFor, finishQueue, fromPolicy, reject, stampRoot, unique, WORLD_MAP_ID } from "./runtime.ts";
+import { authorityFor, finishQueue, fromPolicy, reject, stampRoot, unique } from "./runtime.ts";
 import type { TemplateRecord } from "./templates.ts";
 import { shippedTemplates } from "./templates.ts";
 import type { CommandResult, WorldState } from "./types.ts";
@@ -87,7 +87,7 @@ export function applyDamage(state: WorldState, target: string, opts: DamageOpts)
         wrapRoot: {
           type: "damage",
           payload: { kind: "damage", target, amount: opts.amount, type: opts.type ?? "untyped", ...(opts.nonlethal ? { nonlethal: true } : {}) },
-          perceiverMapIds: unique([resolveMapId(state, target) ?? WORLD_MAP_ID]),
+          perceiverMapIds: unique([resolveMapId(state, target) ?? state.worldMapId]),
           actorEntityId: target,
         },
       },

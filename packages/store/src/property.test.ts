@@ -26,7 +26,7 @@ function hasCycle(state: WorldState): boolean {
         return true;
       }
       seen.add(current);
-      current = state.maps[current]?.parentId ?? null;
+      current = state.maps[current]?.parentMapId ?? null;
     }
   }
   return false;
@@ -42,12 +42,12 @@ function step(state: WorldState, roll: number, n: number): unknown {
     return { kind: "say", speaker: "gm", text: `n${n}` };
   }
   if (kind === 0) {
-    return { kind: "createMap", parentId: map.id, name: `Place ${n}`, mapKind: n % 2 === 0 ? "site" : "room" };
+    return { kind: "createMap", parentMapId: map.id, name: `Place ${n}`, mapKind: n % 2 === 0 ? "site" : "room" };
   }
   if (kind === 1) {
     return {
       kind: "createMap",
-      parentId: map.id,
+      parentMapId: map.id,
       name: `Grid ${n}`,
       mapKind: "battlemap",
       grid: { cols: 2 + (roll % 3), rows: 2, squareFt: 5, blocked: [] },

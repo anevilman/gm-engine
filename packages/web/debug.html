@@ -100,6 +100,7 @@
             </select>
           </label>
           <label><input id="map-grid-on" type="checkbox" /> grid</label>
+          <label><input id="map-generated" type="checkbox" /> generated</label>
           <label>Cols <input id="map-cols" type="number" value="10" min="1" /></label>
           <label>Rows <input id="map-rows" type="number" value="10" min="1" /></label>
           <button id="map-create" type="button">Create map</button>
@@ -110,6 +111,8 @@
           <button id="map-rename-btn" type="button">Rename</button>
           <label>New parent <select id="map-reparent"></select></label>
           <button id="map-reparent-btn" type="button">Reparent</button>
+          <button id="map-set-world" type="button">Set as world</button>
+          <button id="map-reveal" type="button">Reveal</button>
           <button id="map-set-grid" type="button">Set grid</button>
           <button id="map-clear-grid" type="button">Clear grid</button>
         </div>
@@ -130,7 +133,9 @@
           <label>Map <select id="ent-map"></select></label>
           <label>X <input id="ent-x" type="number" placeholder="optional" /></label>
           <label>Y <input id="ent-y" type="number" placeholder="optional" /></label>
+          <label><input id="ent-generated" type="checkbox" /> generated</label>
           <button id="ent-spawn" type="button">Spawn</button>
+          <button id="ent-reveal" type="button">Reveal</button>
           <button id="ent-preset-caster" type="button">Fill test caster JSON</button>
           <button id="ent-preset-shield" type="button">Fill shield bearer JSON</button>
         </div>
@@ -386,10 +391,12 @@
           if (seen.has(id) || !maps[id]) return;
           seen.add(id);
           rows.push({ map: maps[id], depth });
-          const children = Object.values(maps).filter((node) => node.parentId === id).sort((a, b) => a.name.localeCompare(b.name));
+          const children = Object.values(maps)
+            .filter((node) => node.parentMapId === id)
+            .sort((a, b) => (a.linkSeq || 0) - (b.linkSeq || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
           for (const child of children) walk(child.id, depth + 1);
         }
-        walk("world", 0);
+        walk(state.worldMapId, 0);
         for (const map of Object.values(maps)) {
           if (!seen.has(map.id)) rows.push({ map, depth: 0 });
         }
@@ -398,11 +405,17 @@
           const grid = row.map.grid ? " grid " + row.map.grid.cols + "x" + row.map.grid.rows : "";
           const slugs = (row.map.effects || []).map((effect) => effect.slug);
           const fx = slugs.length ? " fx " + slugs.join(", ") : "";
-          li.textContent = "  ".repeat(row.depth) + row.map.name + " [" + row.map.kind + "] " + row.map.id + grid + fx;
+          const hidden = row.map.visibility === "gm" ? " gm" : "";
+          li.textContent = "  ".repeat(row.depth) + row.map.name + " [" + row.map.kind + "] " + row.map.id + grid + fx + hidden;
           list.appendChild(li);
         }
         const options = mapOptions();
-        fillSelect($("map-parent"), options);
+        const parentSelect = $("map-parent");
+        fillSelect(parentSelect, options, "(loose)");
+        if (!parentSelect.dataset.ready && state.worldMapId) {
+          parentSelect.value = state.worldMapId;
+          parentSelect.dataset.ready = "1";
+        }
         fillSelect($("map-selected"), options);
         fillSelect($("map-reparent"), options);
         fillSelect($("ent-map"), options);
@@ -730,13 +743,17 @@
       $("map-create").addEventListener("click", guard(async () => {
         const command = {
           kind: "createMap",
-          parentId: $("map-parent").value,
           name: $("map-name").value.trim(),
           mapKind: $("map-kind").value,
         };
+        const parent = $("map-parent").value;
+        if (parent) command.parentMapId = parent;
         if ($("map-grid-on").checked) command.grid = gridValue();
+        if ($("map-generated").checked) command.generated = true;
         await send(command);
       }));
+      $("map-set-world").addEventListener("click", guard(() => send({ kind: "setWorldMap", mapId: selectedMap() })));
+      $("map-reveal").addEventListener("click", guard(() => send({ kind: "reveal", id: selectedMap() })));
       $("map-rename-btn").addEventListener("click", guard(() => send({
         kind: "editMap",
         mapId: selectedMap(),
@@ -767,8 +784,11 @@
           try { freeform.fields = JSON.parse(rawFields); }
           catch (err) { throw new Error("fields JSON: " + (err instanceof Error ? err.message : String(err))); }
         }
-        await send({ kind: "spawnEntity", from: { freeform }, at });
+        const command = { kind: "spawnEntity", from: { freeform }, at };
+        if ($("ent-generated").checked) command.generated = true;
+        await send(command);
       }));
+      $("ent-reveal").addEventListener("click", guard(() => send({ kind: "reveal", id: selectedEnt() })));
       $("ent-selected").addEventListener("change", () => {
         if ($("ent-selected").value) selectEntity($("ent-selected").value);
       });

@@ -40,6 +40,7 @@ function moverId(step: Step, actor: string): string {
   return typeof step.params["who"] === "string" ? step.params["who"] : actor;
 }
 
+/** PF2e traits on the step. Generation tags are a different field and are not read here. */
 function stepTraits(step: Step): string[] {
   const traits = step.params["traits"];
   return Array.isArray(traits) ? traits.map(String) : [];
@@ -273,6 +274,7 @@ export function whenMatches(
     if (!side || side !== bearer.fields.side) {
       return false;
     }
+    // Creature traits only. `generationTags` is not a trait and must not match.
     if (!mover.fields.traits.includes(when.allyTrait)) {
       return false;
     }
@@ -423,6 +425,7 @@ export function matchingHooks<K extends Hook["kind"]>(
  * True when a `tag` hook that reaches this entity matches. The tag is not stored.
  * World-root rules contribute one while the attribute they name is present.
  */
+/** Participation `tag` hooks only. A generation tag of the same string does not count. */
 export function hasTag(state: WorldState, entityId: string, tag: string): boolean {
   if (!state.entities[entityId]) {
     return false;

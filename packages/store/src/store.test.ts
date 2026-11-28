@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalJson, type Command, type CommandEnvelope } from "@gm-engine/core";
+import { canonicalJson, mapChildren, type Command, type CommandEnvelope } from "@gm-engine/core";
 import { CampaignStore, type StoreOptions } from "./campaign-store.ts";
 
 const dirs: string[] = [];
@@ -81,7 +81,7 @@ describe("campaign store", () => {
 
   test("undo restores the pre-action projection and matches rebuild", () => {
     const { store } = open({ snapshotEvery: 2 });
-    expect(store.apply(player({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }, "town")).ok).toBe(true);
+    expect(store.apply(player({ kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" }, "town")).ok).toBe(true);
     expect(store.apply(player({ kind: "spawnEntity", from: { freeform: { name: "Ada", kind: "pc" } }, at: { kind: "map", mapId: "map_town" } }, "ada")).ok).toBe(true);
     const before = canonicalJson(store.getState());
     const edited = store.apply(
@@ -113,7 +113,7 @@ describe("campaign store", () => {
     const { store, dir } = open({ snapshotEvery: 2 });
     for (const [id, name] of [["m1", "Town"], ["m2", "Inn"], ["m3", "Cellar"], ["m4", "Loft"]] as const) {
       const parent = id === "m1" ? "world" : `map_${id === "m2" ? "m1" : id === "m3" ? "m2" : "m3"}`;
-      expect(store.apply(player({ kind: "createMap", parentId: parent, name, mapKind: "site" }, id)).ok).toBe(true);
+      expect(store.apply(player({ kind: "createMap", parentMapId: parent, name, mapKind: "site" }, id)).ok).toBe(true);
     }
     expect(store.eventsAfter(0)).toHaveLength(4);
     const snapsBefore = store.database().query("SELECT seq FROM snapshots ORDER BY seq").all() as { seq: number }[];
@@ -161,7 +161,7 @@ describe("campaign store", () => {
   test("restart and branch keep the same projection", () => {
     const dir = root();
     const store = CampaignStore.create(dir, "camp", "Test");
-    expect(store.apply(player({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }, "town")).ok).toBe(true);
+    expect(store.apply(player({ kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" }, "town")).ok).toBe(true);
     expect(store.apply(player({ kind: "narrate", text: "A town." }, "n")).ok).toBe(true);
     const snapshot = canonicalJson(store.getState());
     store.close();
@@ -176,6 +176,32 @@ describe("campaign store", () => {
     expect(copy.eventsAfter(0)).toHaveLength(2);
     expect(canonicalJson({ ...copy.getState(), campaignId: "camp" })).toBe(snapshot);
     copy.close();
+    reopened.close();
+  });
+
+  test("map tree, world root, and sibling order survive reopen", () => {
+    const dir = root();
+    const store = CampaignStore.create(dir, "camp", "Test");
+    expect(store.apply(player({ kind: "createMap", parentMapId: "world", name: "Bravo", mapKind: "site" }, "b")).ok).toBe(true);
+    expect(store.apply(player({ kind: "createMap", parentMapId: "world", name: "Alpha", mapKind: "site" }, "a")).ok).toBe(true);
+    expect(store.apply(player({ kind: "createMap", name: "Wilds", mapKind: "region" }, "wilds")).ok).toBe(true);
+    expect(store.apply(player({ kind: "setWorldMap", mapId: "map_wilds" }, "root")).ok).toBe(true);
+    expect(store.apply(player({ kind: "moveMap", mapId: "map_b", newParent: "map_wilds" }, "mv")).ok).toBe(true);
+    const live = canonicalJson(store.getState());
+    const row = store.database().query("SELECT world_map_id FROM campaign").get() as { world_map_id: string };
+    expect(row.world_map_id).toBe("map_wilds");
+    const parent = store.database().query("SELECT parent_map_id, link_seq FROM maps WHERE id = ?").get("map_b") as {
+      parent_map_id: string;
+      link_seq: number;
+    };
+    expect(parent.parent_map_id).toBe("map_wilds");
+    expect(parent.link_seq).toBeGreaterThan(0);
+    store.close();
+    const reopened = CampaignStore.open(dir, "camp");
+    expect(canonicalJson(reopened.getState())).toBe(live);
+    expect(canonicalJson(reopened.rebuild())).toBe(canonicalJson(reopened.readLive()));
+    expect(mapChildren(reopened.getState(), "map_wilds")).toEqual(["map_b"]);
+    expect(mapChildren(reopened.getState(), "world")).toEqual(["map_a"]);
     reopened.close();
   });
 
@@ -278,7 +304,7 @@ describe("campaign store", () => {
       player(
         {
           kind: "createMap",
-          parentId: "world",
+          parentMapId: "world",
           name: "Cellar",
           mapKind: "battlemap",
           grid: { cols: 4, rows: 4, squareFt: 5, blocked: [] },

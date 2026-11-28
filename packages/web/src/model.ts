@@ -66,6 +66,10 @@ export type Entity = {
   location: { kind: "map"; mapId: string; at?: { x: number; y: number } } | { kind: "carried"; by: string };
   notes: { public: string; gm: string };
   persona?: string;
+  prompt?: string;
+  description?: string;
+  generationTags?: string[];
+  visibility?: "all" | "gm";
   pins: string[];
   controller: { kind: string; playerId?: string };
   fields: CreatureFields;
@@ -73,9 +77,15 @@ export type Entity = {
 
 export type MapNode = {
   id: string;
-  parentId: string | null;
+  parentMapId: string | null;
+  /** Sibling order. Set by create and move. Absent sorts as 0. */
+  linkSeq?: number;
   name: string;
   kind: string;
+  prompt?: string;
+  description?: string;
+  generationTags?: string[];
+  visibility?: "all" | "gm";
   grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
   background?: { asset: string };
   notes: { public: string; gm: string };
@@ -86,6 +96,8 @@ export type WorldState = {
   version: number;
   campaignId: string;
   name: string;
+  /** Campaign root. Maps do not store this. */
+  worldMapId: string;
   maps: Record<string, MapNode>;
   entities: Record<string, Entity>;
   encounter: { mapId: string; round: number; order: string[]; turnIndex: number } | null;

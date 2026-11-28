@@ -4,6 +4,7 @@
 - Spell effects, feats, runes, stances, items and the rules content behind attributes are **effect instances on a bearer**: a creature, item, feature, or any map (World included; `MapNode.effects`, default `[]`). They are added and removed by events, so they are logged and undoable. Entity effects live in the entity JSON; map effects in `maps.effects`.
 - **Hooks live on effects.** Adding an effect adds its hooks; removing it removes them. There is no global code hook registry.
 - **Hooks are data, never code.** A hook names a fixed hook kind and refers to built-in step kinds. Content never contains functions or expressions, so effects stay serializable, explainable in the log, and importable from Foundry data.
+- **Generation tags are not traits.** `generationTags` on a map or entity is a separate field. `when.trait` reads step `params.traits`. `when.activityTraits` reads the activity registry. `when.allyTrait` reads `fields.traits`. A `tag` hook is a participation flag read by `hasTag`. Hook scope and hook labels do not read `generationTags`.
 
 ```ts
 interface EffectInstance {

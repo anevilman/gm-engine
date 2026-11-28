@@ -43,7 +43,7 @@ describe("map background and goblin cellar demo", () => {
     expect(
       parseCommand({
         kind: "createMap",
-        parentId: "world",
+        parentMapId: "world",
         name: "Cellar",
         mapKind: "battlemap",
         background: { asset: "https://evil.example/x.jpg" },
@@ -64,7 +64,7 @@ describe("map background and goblin cellar demo", () => {
         env(
           {
             kind: "createMap",
-            parentId: "world",
+            parentMapId: "world",
             name: "Hall",
             mapKind: "battlemap",
             grid: { cols: 4, rows: 4, squareFt: 5, blocked: [] },

@@ -1,4 +1,4 @@
-import { hasTag, type WorldState as CoreWorld } from "@gm-engine/core";
+import { hasTag, mapChildren, type WorldState as CoreWorld } from "@gm-engine/core";
 import type { Entity, MapNode, WorldState } from "./model.ts";
 
 export function isCreature(entity: Entity): boolean {
@@ -104,15 +104,16 @@ export function breadcrumb(state: WorldState, mapId: string): MapNode[] {
       break;
     }
     chain.push(node);
-    current = node.parentId;
+    current = node.parentMapId;
   }
   return chain.reverse();
 }
 
 export function childrenOf(state: WorldState, mapId: string): MapNode[] {
-  return Object.values(state.maps)
-    .filter((map) => map.parentId === mapId)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return mapChildren(state, mapId).flatMap((id) => {
+    const map = state.maps[id];
+    return map ? [map] : [];
+  });
 }
 
 export function currentTurnId(state: WorldState): string | undefined {

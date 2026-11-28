@@ -9,7 +9,7 @@ describe("command schemas", () => {
     expect(parseCommand({ kind: "say", speaker: "gm", text: "hello" }).ok).toBe(true);
     expect(parseCommand({ kind: "narrate", text: "A door." }).ok).toBe(true);
     expect(
-      parseCommand({ kind: "createMap", parentId: "world", name: "Town", mapKind: "settlement" }).ok,
+      parseCommand({ kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement" }).ok,
     ).toBe(true);
     expect(
       parseCommand({

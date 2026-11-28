@@ -32,8 +32,8 @@ Rule of thumb: if a feature can't be expressed as an existing command plus a min
 ```
 
 - **WorldState** is a pure value: `fold(events)`.
-- **Commands** are the only entry point (commands.md). Player, CLI, UI and AI send the same `Command` union; the transport attaches the source, never the caller's payload.
-- **Policy** decides per `(source, command, state)`: allow, deny, or require override.
+- **Commands** are the only entry point (commands.md). Player, CLI, UI and AI send the same `Command` union. The transport attaches `source`. The server stamps `actor` from the connection and ignores a client-supplied actor.
+- **Policy** decides per `(actor, command, state)` from the `PERMISSIONS` table: allow, deny, or require override. Visibility is a separate read-side filter.
 - **Handlers:** engine actions run as activities on the shared step queue (rules-engine.md, activities.md), with hooks on effects modifying and extending them; narrative writes are schema-validated patches; overrides (GM only) apply patches directly and fire no rules (state.md).
 - **Invariants** run after every command and only reject. Consequences (death at 0 HP, …) are hooks firing on the step that caused them, never state scans.
 - **Projections** are derived and rebuildable from the log: chat feed, sidebar, journal, memories (Phase 2).

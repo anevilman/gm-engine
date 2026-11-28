@@ -3,7 +3,7 @@ export type EntityId = string;
 export type WireEvent = {
   seq: number;
   source: string;
-  actor: { kind: string; playerId?: string; agent?: string };
+  actor: { kind: string; pcId?: string; role?: string };
   authority: string;
   command: { type: string; payload: unknown; cmdId?: string };
   patches: { op: string; path: (string | number)[]; value?: unknown }[];

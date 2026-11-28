@@ -4,7 +4,7 @@ import { ClientUpSchema, ServerDownSchema } from "@gm-engine/core";
 const envelope = {
   cmdId: "c1",
   source: "player" as const,
-  actor: { kind: "player" as const, playerId: "local" },
+  actor: { kind: "gm" as const },
   visibility: "all" as const,
   command: { kind: "say" as const, speaker: "gm", text: "hi" },
 };
@@ -27,7 +27,7 @@ describe("websocket protocol zod", () => {
     expect(
       ClientUpSchema.safeParse({
         type: "command",
-        envelope: { ...envelope, source: "ai", actor: { kind: "player", playerId: "local" } },
+        envelope: { ...envelope, source: "ai", actor: { kind: "gm" } },
       }).success,
     ).toBe(false);
   });

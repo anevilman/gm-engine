@@ -17,7 +17,7 @@ function ev(seq: number): WireEvent {
   return {
     seq,
     source: "player",
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     authority: "player",
     command: { type: "say", payload: { kind: "say", speaker: "gm", text: String(seq) } },
     patches: [],

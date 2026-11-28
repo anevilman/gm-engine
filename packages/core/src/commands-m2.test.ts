@@ -11,7 +11,7 @@ function env(command: unknown, cmdId: string, extra: Partial<CommandEnvelope> = 
   return {
     cmdId,
     source: "player",
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     visibility: "all",
     command: command as Command,
     ...extra,
@@ -202,17 +202,19 @@ describe("M2 commands", () => {
     }
   });
 
-  test("AI roll defaults to gm visibility", () => {
-    const result = must(
-      execute(initialWorldState("camp", "Test"), {
-        cmdId: "air",
-        source: "ai",
-        actor: { kind: "ai", agent: "director" },
-        visibility: "all",
-        command: { kind: "roll", formula: "1d20" },
-      }),
-    );
-    expect(result.events[0]?.command.visibility).toBe("gm");
-    expect(result.events[0]?.perceivers).toEqual([]);
+  test("AI roll is not permitted", () => {
+    const result = execute(initialWorldState("camp", "Test"), {
+      cmdId: "air",
+      source: "ai",
+      actor: { kind: "ai", role: "assistant" },
+      visibility: "all",
+      command: { kind: "roll", formula: "1d20" },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("notPermitted");
+      expect(result.denial?.command.type).toBe("denial");
+      expect(result.denial?.patches).toEqual([]);
+    }
   });
 });

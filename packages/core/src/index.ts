@@ -44,7 +44,8 @@ export {
   resolveMapId,
 } from "./location.ts";
 export { applyInverseHistory, applyPatches } from "./patch.ts";
-export { isPinnedPath, pathsConflict, policy } from "./policy.ts";
+export { isPinnedPath, pathsConflict, PERMISSIONS, policy, SCOPE_CHECKS, SCOPE_NAMES } from "./policy.ts";
+export type { PermissionActor, PermissionRow, ScopeCheck, ScopeName } from "./policy.ts";
 export { degreeOf } from "./rules/check.ts";
 export { parseFormula, rollDice } from "./rules/dice.ts";
 export { effective } from "./rules/effective.ts";
@@ -66,6 +67,7 @@ export {
 } from "./types.ts";
 export type {
   Actor,
+  AiRole,
   Authority,
   Command,
   CommandEnvelope,
@@ -88,6 +90,7 @@ export type {
   CampaignPending,
   PendingAction,
   PolicyDecision,
+  ProposalAcceptance,
   RejectReason,
   RewindDirective,
   RollRecord,

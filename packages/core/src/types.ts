@@ -26,12 +26,25 @@ export interface Square {
 }
 
 export type Source = "engine" | "ai" | "player";
-export type Authority = "ai" | "engine" | "player" | "override";
+export type Authority = "ai" | "engine" | "player" | "gm" | "override";
+
+/** AI roles. `assistant` is the table assistant. `npc:<id>` voices that NPC. */
+export type AiRole = "assistant" | `npc:${string}`;
 
 export type Actor =
-  | { kind: "player"; playerId: PlayerId }
-  | { kind: "ai"; agent: "director" | "jev" | `npc:${string}` }
+  | { kind: "gm" }
+  | { kind: "player"; pcId: EntityId }
+  | { kind: "ai"; role: AiRole }
   | { kind: "engine" };
+
+/**
+ * An accepted proposal runs as the GM. `causedBy` is the seq of the `propose` event.
+ * `acceptProposal` (M16) builds this envelope; the shape is accepted now.
+ */
+export interface ProposalAcceptance {
+  actor: { kind: "gm" };
+  causedBy: number;
+}
 
 export type Visibility = "all" | "gm" | { players: PlayerId[] };
 
@@ -622,6 +635,7 @@ export type RejectReason =
   | "pinnedByPlayer"
   | "useEngineAction"
   | "requiresOverride"
+  | "notPermitted"
   | "invariant"
   | "backupFailed"
   | "actionPending"
@@ -661,6 +675,11 @@ export interface CommandEnvelope {
   command: Command;
   visibility: Visibility;
   expectedVersion?: number;
+  /**
+   * Seq of the proposal event when this command carries out an acceptance.
+   * The actor on that run is `{ kind: "gm" }`. See `ProposalAcceptance`.
+   */
+  causedBy?: number;
 }
 
 export type AddEffectSpec =
@@ -740,7 +759,9 @@ export type Command =
   | { kind: "undo" }
   | { kind: "rewind"; toSeq: number }
   | { kind: "startEncounter"; mapId: MapId; participants: EntityId[] }
-  | { kind: "endEncounter" };
+  | { kind: "endEncounter" }
+  | { kind: "propose"; items: Command[]; rationale: string; basisSeq: number }
+  | { kind: "assistantNote"; text: string; refs?: string[] };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -757,11 +778,11 @@ export type CommandResult =
       /** Set for undo/rewind. The store deletes rows; core does not append events. */
       directive?: RewindDirective;
     }
-  | { ok: false; reason: RejectReason; detail: string };
+  | { ok: false; reason: RejectReason; detail: string; denial?: GameEvent };
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -794,6 +815,8 @@ export const COMMAND_KINDS = [
   "rewind",
   "startEncounter",
   "endEncounter",
+  "propose",
+  "assistantNote",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

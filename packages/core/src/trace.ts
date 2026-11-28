@@ -108,6 +108,15 @@ export const TraceEntrySchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      kind: z.literal("denial"),
+      command: z.string(),
+      actor: z.string(),
+      reason: z.string(),
+      detail: z.string(),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("event"),
       type: z.string(),
       payload: z.record(z.string(), z.unknown()),

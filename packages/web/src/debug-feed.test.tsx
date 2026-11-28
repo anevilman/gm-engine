@@ -9,7 +9,7 @@ import type { WireEvent } from "./model.ts";
 const event: WireEvent = {
   seq: 3,
   source: "player",
-  actor: { kind: "player", playerId: "local" },
+  actor: { kind: "gm" },
   authority: "player",
   command: { type: "say", cmdId: "c1:s1", payload: { text: "hi" } },
   patches: [],

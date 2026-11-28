@@ -2,223 +2,227 @@
 // Registration is by the exported kind. The path is only where the file was found.
 
 import m0_commands_addEffect_command_ts from "./commands/addEffect.command.ts";
-import m1_commands_cancelAction_command_ts from "./commands/cancelAction.command.ts";
-import m2_commands_createMap_command_ts from "./commands/createMap.command.ts";
-import m3_commands_damage_command_ts from "./commands/damage.command.ts";
-import m4_commands_editMap_command_ts from "./commands/editMap.command.ts";
-import m5_commands_editNotes_command_ts from "./commands/editNotes.command.ts";
-import m6_commands_endEncounter_command_ts from "./commands/endEncounter.command.ts";
-import m7_commands_heal_command_ts from "./commands/heal.command.ts";
-import m8_commands_killEntity_command_ts from "./commands/killEntity.command.ts";
-import m9_commands_moveEntity_command_ts from "./commands/moveEntity.command.ts";
-import m10_commands_moveMap_command_ts from "./commands/moveMap.command.ts";
-import m11_commands_narrate_command_ts from "./commands/narrate.command.ts";
-import m12_commands_override_command_ts from "./commands/override.command.ts";
-import m13_commands_pin_command_ts from "./commands/pin.command.ts";
-import m14_commands_removeEffect_command_ts from "./commands/removeEffect.command.ts";
-import m15_commands_removeEntity_command_ts from "./commands/removeEntity.command.ts";
-import m16_commands_resolveDecision_command_ts from "./commands/resolveDecision.command.ts";
-import m17_commands_reveal_command_ts from "./commands/reveal.command.ts";
-import m18_commands_rewind_command_ts from "./commands/rewind.command.ts";
-import m19_commands_roll_command_ts from "./commands/roll.command.ts";
-import m20_commands_rollCheck_command_ts from "./commands/rollCheck.command.ts";
-import m21_commands_say_command_ts from "./commands/say.command.ts";
-import m22_commands_setField_command_ts from "./commands/setField.command.ts";
-import m23_commands_setWorldMap_command_ts from "./commands/setWorldMap.command.ts";
-import m24_commands_spawnEntity_command_ts from "./commands/spawnEntity.command.ts";
-import m25_commands_startActivity_command_ts from "./commands/startActivity.command.ts";
-import m26_commands_startEncounter_command_ts from "./commands/startEncounter.command.ts";
-import m27_commands_undo_command_ts from "./commands/undo.command.ts";
-import m28_commands_unpin_command_ts from "./commands/unpin.command.ts";
-import m29_content_generated_goblin_scuttle_activity_ts from "./content/generated/goblin-scuttle.activity.ts";
-import m30_rules_activities_crawl_activity_ts from "./rules/activities/crawl.activity.ts";
-import m31_rules_activities_drop_prone_activity_ts from "./rules/activities/drop-prone.activity.ts";
-import m32_rules_activities_end_turn_activity_ts from "./rules/activities/end-turn.activity.ts";
-import m33_rules_activities_power_attack_activity_ts from "./rules/activities/power-attack.activity.ts";
-import m34_rules_activities_raise_a_shield_activity_ts from "./rules/activities/raise-a-shield.activity.ts";
-import m35_rules_activities_recovery_check_activity_ts from "./rules/activities/recovery-check.activity.ts";
-import m36_rules_activities_resolve_damage_activity_ts from "./rules/activities/resolve-damage.activity.ts";
-import m37_rules_activities_stand_activity_ts from "./rules/activities/stand.activity.ts";
-import m38_rules_activities_start_turn_activity_ts from "./rules/activities/start-turn.activity.ts";
-import m39_rules_activities_step_activity_ts from "./rules/activities/step.activity.ts";
-import m40_rules_activities_stride_activity_ts from "./rules/activities/stride.activity.ts";
-import m41_rules_activities_strike_activity_ts from "./rules/activities/strike.activity.ts";
-import m42_rules_before_forbid_beforeop_ts from "./rules/before/forbid.beforeop.ts";
-import m43_rules_before_reduceDamage_beforeop_ts from "./rules/before/reduceDamage.beforeop.ts";
-import m44_rules_before_replaceStep_beforeop_ts from "./rules/before/replaceStep.beforeop.ts";
-import m45_rules_before_rollTwice_beforeop_ts from "./rules/before/rollTwice.beforeop.ts";
-import m46_rules_hooks_after_hook_ts from "./rules/hooks/after.hook.ts";
-import m47_rules_hooks_before_hook_ts from "./rules/hooks/before.hook.ts";
-import m48_rules_hooks_iwr_hook_ts from "./rules/hooks/iwr.hook.ts";
-import m49_rules_hooks_modifier_hook_ts from "./rules/hooks/modifier.hook.ts";
-import m50_rules_hooks_reaction_hook_ts from "./rules/hooks/reaction.hook.ts";
-import m51_rules_hooks_tag_hook_ts from "./rules/hooks/tag.hook.ts";
-import m52_rules_hooks_timing_hook_ts from "./rules/hooks/timing.hook.ts";
-import m53_rules_placeholders_activity_placeholder_ts from "./rules/placeholders/activity.placeholder.ts";
-import m54_rules_placeholders_actor_placeholder_ts from "./rules/placeholders/actor.placeholder.ts";
-import m55_rules_placeholders_attr_placeholder_ts from "./rules/placeholders/attr.placeholder.ts";
-import m56_rules_placeholders_caster_spell_dc_placeholder_ts from "./rules/placeholders/caster-spell-dc.placeholder.ts";
-import m57_rules_placeholders_damage_type_placeholder_ts from "./rules/placeholders/damage-type.placeholder.ts";
-import m58_rules_placeholders_neg_value_placeholder_ts from "./rules/placeholders/neg-value.placeholder.ts";
-import m59_rules_placeholders_param_placeholder_ts from "./rules/placeholders/param.placeholder.ts";
-import m60_rules_placeholders_parent_placeholder_ts from "./rules/placeholders/parent.placeholder.ts";
-import m61_rules_placeholders_remaining_placeholder_ts from "./rules/placeholders/remaining.placeholder.ts";
-import m62_rules_placeholders_self_placeholder_ts from "./rules/placeholders/self.placeholder.ts";
-import m63_rules_placeholders_target_placeholder_ts from "./rules/placeholders/target.placeholder.ts";
-import m64_rules_placeholders_value_placeholder_ts from "./rules/placeholders/value.placeholder.ts";
-import m65_rules_steps_addEffect_step_ts from "./rules/steps/addEffect.step.ts";
-import m66_rules_steps_adjustActivity_step_ts from "./rules/steps/adjustActivity.step.ts";
-import m67_rules_steps_adjustAttribute_step_ts from "./rules/steps/adjustAttribute.step.ts";
-import m68_rules_steps_adjustEffect_step_ts from "./rules/steps/adjustEffect.step.ts";
-import m69_rules_steps_applyDamage_step_ts from "./rules/steps/applyDamage.step.ts";
-import m70_rules_steps_applyImmunity_step_ts from "./rules/steps/applyImmunity.step.ts";
-import m71_rules_steps_applyResistance_step_ts from "./rules/steps/applyResistance.step.ts";
-import m72_rules_steps_applyShieldBlock_step_ts from "./rules/steps/applyShieldBlock.step.ts";
-import m73_rules_steps_applyWeakness_step_ts from "./rules/steps/applyWeakness.step.ts";
-import m74_rules_steps_attackRoll_step_ts from "./rules/steps/attackRoll.step.ts";
-import m75_rules_steps_countAttack_step_ts from "./rules/steps/countAttack.step.ts";
-import m76_rules_steps_die_step_ts from "./rules/steps/die.step.ts";
-import m77_rules_steps_expireEffects_step_ts from "./rules/steps/expireEffects.step.ts";
-import m78_rules_steps_heal_step_ts from "./rules/steps/heal.step.ts";
-import m79_rules_steps_knockOut_step_ts from "./rules/steps/knockOut.step.ts";
-import m80_rules_steps_leaveInitiative_step_ts from "./rules/steps/leaveInitiative.step.ts";
-import m81_rules_steps_move_step_ts from "./rules/steps/move.step.ts";
-import m82_rules_steps_needsDecision_step_ts from "./rules/steps/needsDecision.step.ts";
-import m83_rules_steps_reaction_step_ts from "./rules/steps/reaction.step.ts";
-import m84_rules_steps_removeEffect_step_ts from "./rules/steps/removeEffect.step.ts";
-import m85_rules_steps_resetActions_step_ts from "./rules/steps/resetActions.step.ts";
-import m86_rules_steps_rollDamage_step_ts from "./rules/steps/rollDamage.step.ts";
-import m87_rules_steps_rollInitiative_step_ts from "./rules/steps/rollInitiative.step.ts";
-import m88_rules_steps_savingThrow_step_ts from "./rules/steps/savingThrow.step.ts";
-import m89_rules_steps_setAttribute_step_ts from "./rules/steps/setAttribute.step.ts";
-import m90_rules_steps_setEncounter_step_ts from "./rules/steps/setEncounter.step.ts";
-import m91_rules_steps_spendActions_step_ts from "./rules/steps/spendActions.step.ts";
-import m92_rules_steps_spendAmmo_step_ts from "./rules/steps/spendAmmo.step.ts";
-import m93_rules_steps_startActivity_step_ts from "./rules/steps/startActivity.step.ts";
-import m94_rules_steps_startDying_step_ts from "./rules/steps/startDying.step.ts";
-import m95_rules_steps_turnEnd_step_ts from "./rules/steps/turnEnd.step.ts";
-import m96_rules_steps_turnStart_step_ts from "./rules/steps/turnStart.step.ts";
+import m1_commands_assistantNote_command_ts from "./commands/assistantNote.command.ts";
+import m2_commands_cancelAction_command_ts from "./commands/cancelAction.command.ts";
+import m3_commands_createMap_command_ts from "./commands/createMap.command.ts";
+import m4_commands_damage_command_ts from "./commands/damage.command.ts";
+import m5_commands_editMap_command_ts from "./commands/editMap.command.ts";
+import m6_commands_editNotes_command_ts from "./commands/editNotes.command.ts";
+import m7_commands_endEncounter_command_ts from "./commands/endEncounter.command.ts";
+import m8_commands_heal_command_ts from "./commands/heal.command.ts";
+import m9_commands_killEntity_command_ts from "./commands/killEntity.command.ts";
+import m10_commands_moveEntity_command_ts from "./commands/moveEntity.command.ts";
+import m11_commands_moveMap_command_ts from "./commands/moveMap.command.ts";
+import m12_commands_narrate_command_ts from "./commands/narrate.command.ts";
+import m13_commands_override_command_ts from "./commands/override.command.ts";
+import m14_commands_pin_command_ts from "./commands/pin.command.ts";
+import m15_commands_propose_command_ts from "./commands/propose.command.ts";
+import m16_commands_removeEffect_command_ts from "./commands/removeEffect.command.ts";
+import m17_commands_removeEntity_command_ts from "./commands/removeEntity.command.ts";
+import m18_commands_resolveDecision_command_ts from "./commands/resolveDecision.command.ts";
+import m19_commands_reveal_command_ts from "./commands/reveal.command.ts";
+import m20_commands_rewind_command_ts from "./commands/rewind.command.ts";
+import m21_commands_roll_command_ts from "./commands/roll.command.ts";
+import m22_commands_rollCheck_command_ts from "./commands/rollCheck.command.ts";
+import m23_commands_say_command_ts from "./commands/say.command.ts";
+import m24_commands_setField_command_ts from "./commands/setField.command.ts";
+import m25_commands_setWorldMap_command_ts from "./commands/setWorldMap.command.ts";
+import m26_commands_spawnEntity_command_ts from "./commands/spawnEntity.command.ts";
+import m27_commands_startActivity_command_ts from "./commands/startActivity.command.ts";
+import m28_commands_startEncounter_command_ts from "./commands/startEncounter.command.ts";
+import m29_commands_undo_command_ts from "./commands/undo.command.ts";
+import m30_commands_unpin_command_ts from "./commands/unpin.command.ts";
+import m31_content_generated_goblin_scuttle_activity_ts from "./content/generated/goblin-scuttle.activity.ts";
+import m32_rules_activities_crawl_activity_ts from "./rules/activities/crawl.activity.ts";
+import m33_rules_activities_drop_prone_activity_ts from "./rules/activities/drop-prone.activity.ts";
+import m34_rules_activities_end_turn_activity_ts from "./rules/activities/end-turn.activity.ts";
+import m35_rules_activities_power_attack_activity_ts from "./rules/activities/power-attack.activity.ts";
+import m36_rules_activities_raise_a_shield_activity_ts from "./rules/activities/raise-a-shield.activity.ts";
+import m37_rules_activities_recovery_check_activity_ts from "./rules/activities/recovery-check.activity.ts";
+import m38_rules_activities_resolve_damage_activity_ts from "./rules/activities/resolve-damage.activity.ts";
+import m39_rules_activities_stand_activity_ts from "./rules/activities/stand.activity.ts";
+import m40_rules_activities_start_turn_activity_ts from "./rules/activities/start-turn.activity.ts";
+import m41_rules_activities_step_activity_ts from "./rules/activities/step.activity.ts";
+import m42_rules_activities_stride_activity_ts from "./rules/activities/stride.activity.ts";
+import m43_rules_activities_strike_activity_ts from "./rules/activities/strike.activity.ts";
+import m44_rules_before_forbid_beforeop_ts from "./rules/before/forbid.beforeop.ts";
+import m45_rules_before_reduceDamage_beforeop_ts from "./rules/before/reduceDamage.beforeop.ts";
+import m46_rules_before_replaceStep_beforeop_ts from "./rules/before/replaceStep.beforeop.ts";
+import m47_rules_before_rollTwice_beforeop_ts from "./rules/before/rollTwice.beforeop.ts";
+import m48_rules_hooks_after_hook_ts from "./rules/hooks/after.hook.ts";
+import m49_rules_hooks_before_hook_ts from "./rules/hooks/before.hook.ts";
+import m50_rules_hooks_iwr_hook_ts from "./rules/hooks/iwr.hook.ts";
+import m51_rules_hooks_modifier_hook_ts from "./rules/hooks/modifier.hook.ts";
+import m52_rules_hooks_reaction_hook_ts from "./rules/hooks/reaction.hook.ts";
+import m53_rules_hooks_tag_hook_ts from "./rules/hooks/tag.hook.ts";
+import m54_rules_hooks_timing_hook_ts from "./rules/hooks/timing.hook.ts";
+import m55_rules_placeholders_activity_placeholder_ts from "./rules/placeholders/activity.placeholder.ts";
+import m56_rules_placeholders_actor_placeholder_ts from "./rules/placeholders/actor.placeholder.ts";
+import m57_rules_placeholders_attr_placeholder_ts from "./rules/placeholders/attr.placeholder.ts";
+import m58_rules_placeholders_caster_spell_dc_placeholder_ts from "./rules/placeholders/caster-spell-dc.placeholder.ts";
+import m59_rules_placeholders_damage_type_placeholder_ts from "./rules/placeholders/damage-type.placeholder.ts";
+import m60_rules_placeholders_neg_value_placeholder_ts from "./rules/placeholders/neg-value.placeholder.ts";
+import m61_rules_placeholders_param_placeholder_ts from "./rules/placeholders/param.placeholder.ts";
+import m62_rules_placeholders_parent_placeholder_ts from "./rules/placeholders/parent.placeholder.ts";
+import m63_rules_placeholders_remaining_placeholder_ts from "./rules/placeholders/remaining.placeholder.ts";
+import m64_rules_placeholders_self_placeholder_ts from "./rules/placeholders/self.placeholder.ts";
+import m65_rules_placeholders_target_placeholder_ts from "./rules/placeholders/target.placeholder.ts";
+import m66_rules_placeholders_value_placeholder_ts from "./rules/placeholders/value.placeholder.ts";
+import m67_rules_steps_addEffect_step_ts from "./rules/steps/addEffect.step.ts";
+import m68_rules_steps_adjustActivity_step_ts from "./rules/steps/adjustActivity.step.ts";
+import m69_rules_steps_adjustAttribute_step_ts from "./rules/steps/adjustAttribute.step.ts";
+import m70_rules_steps_adjustEffect_step_ts from "./rules/steps/adjustEffect.step.ts";
+import m71_rules_steps_applyDamage_step_ts from "./rules/steps/applyDamage.step.ts";
+import m72_rules_steps_applyImmunity_step_ts from "./rules/steps/applyImmunity.step.ts";
+import m73_rules_steps_applyResistance_step_ts from "./rules/steps/applyResistance.step.ts";
+import m74_rules_steps_applyShieldBlock_step_ts from "./rules/steps/applyShieldBlock.step.ts";
+import m75_rules_steps_applyWeakness_step_ts from "./rules/steps/applyWeakness.step.ts";
+import m76_rules_steps_attackRoll_step_ts from "./rules/steps/attackRoll.step.ts";
+import m77_rules_steps_countAttack_step_ts from "./rules/steps/countAttack.step.ts";
+import m78_rules_steps_die_step_ts from "./rules/steps/die.step.ts";
+import m79_rules_steps_expireEffects_step_ts from "./rules/steps/expireEffects.step.ts";
+import m80_rules_steps_heal_step_ts from "./rules/steps/heal.step.ts";
+import m81_rules_steps_knockOut_step_ts from "./rules/steps/knockOut.step.ts";
+import m82_rules_steps_leaveInitiative_step_ts from "./rules/steps/leaveInitiative.step.ts";
+import m83_rules_steps_move_step_ts from "./rules/steps/move.step.ts";
+import m84_rules_steps_needsDecision_step_ts from "./rules/steps/needsDecision.step.ts";
+import m85_rules_steps_reaction_step_ts from "./rules/steps/reaction.step.ts";
+import m86_rules_steps_removeEffect_step_ts from "./rules/steps/removeEffect.step.ts";
+import m87_rules_steps_resetActions_step_ts from "./rules/steps/resetActions.step.ts";
+import m88_rules_steps_rollDamage_step_ts from "./rules/steps/rollDamage.step.ts";
+import m89_rules_steps_rollInitiative_step_ts from "./rules/steps/rollInitiative.step.ts";
+import m90_rules_steps_savingThrow_step_ts from "./rules/steps/savingThrow.step.ts";
+import m91_rules_steps_setAttribute_step_ts from "./rules/steps/setAttribute.step.ts";
+import m92_rules_steps_setEncounter_step_ts from "./rules/steps/setEncounter.step.ts";
+import m93_rules_steps_spendActions_step_ts from "./rules/steps/spendActions.step.ts";
+import m94_rules_steps_spendAmmo_step_ts from "./rules/steps/spendAmmo.step.ts";
+import m95_rules_steps_startActivity_step_ts from "./rules/steps/startActivity.step.ts";
+import m96_rules_steps_startDying_step_ts from "./rules/steps/startDying.step.ts";
+import m97_rules_steps_turnEnd_step_ts from "./rules/steps/turnEnd.step.ts";
+import m98_rules_steps_turnStart_step_ts from "./rules/steps/turnStart.step.ts";
 import { buildRegistry, installRegistries } from "./registry.ts";
 import { ACTIVITY_KINDS, BEFORE_OP_KINDS, COMMAND_KINDS, HOOK_KINDS, PLACEHOLDER_NAMES, STEP_KINDS } from "./types.ts";
 
 const stepEntries = [
-  { def: m65_rules_steps_addEffect_step_ts, source: "rules/steps/addEffect.step.ts" },
-  { def: m66_rules_steps_adjustActivity_step_ts, source: "rules/steps/adjustActivity.step.ts" },
-  { def: m67_rules_steps_adjustAttribute_step_ts, source: "rules/steps/adjustAttribute.step.ts" },
-  { def: m68_rules_steps_adjustEffect_step_ts, source: "rules/steps/adjustEffect.step.ts" },
-  { def: m69_rules_steps_applyDamage_step_ts, source: "rules/steps/applyDamage.step.ts" },
-  { def: m70_rules_steps_applyImmunity_step_ts, source: "rules/steps/applyImmunity.step.ts" },
-  { def: m71_rules_steps_applyResistance_step_ts, source: "rules/steps/applyResistance.step.ts" },
-  { def: m72_rules_steps_applyShieldBlock_step_ts, source: "rules/steps/applyShieldBlock.step.ts" },
-  { def: m73_rules_steps_applyWeakness_step_ts, source: "rules/steps/applyWeakness.step.ts" },
-  { def: m74_rules_steps_attackRoll_step_ts, source: "rules/steps/attackRoll.step.ts" },
-  { def: m75_rules_steps_countAttack_step_ts, source: "rules/steps/countAttack.step.ts" },
-  { def: m76_rules_steps_die_step_ts, source: "rules/steps/die.step.ts" },
-  { def: m77_rules_steps_expireEffects_step_ts, source: "rules/steps/expireEffects.step.ts" },
-  { def: m78_rules_steps_heal_step_ts, source: "rules/steps/heal.step.ts" },
-  { def: m79_rules_steps_knockOut_step_ts, source: "rules/steps/knockOut.step.ts" },
-  { def: m80_rules_steps_leaveInitiative_step_ts, source: "rules/steps/leaveInitiative.step.ts" },
-  { def: m81_rules_steps_move_step_ts, source: "rules/steps/move.step.ts" },
-  { def: m82_rules_steps_needsDecision_step_ts, source: "rules/steps/needsDecision.step.ts" },
-  { def: m83_rules_steps_reaction_step_ts, source: "rules/steps/reaction.step.ts" },
-  { def: m84_rules_steps_removeEffect_step_ts, source: "rules/steps/removeEffect.step.ts" },
-  { def: m85_rules_steps_resetActions_step_ts, source: "rules/steps/resetActions.step.ts" },
-  { def: m86_rules_steps_rollDamage_step_ts, source: "rules/steps/rollDamage.step.ts" },
-  { def: m87_rules_steps_rollInitiative_step_ts, source: "rules/steps/rollInitiative.step.ts" },
-  { def: m88_rules_steps_savingThrow_step_ts, source: "rules/steps/savingThrow.step.ts" },
-  { def: m89_rules_steps_setAttribute_step_ts, source: "rules/steps/setAttribute.step.ts" },
-  { def: m90_rules_steps_setEncounter_step_ts, source: "rules/steps/setEncounter.step.ts" },
-  { def: m91_rules_steps_spendActions_step_ts, source: "rules/steps/spendActions.step.ts" },
-  { def: m92_rules_steps_spendAmmo_step_ts, source: "rules/steps/spendAmmo.step.ts" },
-  { def: m93_rules_steps_startActivity_step_ts, source: "rules/steps/startActivity.step.ts" },
-  { def: m94_rules_steps_startDying_step_ts, source: "rules/steps/startDying.step.ts" },
-  { def: m95_rules_steps_turnEnd_step_ts, source: "rules/steps/turnEnd.step.ts" },
-  { def: m96_rules_steps_turnStart_step_ts, source: "rules/steps/turnStart.step.ts" },
+  { def: m67_rules_steps_addEffect_step_ts, source: "rules/steps/addEffect.step.ts" },
+  { def: m68_rules_steps_adjustActivity_step_ts, source: "rules/steps/adjustActivity.step.ts" },
+  { def: m69_rules_steps_adjustAttribute_step_ts, source: "rules/steps/adjustAttribute.step.ts" },
+  { def: m70_rules_steps_adjustEffect_step_ts, source: "rules/steps/adjustEffect.step.ts" },
+  { def: m71_rules_steps_applyDamage_step_ts, source: "rules/steps/applyDamage.step.ts" },
+  { def: m72_rules_steps_applyImmunity_step_ts, source: "rules/steps/applyImmunity.step.ts" },
+  { def: m73_rules_steps_applyResistance_step_ts, source: "rules/steps/applyResistance.step.ts" },
+  { def: m74_rules_steps_applyShieldBlock_step_ts, source: "rules/steps/applyShieldBlock.step.ts" },
+  { def: m75_rules_steps_applyWeakness_step_ts, source: "rules/steps/applyWeakness.step.ts" },
+  { def: m76_rules_steps_attackRoll_step_ts, source: "rules/steps/attackRoll.step.ts" },
+  { def: m77_rules_steps_countAttack_step_ts, source: "rules/steps/countAttack.step.ts" },
+  { def: m78_rules_steps_die_step_ts, source: "rules/steps/die.step.ts" },
+  { def: m79_rules_steps_expireEffects_step_ts, source: "rules/steps/expireEffects.step.ts" },
+  { def: m80_rules_steps_heal_step_ts, source: "rules/steps/heal.step.ts" },
+  { def: m81_rules_steps_knockOut_step_ts, source: "rules/steps/knockOut.step.ts" },
+  { def: m82_rules_steps_leaveInitiative_step_ts, source: "rules/steps/leaveInitiative.step.ts" },
+  { def: m83_rules_steps_move_step_ts, source: "rules/steps/move.step.ts" },
+  { def: m84_rules_steps_needsDecision_step_ts, source: "rules/steps/needsDecision.step.ts" },
+  { def: m85_rules_steps_reaction_step_ts, source: "rules/steps/reaction.step.ts" },
+  { def: m86_rules_steps_removeEffect_step_ts, source: "rules/steps/removeEffect.step.ts" },
+  { def: m87_rules_steps_resetActions_step_ts, source: "rules/steps/resetActions.step.ts" },
+  { def: m88_rules_steps_rollDamage_step_ts, source: "rules/steps/rollDamage.step.ts" },
+  { def: m89_rules_steps_rollInitiative_step_ts, source: "rules/steps/rollInitiative.step.ts" },
+  { def: m90_rules_steps_savingThrow_step_ts, source: "rules/steps/savingThrow.step.ts" },
+  { def: m91_rules_steps_setAttribute_step_ts, source: "rules/steps/setAttribute.step.ts" },
+  { def: m92_rules_steps_setEncounter_step_ts, source: "rules/steps/setEncounter.step.ts" },
+  { def: m93_rules_steps_spendActions_step_ts, source: "rules/steps/spendActions.step.ts" },
+  { def: m94_rules_steps_spendAmmo_step_ts, source: "rules/steps/spendAmmo.step.ts" },
+  { def: m95_rules_steps_startActivity_step_ts, source: "rules/steps/startActivity.step.ts" },
+  { def: m96_rules_steps_startDying_step_ts, source: "rules/steps/startDying.step.ts" },
+  { def: m97_rules_steps_turnEnd_step_ts, source: "rules/steps/turnEnd.step.ts" },
+  { def: m98_rules_steps_turnStart_step_ts, source: "rules/steps/turnStart.step.ts" },
 ];
 export const stepRegistry = buildRegistry(stepEntries, STEP_KINDS);
 
 const commandEntries = [
   { def: m0_commands_addEffect_command_ts, source: "commands/addEffect.command.ts" },
-  { def: m1_commands_cancelAction_command_ts, source: "commands/cancelAction.command.ts" },
-  { def: m2_commands_createMap_command_ts, source: "commands/createMap.command.ts" },
-  { def: m3_commands_damage_command_ts, source: "commands/damage.command.ts" },
-  { def: m4_commands_editMap_command_ts, source: "commands/editMap.command.ts" },
-  { def: m5_commands_editNotes_command_ts, source: "commands/editNotes.command.ts" },
-  { def: m6_commands_endEncounter_command_ts, source: "commands/endEncounter.command.ts" },
-  { def: m7_commands_heal_command_ts, source: "commands/heal.command.ts" },
-  { def: m8_commands_killEntity_command_ts, source: "commands/killEntity.command.ts" },
-  { def: m9_commands_moveEntity_command_ts, source: "commands/moveEntity.command.ts" },
-  { def: m10_commands_moveMap_command_ts, source: "commands/moveMap.command.ts" },
-  { def: m11_commands_narrate_command_ts, source: "commands/narrate.command.ts" },
-  { def: m12_commands_override_command_ts, source: "commands/override.command.ts" },
-  { def: m13_commands_pin_command_ts, source: "commands/pin.command.ts" },
-  { def: m14_commands_removeEffect_command_ts, source: "commands/removeEffect.command.ts" },
-  { def: m15_commands_removeEntity_command_ts, source: "commands/removeEntity.command.ts" },
-  { def: m16_commands_resolveDecision_command_ts, source: "commands/resolveDecision.command.ts" },
-  { def: m17_commands_reveal_command_ts, source: "commands/reveal.command.ts" },
-  { def: m18_commands_rewind_command_ts, source: "commands/rewind.command.ts" },
-  { def: m19_commands_roll_command_ts, source: "commands/roll.command.ts" },
-  { def: m20_commands_rollCheck_command_ts, source: "commands/rollCheck.command.ts" },
-  { def: m21_commands_say_command_ts, source: "commands/say.command.ts" },
-  { def: m22_commands_setField_command_ts, source: "commands/setField.command.ts" },
-  { def: m23_commands_setWorldMap_command_ts, source: "commands/setWorldMap.command.ts" },
-  { def: m24_commands_spawnEntity_command_ts, source: "commands/spawnEntity.command.ts" },
-  { def: m25_commands_startActivity_command_ts, source: "commands/startActivity.command.ts" },
-  { def: m26_commands_startEncounter_command_ts, source: "commands/startEncounter.command.ts" },
-  { def: m27_commands_undo_command_ts, source: "commands/undo.command.ts" },
-  { def: m28_commands_unpin_command_ts, source: "commands/unpin.command.ts" },
+  { def: m1_commands_assistantNote_command_ts, source: "commands/assistantNote.command.ts" },
+  { def: m2_commands_cancelAction_command_ts, source: "commands/cancelAction.command.ts" },
+  { def: m3_commands_createMap_command_ts, source: "commands/createMap.command.ts" },
+  { def: m4_commands_damage_command_ts, source: "commands/damage.command.ts" },
+  { def: m5_commands_editMap_command_ts, source: "commands/editMap.command.ts" },
+  { def: m6_commands_editNotes_command_ts, source: "commands/editNotes.command.ts" },
+  { def: m7_commands_endEncounter_command_ts, source: "commands/endEncounter.command.ts" },
+  { def: m8_commands_heal_command_ts, source: "commands/heal.command.ts" },
+  { def: m9_commands_killEntity_command_ts, source: "commands/killEntity.command.ts" },
+  { def: m10_commands_moveEntity_command_ts, source: "commands/moveEntity.command.ts" },
+  { def: m11_commands_moveMap_command_ts, source: "commands/moveMap.command.ts" },
+  { def: m12_commands_narrate_command_ts, source: "commands/narrate.command.ts" },
+  { def: m13_commands_override_command_ts, source: "commands/override.command.ts" },
+  { def: m14_commands_pin_command_ts, source: "commands/pin.command.ts" },
+  { def: m15_commands_propose_command_ts, source: "commands/propose.command.ts" },
+  { def: m16_commands_removeEffect_command_ts, source: "commands/removeEffect.command.ts" },
+  { def: m17_commands_removeEntity_command_ts, source: "commands/removeEntity.command.ts" },
+  { def: m18_commands_resolveDecision_command_ts, source: "commands/resolveDecision.command.ts" },
+  { def: m19_commands_reveal_command_ts, source: "commands/reveal.command.ts" },
+  { def: m20_commands_rewind_command_ts, source: "commands/rewind.command.ts" },
+  { def: m21_commands_roll_command_ts, source: "commands/roll.command.ts" },
+  { def: m22_commands_rollCheck_command_ts, source: "commands/rollCheck.command.ts" },
+  { def: m23_commands_say_command_ts, source: "commands/say.command.ts" },
+  { def: m24_commands_setField_command_ts, source: "commands/setField.command.ts" },
+  { def: m25_commands_setWorldMap_command_ts, source: "commands/setWorldMap.command.ts" },
+  { def: m26_commands_spawnEntity_command_ts, source: "commands/spawnEntity.command.ts" },
+  { def: m27_commands_startActivity_command_ts, source: "commands/startActivity.command.ts" },
+  { def: m28_commands_startEncounter_command_ts, source: "commands/startEncounter.command.ts" },
+  { def: m29_commands_undo_command_ts, source: "commands/undo.command.ts" },
+  { def: m30_commands_unpin_command_ts, source: "commands/unpin.command.ts" },
 ];
 export const commandRegistry = buildRegistry(commandEntries, COMMAND_KINDS);
 
 const hookEntries = [
-  { def: m46_rules_hooks_after_hook_ts, source: "rules/hooks/after.hook.ts" },
-  { def: m47_rules_hooks_before_hook_ts, source: "rules/hooks/before.hook.ts" },
-  { def: m48_rules_hooks_iwr_hook_ts, source: "rules/hooks/iwr.hook.ts" },
-  { def: m49_rules_hooks_modifier_hook_ts, source: "rules/hooks/modifier.hook.ts" },
-  { def: m50_rules_hooks_reaction_hook_ts, source: "rules/hooks/reaction.hook.ts" },
-  { def: m51_rules_hooks_tag_hook_ts, source: "rules/hooks/tag.hook.ts" },
-  { def: m52_rules_hooks_timing_hook_ts, source: "rules/hooks/timing.hook.ts" },
+  { def: m48_rules_hooks_after_hook_ts, source: "rules/hooks/after.hook.ts" },
+  { def: m49_rules_hooks_before_hook_ts, source: "rules/hooks/before.hook.ts" },
+  { def: m50_rules_hooks_iwr_hook_ts, source: "rules/hooks/iwr.hook.ts" },
+  { def: m51_rules_hooks_modifier_hook_ts, source: "rules/hooks/modifier.hook.ts" },
+  { def: m52_rules_hooks_reaction_hook_ts, source: "rules/hooks/reaction.hook.ts" },
+  { def: m53_rules_hooks_tag_hook_ts, source: "rules/hooks/tag.hook.ts" },
+  { def: m54_rules_hooks_timing_hook_ts, source: "rules/hooks/timing.hook.ts" },
 ];
 export const hookRegistry = buildRegistry(hookEntries, HOOK_KINDS);
 
 const beforeOpEntries = [
-  { def: m42_rules_before_forbid_beforeop_ts, source: "rules/before/forbid.beforeop.ts" },
-  { def: m43_rules_before_reduceDamage_beforeop_ts, source: "rules/before/reduceDamage.beforeop.ts" },
-  { def: m44_rules_before_replaceStep_beforeop_ts, source: "rules/before/replaceStep.beforeop.ts" },
-  { def: m45_rules_before_rollTwice_beforeop_ts, source: "rules/before/rollTwice.beforeop.ts" },
+  { def: m44_rules_before_forbid_beforeop_ts, source: "rules/before/forbid.beforeop.ts" },
+  { def: m45_rules_before_reduceDamage_beforeop_ts, source: "rules/before/reduceDamage.beforeop.ts" },
+  { def: m46_rules_before_replaceStep_beforeop_ts, source: "rules/before/replaceStep.beforeop.ts" },
+  { def: m47_rules_before_rollTwice_beforeop_ts, source: "rules/before/rollTwice.beforeop.ts" },
 ];
 export const beforeOpRegistry = buildRegistry(beforeOpEntries, BEFORE_OP_KINDS);
 
 const placeholderEntries = [
-  { def: m53_rules_placeholders_activity_placeholder_ts, source: "rules/placeholders/activity.placeholder.ts" },
-  { def: m54_rules_placeholders_actor_placeholder_ts, source: "rules/placeholders/actor.placeholder.ts" },
-  { def: m55_rules_placeholders_attr_placeholder_ts, source: "rules/placeholders/attr.placeholder.ts" },
-  { def: m56_rules_placeholders_caster_spell_dc_placeholder_ts, source: "rules/placeholders/caster-spell-dc.placeholder.ts" },
-  { def: m57_rules_placeholders_damage_type_placeholder_ts, source: "rules/placeholders/damage-type.placeholder.ts" },
-  { def: m58_rules_placeholders_neg_value_placeholder_ts, source: "rules/placeholders/neg-value.placeholder.ts" },
-  { def: m59_rules_placeholders_param_placeholder_ts, source: "rules/placeholders/param.placeholder.ts" },
-  { def: m60_rules_placeholders_parent_placeholder_ts, source: "rules/placeholders/parent.placeholder.ts" },
-  { def: m61_rules_placeholders_remaining_placeholder_ts, source: "rules/placeholders/remaining.placeholder.ts" },
-  { def: m62_rules_placeholders_self_placeholder_ts, source: "rules/placeholders/self.placeholder.ts" },
-  { def: m63_rules_placeholders_target_placeholder_ts, source: "rules/placeholders/target.placeholder.ts" },
-  { def: m64_rules_placeholders_value_placeholder_ts, source: "rules/placeholders/value.placeholder.ts" },
+  { def: m55_rules_placeholders_activity_placeholder_ts, source: "rules/placeholders/activity.placeholder.ts" },
+  { def: m56_rules_placeholders_actor_placeholder_ts, source: "rules/placeholders/actor.placeholder.ts" },
+  { def: m57_rules_placeholders_attr_placeholder_ts, source: "rules/placeholders/attr.placeholder.ts" },
+  { def: m58_rules_placeholders_caster_spell_dc_placeholder_ts, source: "rules/placeholders/caster-spell-dc.placeholder.ts" },
+  { def: m59_rules_placeholders_damage_type_placeholder_ts, source: "rules/placeholders/damage-type.placeholder.ts" },
+  { def: m60_rules_placeholders_neg_value_placeholder_ts, source: "rules/placeholders/neg-value.placeholder.ts" },
+  { def: m61_rules_placeholders_param_placeholder_ts, source: "rules/placeholders/param.placeholder.ts" },
+  { def: m62_rules_placeholders_parent_placeholder_ts, source: "rules/placeholders/parent.placeholder.ts" },
+  { def: m63_rules_placeholders_remaining_placeholder_ts, source: "rules/placeholders/remaining.placeholder.ts" },
+  { def: m64_rules_placeholders_self_placeholder_ts, source: "rules/placeholders/self.placeholder.ts" },
+  { def: m65_rules_placeholders_target_placeholder_ts, source: "rules/placeholders/target.placeholder.ts" },
+  { def: m66_rules_placeholders_value_placeholder_ts, source: "rules/placeholders/value.placeholder.ts" },
 ];
 export const placeholderRegistry = buildRegistry(placeholderEntries, PLACEHOLDER_NAMES);
 
 const activityEntries = [
-  { def: m29_content_generated_goblin_scuttle_activity_ts, source: "content/generated/goblin-scuttle.activity.ts" },
-  { def: m30_rules_activities_crawl_activity_ts, source: "rules/activities/crawl.activity.ts" },
-  { def: m31_rules_activities_drop_prone_activity_ts, source: "rules/activities/drop-prone.activity.ts" },
-  { def: m32_rules_activities_end_turn_activity_ts, source: "rules/activities/end-turn.activity.ts" },
-  { def: m33_rules_activities_power_attack_activity_ts, source: "rules/activities/power-attack.activity.ts" },
-  { def: m34_rules_activities_raise_a_shield_activity_ts, source: "rules/activities/raise-a-shield.activity.ts" },
-  { def: m35_rules_activities_recovery_check_activity_ts, source: "rules/activities/recovery-check.activity.ts" },
-  { def: m36_rules_activities_resolve_damage_activity_ts, source: "rules/activities/resolve-damage.activity.ts" },
-  { def: m37_rules_activities_stand_activity_ts, source: "rules/activities/stand.activity.ts" },
-  { def: m38_rules_activities_start_turn_activity_ts, source: "rules/activities/start-turn.activity.ts" },
-  { def: m39_rules_activities_step_activity_ts, source: "rules/activities/step.activity.ts" },
-  { def: m40_rules_activities_stride_activity_ts, source: "rules/activities/stride.activity.ts" },
-  { def: m41_rules_activities_strike_activity_ts, source: "rules/activities/strike.activity.ts" },
+  { def: m31_content_generated_goblin_scuttle_activity_ts, source: "content/generated/goblin-scuttle.activity.ts" },
+  { def: m32_rules_activities_crawl_activity_ts, source: "rules/activities/crawl.activity.ts" },
+  { def: m33_rules_activities_drop_prone_activity_ts, source: "rules/activities/drop-prone.activity.ts" },
+  { def: m34_rules_activities_end_turn_activity_ts, source: "rules/activities/end-turn.activity.ts" },
+  { def: m35_rules_activities_power_attack_activity_ts, source: "rules/activities/power-attack.activity.ts" },
+  { def: m36_rules_activities_raise_a_shield_activity_ts, source: "rules/activities/raise-a-shield.activity.ts" },
+  { def: m37_rules_activities_recovery_check_activity_ts, source: "rules/activities/recovery-check.activity.ts" },
+  { def: m38_rules_activities_resolve_damage_activity_ts, source: "rules/activities/resolve-damage.activity.ts" },
+  { def: m39_rules_activities_stand_activity_ts, source: "rules/activities/stand.activity.ts" },
+  { def: m40_rules_activities_start_turn_activity_ts, source: "rules/activities/start-turn.activity.ts" },
+  { def: m41_rules_activities_step_activity_ts, source: "rules/activities/step.activity.ts" },
+  { def: m42_rules_activities_stride_activity_ts, source: "rules/activities/stride.activity.ts" },
+  { def: m43_rules_activities_strike_activity_ts, source: "rules/activities/strike.activity.ts" },
 ];
 export const activityRegistry = buildRegistry(activityEntries, ACTIVITY_KINDS);
 

@@ -16,7 +16,7 @@ function env(
   return {
     cmdId,
     source: "player",
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     visibility: "all",
     command: command as Command,
     ...extra,
@@ -27,7 +27,7 @@ function ai(command: unknown, cmdId = "ai1"): CommandEnvelope {
   return {
     cmdId,
     source: "ai",
-    actor: { kind: "ai", agent: "director" },
+    actor: { kind: "ai", role: "assistant" },
     visibility: "all",
     command: command as Command,
   };
@@ -205,7 +205,7 @@ describe("execute world commands", () => {
     expect(hidden.events[0]?.perceivers).toEqual([]);
   });
 
-  test("player setField needs override; override HP 0 does not kill; hp below 0 rejects", () => {
+  test("GM setField needs override; override HP 0 does not kill; hp below 0 rejects", () => {
     let state = initialWorldState("camp", "Test");
     state = {
       ...state,
@@ -295,7 +295,7 @@ describe("execute world commands", () => {
     expect(canonicalJson(normalize(undone))).toBe(canonicalJson(initial));
   });
 
-  test("killEntity sets dead; a pinned path blocks direct writes from every source", () => {
+  test("killEntity sets dead; a pin blocks an engine setField and an AI setField is not permitted", () => {
     let state = initialWorldState("camp", "Test");
     state = { ...state, entities: { ent_pc: pc("ent_pc", 12) } };
     const killed = must(execute(state, env({ kind: "killEntity", id: "ent_pc" }, "k")));
@@ -309,7 +309,7 @@ describe("execute world commands", () => {
     );
     expect(aiWrite.ok).toBe(false);
     if (!aiWrite.ok) {
-      expect(aiWrite.reason).toBe("pinnedByPlayer");
+      expect(aiWrite.reason).toBe("notPermitted");
     }
     const engineWrite = execute(
       pinned.state,

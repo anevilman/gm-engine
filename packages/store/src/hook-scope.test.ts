@@ -24,7 +24,7 @@ function player(command: unknown, cmdId: string): CommandEnvelope {
   return {
     cmdId,
     source: "player",
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     visibility: "all",
     command: command as Command,
   };

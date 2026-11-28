@@ -64,6 +64,8 @@ export function formatTraceEntry(entry: TraceEntry): string {
       return `timing ${entry.at} actor=${entry.actor}${entry.detail ? ` ${entry.detail}` : ""}`;
     case "reject":
       return `reject ${entry.reason} ${entry.detail}`;
+    case "denial":
+      return `denial ${entry.actor} ${entry.command} ${entry.reason} ${entry.detail}`;
     case "event":
       return `event ${entry.type} ${JSON.stringify(entry.payload)}`;
     default:
@@ -78,7 +80,7 @@ export function traceLines(entries: readonly TraceEntry[]): TraceLine[] {
     if (entry.kind === "step") {
       depth = entry.depth;
     }
-    const reject = entry.kind === "reject" || (entry.kind === "before" && entry.op === "forbid");
+    const reject = entry.kind === "reject" || entry.kind === "denial" || (entry.kind === "before" && entry.op === "forbid");
     return { text: formatTraceEntry(entry), depth, reject };
   });
 }

@@ -119,6 +119,9 @@ export class CampaignStore {
       ...(exec?.trace ? { trace: exec.trace } : {}),
     });
     if (!result.ok) {
+      if (result.denial) {
+        return this.persistDenial(result, result.denial);
+      }
       return result;
     }
     if (result.directive) {
@@ -149,6 +152,21 @@ export class CampaignStore {
     tx();
     this.state = folded;
     return { ...result, events: stamped, state: folded };
+  }
+
+  private persistDenial(result: Extract<ApplyResult, { ok: false }>, denial: GameEvent): ApplyResult {
+    const stamped = { ...denial, ts: this.opts.now().toISOString() };
+    const folded = fold(this.state, [stamped]);
+    const frames = framesAfter(this.state, [stamped]);
+    const tx = this.db.transaction(() => {
+      this.insertEvents([stamped]);
+      this.writeProjection(folded);
+      this.writeSnapshots(frames);
+      this.opts.beforeCommit?.();
+    });
+    tx();
+    this.state = folded;
+    return { ...result, denial: stamped };
   }
 
   /** Latest snapshot at or before `toSeq`, then fold. Defaults to the live log. */

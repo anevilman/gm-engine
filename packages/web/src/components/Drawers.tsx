@@ -7,7 +7,7 @@ import { AURA_HOOKS, GROUND_HOOKS, RING_HOOKS } from "../presets.ts";
 export function Drawers(props: {
   drawer: Drawer;
   world: WorldState | null;
-  events: { seq: number; source: string; actor: { kind: string; playerId?: string; agent?: string }; authority: string; command: { type: string; payload: unknown }; causedBy?: number }[];
+  events: { seq: number; source: string; actor: { kind: string; pcId?: string; role?: string }; authority: string; command: { type: string; payload: unknown }; causedBy?: number }[];
   notice: string;
   playerId: string;
   onClose: () => void;
@@ -59,7 +59,7 @@ function title(drawer: Drawer): string {
 }
 
 function EventLog(props: {
-  events: { seq: number; source: string; actor: { kind: string; playerId?: string; agent?: string }; authority: string; command: { type: string; payload: unknown }; causedBy?: number }[];
+  events: { seq: number; source: string; actor: { kind: string; pcId?: string; role?: string }; authority: string; command: { type: string; payload: unknown }; causedBy?: number }[];
   onRewind: (toSeq: number, deleted: number) => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -76,7 +76,13 @@ function EventLog(props: {
       <tbody>
         {props.events.map((event) => {
           const actor =
-            event.actor.kind === "player" ? `player:${event.actor.playerId}` : event.actor.kind === "ai" ? `ai:${event.actor.agent}` : "engine";
+            event.actor.kind === "gm"
+              ? "gm"
+              : event.actor.kind === "player"
+                ? `player:${event.actor.pcId ?? ""}`
+                : event.actor.kind === "ai"
+                  ? `ai:${event.actor.role ?? ""}`
+                  : "engine";
           return (
             <tr key={event.seq}>
               <td>{event.seq}</td>

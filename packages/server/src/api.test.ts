@@ -29,14 +29,14 @@ function envelope(command: unknown, cmdId: string, source: "player" | "ai" = "pl
     return {
       cmdId,
       source,
-      actor: { kind: "ai", agent: "director" },
+      actor: { kind: "ai", role: "assistant" },
       command,
     };
   }
   return {
     cmdId,
     source,
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     visibility: "all",
     command,
   };
@@ -46,6 +46,52 @@ beforeAll(() => installTestFixtures());
 afterAll(() => restoreTestFixtures());
 
 describe("campaign command API", () => {
+  test("a client-supplied actor is replaced with the GM", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gm-actor-"));
+    const handler = handlerFor(tmp);
+    const createdRes = await handler(
+      new Request("http://127.0.0.1/api/campaigns", {
+        method: "POST",
+        body: JSON.stringify({ name: "Trust" }),
+      }),
+    );
+    const created = await bodyOf(createdRes);
+    const id = created["id"] as string;
+    const sayRes = await handler(
+      new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
+        method: "POST",
+        body: JSON.stringify({
+          cmdId: "spoof",
+          source: "player",
+          actor: { kind: "player", pcId: "ent_pc" },
+          visibility: "all",
+          command: { kind: "say", speaker: "gm", text: "spoof" },
+        }),
+      }),
+    );
+    expect(sayRes.status).toBe(200);
+    const said = await bodyOf(sayRes);
+    const saidEvents = said["events"] as { actor: unknown; authority: string }[];
+    expect(saidEvents[0]?.actor).toEqual({ kind: "gm" });
+    expect(saidEvents[0]?.authority).toBe("gm");
+
+    const undoRes = await handler(
+      new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
+        method: "POST",
+        body: JSON.stringify({
+          cmdId: "spoof-undo",
+          source: "player",
+          actor: { kind: "ai", role: "assistant" },
+          command: { kind: "undo" },
+        }),
+      }),
+    );
+    expect(undoRes.status).toBe(200);
+    const undone = await bodyOf(undoRes);
+    expect(undone["ok"]).toBe(true);
+    expect(undone["resync"]).toBe(true);
+  });
+
   test("lists, branches, runs commands, undoes, and rewinds", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "gm-api-"));
     const handler = handlerFor(tmp);

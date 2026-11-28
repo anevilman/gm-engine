@@ -8,10 +8,20 @@ function env(command: unknown, cmdId = "c1", extra: Partial<CommandEnvelope> = {
   return {
     cmdId,
     source: "player",
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     visibility: "all",
     command: command as Command,
     ...extra,
+  };
+}
+
+function engine(command: unknown, cmdId = "en1"): CommandEnvelope {
+  return {
+    cmdId,
+    source: "engine",
+    actor: { kind: "engine" },
+    visibility: "all",
+    command: command as Command,
   };
 }
 
@@ -19,7 +29,7 @@ function ai(command: unknown, cmdId = "ai1"): CommandEnvelope {
   return {
     cmdId,
     source: "ai",
-    actor: { kind: "ai", agent: "director" },
+    actor: { kind: "ai", role: "assistant" },
     visibility: "all",
     command: command as Command,
   };
@@ -118,28 +128,19 @@ describe("authority", () => {
     }
   });
 
-  test("AI override is allowed and logged source ai; pin:true is denied", () => {
+  test("AI override and pin:true are not permitted", () => {
     const state = withEntities({ ent_wolf: pc("ent_wolf", 8, "creature") });
-    const result = must(
-      execute(
-        state,
-        ai({ kind: "override", inner: { kind: "setField", id: "ent_wolf", path: "fields.hp.current", value: 0 } }, "aio"),
-      ),
-    );
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0]?.source).toBe("ai");
-    expect(result.events[0]?.authority).toBe("override");
-    const pinned = execute(
-      state,
-      ai({
-        kind: "override",
-        pin: true,
-        inner: { kind: "setField", id: "ent_wolf", path: "fields.hp.current", value: 1 },
-      }, "aipin"),
-    );
-    expect(pinned.ok).toBe(false);
-    if (!pinned.ok) {
-      expect(pinned.reason).toBe("requiresOverride");
+    for (const [command, id] of [
+      [{ kind: "override", inner: { kind: "setField", id: "ent_wolf", path: "fields.hp.current", value: 0 } }, "aio"],
+      [{ kind: "override", pin: true, inner: { kind: "setField", id: "ent_wolf", path: "fields.hp.current", value: 1 } }, "aipin"],
+    ] as const) {
+      const result = execute(state, ai(command, id));
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toBe("notPermitted");
+        expect(result.denial?.command.type).toBe("denial");
+      }
+      expect(state.entities["ent_wolf"]?.kind === "creature" && state.entities["ent_wolf"].fields.hp.current).toBe(8);
     }
   });
 
@@ -155,12 +156,12 @@ describe("authority", () => {
       const result = execute(state, ai(command, id));
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.reason).toBe("requiresOverride");
+        expect(result.reason).toBe("notPermitted");
       }
     }
   });
 
-  test("direct write to a pinned path is rejected pinnedByPlayer for player moveEntity/editNotes and AI setField", () => {
+  test("direct write to a pinned path is rejected pinnedByPlayer for GM moveEntity/editNotes and engine setField", () => {
     let state = withEntities({ ent_pc: pc("ent_pc") });
     state = must(execute(state, env({ kind: "pin", id: "ent_pc", path: "location" }, "pl"))).state;
     state = must(execute(state, env({ kind: "pin", id: "ent_pc", path: "notes.public" }, "pn"))).state;
@@ -178,10 +179,15 @@ describe("authority", () => {
     if (!notes.ok) {
       expect(notes.reason).toBe("pinnedByPlayer");
     }
-    const field = execute(state, ai({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 }, "sf"));
+    const field = execute(state, engine({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 }, "sf"));
     expect(field.ok).toBe(false);
     if (!field.ok) {
       expect(field.reason).toBe("pinnedByPlayer");
+    }
+    const aiField = execute(state, ai({ kind: "setField", id: "ent_pc", path: "fields.hp.current", value: 1 }, "aisf"));
+    expect(aiField.ok).toBe(false);
+    if (!aiField.ok) {
+      expect(aiField.reason).toBe("notPermitted");
     }
   });
 

@@ -2,7 +2,7 @@
 
 The human GM runs the game, combat included. The AI is an assistant: it suggests, drafts, fills in details and looks things up. The engine still owns rules, dice, numbers and state, and the AI never decides HP, rolls or legality.
 
-All AI goes through `execute()` with `source: "ai"`. AI code lives in `packages/ai` (`assistant/`, `ports/`, `memory/`, `fakes/`), which depends on core, never the reverse. Models are local only. With no model running, and in all unit tests, fakes stand in; unit tests make no network calls.
+All AI goes through `execute()` with `source: "ai"` and `actor: {kind:"ai", role}` (`assistant`, or `npc:<id>` for a voiced NPC). AI code lives in `packages/ai` (`assistant/`, `ports/`, `memory/`, `fakes/`), which depends on core, never the reverse. Models are local only. With no model running, and in all unit tests, fakes stand in; unit tests make no network calls.
 
 ## Role
 - **The GM:** final authority (AGENTS.md hard rule 4). Pins, overrides, undo, rewind, kill, reveal, accepting and rejecting proposals. The GM controls every non-PC creature and runs combat.
@@ -21,24 +21,24 @@ A campaign setting, changed by a command.
 | Tactic suggestions | off (only when the GM asks) | off, suggest |
 | Mechanical writes | never | never |
 
-"Auto" means the inner commands run without a click, still logged `source: ai`, flagged and undoable.
+"Auto" is a campaign setting for later. The permissions table does not let an `ai` actor run those inner commands. The only AI commands are `propose` and `assistantNote`.
 
 ## Approval flow
-1. The AI sends `propose {items: Command[], rationale, basisSeq}`. It writes a `proposalCreated` event (`visibility: "gm"`) and a pending row in the proposals projection.
-2. The GM sends `acceptProposal {proposalId, edited?: Command[]}` or `rejectProposal {proposalId, reason?}`.
-3. On accept, the items (the edited ones if the GM edited them) run through `execute` with the GM as actor and `causedBy` the proposal event. **Dice roll at accept, never at proposal time.** A proposal only gets schema and policy checks up front, so no one can preview a roll and discard it.
+1. The AI sends `propose {items: Command[], rationale, basisSeq}`. That command writes a `propose` event (`visibility: "gm"`, payload is the command) and does not run the items. The approvals inbox and its projection are M16.
+2. The GM sends `acceptProposal {proposalId, edited?: Command[]}` or `rejectProposal {proposalId, reason?}` (M16; those commands are not registered).
+3. On accept, the items (the edited ones if the GM edited them) run through `execute` as `ProposalAcceptance`: `actor: {kind:"gm"}` and `causedBy` the `propose` event seq. **Dice roll at accept, never at proposal time.** A proposal only gets schema and policy checks up front, so no one can preview a roll and discard it.
 4. If later events touched the same entities after `basisSeq`, accept re-checks policy and may reject with `staleProposal`.
 5. Undo of an accept removes its whole tree, like any command.
 
 ## Interaction surface
-An envelope with `source: "ai"` may hold only `propose` and `assistantNote`, plus the commands an area set to auto allows. `policy()` enforces this.
+An envelope whose actor is `ai` may hold only `propose` and `assistantNote`. `PERMISSIONS` enforces that. Areas set to auto do not add command kinds; the inbox is M16.
 
 | Tier | Commands / tools | Notes |
 |---|---|---|
 | Read-only tools (not commands, not logged) | `getSummary`, `getEntity`, `legalCommands`, `searchRules`, `searchContent`, `listTables`, `readLog` (GM view), `readMemory` | The assistant's context builders |
 | Direct | `assistantNote {text, refs}` (GM-only chat line), `propose` | The only AI writes that skip approval |
 | Inside a proposal | `narrate`, `say`, `whisper`, `editNotes`, `fillDetails`, `generate`, `createMap`, `editMap`, `spawnEntity`, `moveEntity` (non-participants), `startEncounter`, `endEncounter`, `startActivity` (tactic suggestion, non-PC creatures), `resolveDecision` (non-player decisions), `generateMapImage` | Policy runs again at accept |
-| Auto (when an area is set to auto) | `fillDetails`, `say` as the voiced NPC | Logged and flagged |
+| Auto (campaign setting, not granted yet) | `fillDetails`, `say` as the voiced NPC | Not in `PERMISSIONS`. The `ai` actor cannot run them |
 | Never | `setField`, `override`, `addEffect`, `removeEffect`, `damage`, `heal`, `roll`, `pin`, `unpin`, `undo`, `rewind`, `killEntity`, `reveal`, `acceptProposal`, `rejectProposal`, `upgradeTemplate` | `useEngineAction` / `requiresGm` |
 
 Tool JSON schemas are generated from the command zod schemas. Where the assistant needs a typed choice (which NPC, which option), the local model answers with JSON constrained to a schema of the offered ids, or the GM decides. Decision pauses (rules-engine.md) are answered by the GM; the AI may propose an answer.

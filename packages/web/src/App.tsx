@@ -166,7 +166,7 @@ export function App(props: { initial?: ClientState } = {}) {
       const result = await postCommand(campaignId, {
         cmdId: nextCmdId(),
         source: "player",
-        actor: { kind: "player", playerId: state.playerId },
+        actor: { kind: "gm" },
         visibility: "all",
         command,
       });

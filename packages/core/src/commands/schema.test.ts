@@ -102,7 +102,7 @@ describe("command schemas", () => {
     const good = parseEnvelope({
       cmdId: "cmd_1",
       source: "player",
-      actor: { kind: "player", playerId: "local" },
+      actor: { kind: "gm" },
       command: { kind: "undo" },
     });
     expect(good.ok).toBe(true);
@@ -114,7 +114,7 @@ describe("command schemas", () => {
       parseEnvelope({
         cmdId: "bad id",
         source: "player",
-        actor: { kind: "player", playerId: "local" },
+        actor: { kind: "gm" },
         command: { kind: "undo" },
       }).ok,
     ).toBe(false);
@@ -132,7 +132,7 @@ describe("command schemas", () => {
       parseEnvelope({
         cmdId: "cmd_3",
         source: "ai",
-        actor: { kind: "ai", agent: "npc:ent_a" },
+        actor: { kind: "ai", role: "npc:ent_a" },
         command: { kind: "say", speaker: "gm", text: "hi" },
       }).ok,
     ).toBe(true);
@@ -140,7 +140,7 @@ describe("command schemas", () => {
       parseEnvelope({
         cmdId: "cmd_4",
         source: "ai",
-        actor: { kind: "ai", agent: "narrator" },
+        actor: { kind: "ai", role: "narrator" },
         command: { kind: "say", speaker: "gm", text: "hi" },
       }).ok,
     ).toBe(false);
@@ -160,7 +160,7 @@ describe("command schemas", () => {
     const envelope: CommandEnvelope = {
       cmdId: "tpl",
       source: "player",
-      actor: { kind: "player", playerId: "local" },
+      actor: { kind: "gm" },
       visibility: "all",
       command: {
         kind: "spawnEntity",

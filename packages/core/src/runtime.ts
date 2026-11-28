@@ -77,14 +77,17 @@ export function notesLint(text: string): string[] {
   return matches.map((match) => `notes contain a stat-like number: "${match}"`);
 }
 
-export function authorityFor(source: Source, asOverride: boolean): Authority {
+export function authorityFor(actor: Actor, asOverride: boolean): Authority {
   if (asOverride) {
     return "override";
   }
-  if (source === "player") {
+  if (actor.kind === "gm") {
+    return "gm";
+  }
+  if (actor.kind === "player") {
     return "player";
   }
-  if (source === "ai") {
+  if (actor.kind === "ai") {
     return "ai";
   }
   return "engine";
@@ -100,7 +103,7 @@ export function splitPath(path: string): string[] | null {
 
 export function controllerFor(actor: Actor): { kind: "player"; playerId: string } | { kind: "gm" } {
   if (actor.kind === "player") {
-    return { kind: "player", playerId: actor.playerId };
+    return { kind: "player", playerId: actor.pcId };
   }
   return { kind: "gm" };
 }
@@ -211,7 +214,10 @@ export function finalize(state: WorldState, session: Session, visibility: Visibi
     if (!hard.ok) {
       return hard;
     }
-    const causedBy = draft.causedBy ?? (rootSeq !== undefined && draft !== session.drafts[0] ? rootSeq : undefined);
+    const causedBy =
+      draft.causedBy ??
+      (draft === session.drafts[0] ? session.causedBy : undefined) ??
+      (rootSeq !== undefined && draft !== session.drafts[0] ? rootSeq : undefined);
     const event = makeEvent({
       seq,
       campaignId: state.campaignId,
@@ -250,17 +256,23 @@ export function fromPolicy(decision: ReturnType<typeof policy>): CommandResult |
     return null;
   }
   if (decision === "requireOverride") {
-    return reject("requiresOverride", "this change needs a player override");
+    return reject("requiresOverride", "this change needs an override");
   }
   const reason = decision.deny;
   const detail =
     reason === "useEngineAction"
       ? "use an engine action instead of writing this directly"
       : reason === "pinnedByPlayer"
-        ? "that path is pinned by a player"
+        ? "that path is pinned"
         : reason === "requiresOverride"
-          ? "only a player can do that"
-          : reason;
+          ? "this change needs an override"
+          : reason === "notPermitted"
+            ? "that actor cannot run this command"
+            : reason === "notYourTurn"
+              ? "not your turn"
+              : reason === "noPendingAction"
+                ? "nothing is pending"
+                : reason;
   return reject(reason, detail);
 }
 
@@ -286,7 +298,7 @@ export function finishQueue(
 }
 
 export function runQueueSession(ctx: CommandRunCtx): Session {
-  return new Session(ctx.env.cmdId, ctx.state, false, ctx.trace);
+  return new Session(ctx.env.cmdId, ctx.state, false, ctx.trace, ctx.env.causedBy);
 }
 
 /** Patch command: one primary event. Override keeps type "override" and the wrapper payload. */
@@ -295,7 +307,7 @@ export function runPatches(
   plan: (writer: DraftWriter) => CommandResult | Planned,
   after?: (session: Session) => void,
 ): CommandResult {
-  const session = new Session(ctx.env.cmdId, ctx.state, ctx.asOverride, ctx.trace);
+  const session = new Session(ctx.env.cmdId, ctx.state, ctx.asOverride, ctx.trace, ctx.env.causedBy);
   const writer = session.begin();
   const planned = plan(writer);
   if ("ok" in planned) {

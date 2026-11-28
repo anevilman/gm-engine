@@ -10,7 +10,7 @@ import { runQueue } from "./rules/runner.ts";
 import { authorityFor, finishQueue, fromPolicy, reject, stampRoot, unique } from "./runtime.ts";
 import type { TemplateRecord } from "./templates.ts";
 import { shippedTemplates } from "./templates.ts";
-import type { CommandResult, WorldState } from "./types.ts";
+import type { Actor, CommandEnvelope, CommandResult, GameEvent, WorldState } from "./types.ts";
 import type { DamageOpts } from "./rules/damage.ts";
 import { tracing, type Trace } from "./trace.ts";
 
@@ -43,9 +43,21 @@ function executeCommand(state: WorldState, input: unknown, options?: ExecuteOpti
   if (env.expectedVersion !== undefined && env.expectedVersion !== state.version) {
     return reject("staleVersion", `expected version ${env.expectedVersion} but state is ${state.version}`);
   }
-  const denied = fromPolicy(policy(state, env.source, env.actor, env.command));
-  if (denied) {
-    return denied;
+  const decision = policy(state, env.source, env.actor, env.command);
+  const denied = fromPolicy(decision);
+  if (denied && !denied.ok) {
+    const denial = denialEvent(state, env, denied.reason, denied.detail);
+    const trace = options?.trace;
+    if (tracing(trace)) {
+      trace.record({
+        kind: "denial",
+        command: env.command.kind,
+        actor: actorLabel(env.actor),
+        reason: denied.reason,
+        detail: denied.detail,
+      });
+    }
+    return { ...denied, denial };
   }
   let visibility = env.visibility;
   if (env.command.kind === "roll") {
@@ -59,7 +71,7 @@ function executeCommand(state: WorldState, input: unknown, options?: ExecuteOpti
     state,
     env,
     command: env.command,
-    authority: authorityFor(env.source, false),
+    authority: authorityFor(env.actor, false),
     visibility,
     asOverride: false as const,
     templates: options?.templates ?? shippedTemplates(),
@@ -127,4 +139,36 @@ export function applyDamage(state: WorldState, target: string, opts: DamageOpts)
     }, "engine"),
   );
   return finishQueue(state, session, halt, "all");
+}
+
+function actorLabel(actor: Actor): string {
+  if (actor.kind === "player") {
+    return `player:${actor.pcId}`;
+  }
+  if (actor.kind === "ai") {
+    return `ai:${actor.role}`;
+  }
+  return actor.kind;
+}
+
+/** Empty-patch log row. The denied command's writes are not in `patches`. */
+function denialEvent(state: WorldState, env: CommandEnvelope, reason: string, detail: string): GameEvent {
+  return {
+    seq: state.version + 1,
+    campaignId: state.campaignId,
+    ts: "",
+    source: env.source,
+    actor: env.actor,
+    authority: authorityFor(env.actor, false),
+    command: {
+      cmdId: env.cmdId,
+      type: "denial",
+      payload: { command: env.command.kind, reason, detail },
+      visibility: "gm",
+    },
+    patches: [],
+    inversePatches: [],
+    dice: null,
+    perceivers: [],
+  };
 }

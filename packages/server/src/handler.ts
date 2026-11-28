@@ -71,6 +71,16 @@ const LegalQuery = z
   })
   .strict();
 
+/** The local console is the GM. A client-supplied actor is never kept. */
+const GM_ACTOR = { kind: "gm" as const };
+
+function withGmActor(value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+  return { ...(value as Record<string, unknown>), actor: GM_ACTOR };
+}
+
 export type HandlerOpts = {
   dataDir: string;
   version: string;
@@ -307,7 +317,7 @@ export function createApp(opts: HandlerOpts) {
       const envelope = {
         cmdId,
         source: "player" as const,
-        actor: { kind: "player" as const, playerId: parsedBody.data.playerId ?? "local" },
+        actor: GM_ACTOR,
         visibility: "all" as const,
         command: parsed.command,
       };
@@ -320,12 +330,15 @@ export function createApp(opts: HandlerOpts) {
       if (!body.ok) {
         return body.response;
       }
-      const parsed = parseEnvelope(body.value);
+      if (!body.value || typeof body.value !== "object" || Array.isArray(body.value)) {
+        return json({ ok: false, reason: "schema", detail: "invalid body" }, 400);
+      }
+      if ((body.value as { source?: unknown }).source !== "player") {
+        return json({ ok: false, reason: "schema", detail: "only player commands are accepted" }, 403);
+      }
+      const parsed = parseEnvelope(withGmActor(body.value));
       if (!parsed.ok) {
         return json({ ok: false, reason: "schema", detail: parsed.detail }, 400);
-      }
-      if (parsed.envelope.source !== "player") {
-        return json({ ok: false, reason: "schema", detail: "only player commands are accepted" }, 403);
       }
       const applied = applyLive(route.id, store, parsed.envelope);
       publishCommand(route.id, applied);
@@ -362,6 +375,8 @@ export function createApp(opts: HandlerOpts) {
       hub.publish(campaignId, { type: "resync" });
     } else if (applied.result.ok) {
       hub.publish(campaignId, { type: "events", events: applied.result.events });
+    } else if (applied.result.denial) {
+      hub.publish(campaignId, { type: "events", events: [applied.result.denial] });
     }
     if (applied.trace) {
       hub.publishDebug(campaignId, applied.trace);
@@ -412,7 +427,7 @@ export function createApp(opts: HandlerOpts) {
         ws.send(JSON.stringify({ type: "events", events: store.eventsAfter(up.message.after) }));
         return;
       }
-      const envelope = up.message.envelope;
+      const envelope = { ...up.message.envelope, actor: GM_ACTOR };
       if (envelope.source !== "player") {
         ws.send(
           JSON.stringify({

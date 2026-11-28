@@ -12,7 +12,7 @@ function env(command: Command, cmdId: string): CommandEnvelope {
   return {
     cmdId,
     source: "player",
-    actor: { kind: "player", playerId: "local" },
+    actor: { kind: "gm" },
     visibility: "all",
     command,
   };
@@ -77,7 +77,7 @@ describe("chat projection", () => {
     expect(items.filter((item) => item.kind === "say" || item.kind === "narrate")).toMatchInlineSnapshot(`
       [
         {
-          "authority": "player",
+          "authority": "gm",
           "id": "e1",
           "kind": "say",
           "seq": 1,
@@ -86,7 +86,7 @@ describe("chat projection", () => {
           "text": "hello table",
         },
         {
-          "authority": "player",
+          "authority": "gm",
           "id": "e2",
           "kind": "narrate",
           "seq": 2,

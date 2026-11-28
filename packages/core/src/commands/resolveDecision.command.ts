@@ -116,7 +116,7 @@ export default defineCommand({
       atoms = command.answer.steps;
     }
 
-    const session = new Session(ctx.env.cmdId, ctx.state, false, ctx.trace);
+    const session = new Session(ctx.env.cmdId, ctx.state, false, ctx.trace, ctx.env.causedBy);
     if (kind === "reaction" && optionId && session.trace !== undefined && tracing(session.trace)) {
       const actor = typeof context?.["bearerId"] === "string" ? context["bearerId"] : undefined;
       session.trace.record({

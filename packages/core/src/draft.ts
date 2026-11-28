@@ -108,6 +108,8 @@ export class Session {
     state: WorldState,
     readonly asOverride: boolean,
     readonly trace?: Trace,
+    /** Proposal event seq when this command carries out an acceptance. Stamped on the root event. */
+    readonly causedBy?: number,
   ) {
     this.working = state;
   }

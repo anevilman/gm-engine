@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`. CI is manual and runs checks only; the Windows exe is built locally (`bun run build:win`). Unit tests make no network calls.
 
-**Current milestone: M6** (map hierarchy, generation tags, campaign root). M0–M5 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
+**Current milestone: M7** (GM role, policy, leftover Jev/director names). M0–M6 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -15,6 +15,7 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`. C
 - M4: ORC import, goblin warrior only (versioned templates, generated Goblin Scuttle, strike traits, MAP, Stride/Step, initiative) — `6c193aa`
 - M4.2: real UI + minimal `legalCommands` (React F&F layout at `/`, debug page at `/debug`, WebSocket seq resync)
 - M5: one combat (Stand, Drop Prone, recovery checks, frightened, nonlethal, dying/wounded, skeleton resistance, `legalCommands`, fighter vs skeleton demo)
+- M6: map hierarchy, generation tags, campaign root — `49f6d48`
 
 ## Upcoming
 **Constraints that apply to every slice:** the GM has final authority; players never get undo; the AI writes only through `propose` / `assistantNote`; local models only (no Jev, no hosted models); `ModelPort` / `ImagePort` contracts TBD with LLM Chat Dev Bot; core never handles content by name (hard rule 17); every write is a command in the log; unit tests make no network calls (fakes for model ports).

@@ -303,6 +303,23 @@ export const StartEncounterCommandSchema = z
 
 export const EndEncounterCommandSchema = z.object({ kind: z.literal("endEncounter") }).strict();
 
+export const ProposeCommandSchema = z
+  .object({
+    kind: z.literal("propose"),
+    items: z.array(z.lazy(() => CommandSchema)).min(1),
+    rationale: z.string().min(1).max(4000),
+    basisSeq: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const AssistantNoteCommandSchema = z
+  .object({
+    kind: z.literal("assistantNote"),
+    text: z.string().min(1).max(4000),
+    refs: z.array(IdSchema).optional(),
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -349,16 +366,19 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     RewindCommandSchema,
     StartEncounterCommandSchema,
     EndEncounterCommandSchema,
+    ProposeCommandSchema,
+    AssistantNoteCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
-const AiAgentSchema = z.string().refine((agent) => agent === "director" || agent === "jev" || agent.startsWith("npc:"), {
-  message: "agent must be director, jev, or npc:<id>",
+const AiRoleSchema = z.string().refine((role) => role === "assistant" || role.startsWith("npc:"), {
+  message: "role must be assistant or npc:<id>",
 });
 
 export const ActorSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("ai"), agent: AiAgentSchema }).strict(),
+  z.object({ kind: z.literal("gm") }).strict(),
+  z.object({ kind: z.literal("player"), pcId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("ai"), role: AiRoleSchema }).strict(),
   z.object({ kind: z.literal("engine") }).strict(),
 ]);
 
@@ -376,13 +396,14 @@ export const CommandEnvelopeSchema = z
     command: CommandSchema,
     visibility: VisibilitySchema.default("all"),
     expectedVersion: z.number().int().nonnegative().optional(),
+    causedBy: z.number().int().nonnegative().optional(),
   })
   .strict()
   .superRefine((envelope, ctx) => {
     const source = envelope.source;
     const actorKind = envelope.actor.kind;
     const ok =
-      (source === "player" && actorKind === "player") ||
+      (source === "player" && (actorKind === "gm" || actorKind === "player")) ||
       (source === "ai" && actorKind === "ai") ||
       (source === "engine" && actorKind === "engine");
     if (!ok) {
@@ -441,6 +462,8 @@ export const COMMAND_SCHEMAS = {
   rewind: RewindCommandSchema,
   startEncounter: StartEncounterCommandSchema,
   endEncounter: EndEncounterCommandSchema,
+  propose: ProposeCommandSchema,
+  assistantNote: AssistantNoteCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

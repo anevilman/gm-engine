@@ -3,13 +3,14 @@
 Commands are the single API for players, CLI, UI and AI. Every command has a zod schema, a JSON-schema export (the future AI tool definition), a handler (`commands/<kind>.command.ts`, `defineCommand`), and a policy entry. The same object is a slash command, a UI button payload, a CLI line, and in Phase 2 an assistant tool inside a proposal.
 
 ```ts
-interface CommandEnvelope { cmdId: CmdId; source: Source; actor: Actor; expectedVersion: number; command: Command }
-type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: false; reason: RejectReason; detail: string };
+interface CommandEnvelope { cmdId: CmdId; source: Source; actor: Actor; expectedVersion?: number; causedBy?: number; command: Command }
+type Actor = { kind: "gm" } | { kind: "player"; pcId: EntityId } | { kind: "ai"; role: "assistant" | `npc:${string}` } | { kind: "engine" }
+type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: false; reason: RejectReason; detail: string; denial?: GameEvent };
 ```
-`source` and `actor` travel in the envelope set by the transport, never inside the command payload. HTTP: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", actor:{kind:"player",playerId}, visibility:"all", command:{kind:...}}`; `POST /api/campaigns/:id/slash {text, playerId}` parses in core and executes as a player command. `RejectReason` is the closed list in `types.ts` (`schema`, `unknownRef`, `mapCycle`, `staleVersion`, `pinnedByPlayer`, `useEngineAction`, `requiresOverride`, `invariant`, `backupFailed`, `actionPending`, `noPendingAction`, `badDecision`, `depthLimit`, `notYourTurn`, `outOfReach`). Opening an older campaign file is a store error, `unsupportedSchema`, not a command reject. Campaign HTTP routes, including the `/ws` upgrade, answer that with status 409 and `{ ok: false, reason: "unsupportedSchema", found, supported }`. A socket that is already open receives `{ type: "error", reason, found, supported }`. Listing campaign files does not open them.
+`source` and `actor` travel in the envelope, never inside the command payload. The server sets `actor` from the connection. A client-supplied actor is ignored. The local console (HTTP and WebSocket) is the GM, so those routes stamp `{kind:"gm"}` and still require `source: "player"`. HTTP: `POST /api/campaigns/:id/commands` with `{cmdId, source:"player", visibility:"all", command:{kind:...}}`. `POST /api/campaigns/:id/slash {text, playerId}` parses in core and executes as the GM; `playerId` is not the actor. `RejectReason` is the closed list in `types.ts` (`schema`, `unknownRef`, `mapCycle`, `staleVersion`, `pinnedByPlayer`, `useEngineAction`, `requiresOverride`, `notPermitted`, `invariant`, `backupFailed`, `actionPending`, `noPendingAction`, `badDecision`, `depthLimit`, `notYourTurn`, `outOfReach`). Opening an older campaign file is a store error, `unsupportedSchema`, not a command reject. Campaign HTTP routes, including the `/ws` upgrade, answer that with status 409 and `{ ok: false, reason: "unsupportedSchema", found, supported }`. A socket that is already open receives `{ type: "error", reason, found, supported }`. Listing campaign files does not open them.
 
 ## Command groups
-| Group | Commands | Kind | GM | Player (M7+) | AI (ai.md) |
+| Group | Commands | Kind | GM | Player | AI (ai.md) |
 |---|---|---|---|---|---|
 | Chat | `say`, `narrate`, `whisper` (planned) | narrative | ✓ | `say` only | proposal; `say` as a voiced NPC when voice is auto |
 | Dice | `roll {formula, label?, visibility}` | engine | ✓ | ✓ | ✗ |
@@ -25,15 +26,17 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 | Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step`, `crawl`, `stand`, `drop-prone`, `goblin-scuttle`, `recovery-check` (+ stretch `demoralize`, `trip`) | engine | ✓ any creature | own PC | proposal (tactic suggestion when the GM asks) |
 | Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✗ | ✗ |
 | Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate`, `reveal` | override | ✓ | ✗ | ✗ |
-| Assistant (planned, M16) | `propose`, `acceptProposal`, `rejectProposal`, `assistantNote` | narrative | accept / reject | ✗ | `propose`, `assistantNote` |
+| Assistant | `propose`, `assistantNote` (inbox `acceptProposal` / `rejectProposal` is M16) | narrative | accept / reject later | ✗ | `propose`, `assistantNote` |
 | Generators (planned, generators.md) | `generate`, `regenerate`, `fillDetails`, `generateMapImage` | engine / narrative | ✓ | ✗ | proposal |
 
-Until M7 adds the `gm` actor, every player acts as the GM.
-
-Activity kinds are not command kinds. There are no `castSpell`, `raiseShield`, `startTurn` or `endTurn` command kinds; such payloads are rejected `schema`.
+Activity kinds are not command kinds. There are no `castSpell`, `raiseShield`, `startTurn` or `endTurn` command kinds; such payloads are rejected `schema`. `upgradeTemplate` is GM-only in the authority list and is not a command yet.
 
 ## Policy
-`policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride` is a pure function. It rejects `startActivity` with `actionPending` only when the same actor already has an unfinished top-level activity. The GM, player and AI rows are written and tested now, even before the assistant exists. A GM `setField` gets a confirm-and-override prompt in the UI ("you're changing the rules"). Authority, pins and invariants: state.md.
+`policy(state, source, actor, cmd) → allow | deny(reason) | requireOverride` is the single gate. `execute` calls it once, after the envelope parses and before the handler. `PERMISSIONS` maps every command kind to allowed actor kinds (`gm`, `player`, `ai`, `engine`) and named scope checks (`ownsTarget`, `isOwnTurn`, `notPinned`, `ownsDecision`, `needsPending`, `needsCancelTarget`, `gmRequiresOverride`). `revealedOnly` is registered and is on no row; visibility stays a read-side filter. The dispatcher looks each name up in `SCOPE_CHECKS` and does not branch on command names. An actor kind missing from the row is `notPermitted`. The first scope that does not allow wins. A denial is not applied: the result carries the reason and a `denial` event (empty patches, `visibility: "gm"`, payload `{command, reason, detail}`). The store appends that event, so the log and the Debug trace show it. Schema and invariant rejects are not denial events.
+
+Players may `say`, `roll`, `rollCheck` (own PC), `startActivity` (own PC, and `isOwnTurn` when the encounter includes them), and `resolveDecision` for their own PC. A GM `setField` is `requireOverride` (`gmRequiresOverride`) and the UI confirms it ("you're changing the rules"). A player `setField` is `notPermitted`. The AI may only `propose` and `assistantNote`.
+
+`propose` writes a `propose` event and does not run its items. An accepted proposal, when the inbox exists, runs as the GM with `causedBy` set to that event's seq (`ProposalAcceptance`: `{actor:{kind:"gm"}, causedBy:number}`). Undo of that accept walks `causedBy`, so the proposal event is the tree root. Authority, pins and invariants: state.md. `startActivity` still rejects with `actionPending` in the handler when that creature already has an unfinished top-level activity.
 
 ## Slash commands
 **One name per command:** the slash name is the command's registered kind, matched case-insensitively (`/spawnEntity`, `/startActivity`, `/STARTACTIVITY`, `/resolveDecision`, `/rollCheck`, …, every kind in `COMMAND_KINDS`). `buildRegistry` rejects two kinds that differ only by case. **There are no aliases** and no other slash names.
@@ -72,4 +75,4 @@ The debug page, the CLI and server/API tests send canonical payloads (`startActi
 The play UI WebSocket also carries a per-connection debug preference. The client sends `{ type: "debug", enabled: boolean }`. That message does not enter `execute` and does not change rules or the campaign. When at least one connection on the campaign has debug enabled, the server builds an engine trace for each command and sends `{ type: "trace", commandId, source, ok, entries }` only to those connections, after the command result and the `events` or `resync` frame. Other connections stay on the event stream. The trace is not written to the event log.
 
 ## Adding a command kind
-Add `commands/<kind>.command.ts` (handler, optional `slash`, optional `steps`), the schema in `commands/schemas.ts`, the kind in the `Command` union and `COMMAND_KINDS`, a policy entry, then `bun run gen:registry`.
+Add `commands/<kind>.command.ts` (handler, optional `slash`, optional `steps`), the schema in `commands/schemas.ts`, the kind in the `Command` union and `COMMAND_KINDS`, a `PERMISSIONS` row, then `bun run gen:registry`. A registered kind with no row fails the permissions matrix test.

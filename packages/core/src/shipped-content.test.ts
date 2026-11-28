@@ -130,7 +130,7 @@ describe("shipped content", () => {
     const bad = execute(state, {
       cmdId: "bad",
       source: "player",
-      actor: { kind: "player", playerId: "local" },
+      actor: { kind: "gm" },
       visibility: "all",
       command: {
         kind: "addEffect",
@@ -173,7 +173,7 @@ describe("shipped content", () => {
     const result = execute(state, {
       cmdId: "td",
       source: "player",
-      actor: { kind: "player", playerId: "local" },
+      actor: { kind: "gm" },
       visibility: "all",
       command: { kind: "startActivity", activity: "test-damage", actor: "ent_a", targets: [] },
     });

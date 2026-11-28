@@ -8,7 +8,8 @@
 - **Local models only**, through `ModelPort` (ai.md).
 
 ## The world
-- The root is always a **map tagged `world`**, produced by a world generator. Continents, planes and the rest depend on that generator's `run` list.
+- A campaign has **exactly one root map**, the world map. It is stored as a campaign attribute (e.g. `campaign.worldMapId`), not as a property of the map. Maps don't know they're the root. The engine never finds the root by tag; the campaign field is authoritative.
+- The `world` generation tag only marks world-generator output and is how the picker finds world generators. When a world generator runs, the campaign points at the map it produced. Continents, planes and the rest depend on that generator's `run` list.
 - At creation the world gets primary places, maps, NPCs and factions, plus a **history**, both past and future.
 - **Time is tracked in days.** The GM and AI handle finer time (hours, rounds) only when players are present.
 
@@ -109,7 +110,7 @@ entries:
 - Example `run` order (not hard-coded): landmasses → regions → settlements → sites → factions → NPCs → threats → past history → future history.
 
 ## Pipeline
-1. **Start.** The user picks a world generator and a seed. Rolling it creates the root map tagged `world`.
+1. **Start.** The user picks a world generator and a seed. Rolling it produces a map tagged `world`, and the campaign sets `worldMapId` to that map.
 2. **Structure roll** (tables only). Every roll goes through the engine's seeded dice, logged and replayable.
 3. **Linking pass** (AI). Places `loose` results and adds relationships: faction territory, NPC homes, rivalries, control. It sees tags, the result's prompt, its ancestors' prompts, and candidate maps/entities found by tag. No names yet; it works from ids, tags and prompts. **It may only link existing things; it never invents entities.**
 4. **History** (tables + AI). Roll past history events (fixed) and future plans per faction and threat (scheduled, with preconditions). The AI fills in participants from existing entities.

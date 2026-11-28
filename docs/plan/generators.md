@@ -9,6 +9,7 @@
 
 ## The world
 - A campaign has **exactly one root map**, the world map. It is stored as a campaign attribute (e.g. `campaign.worldMapId`), not as a property of the map. Maps don't know they're the root. The engine never finds the root by tag; the campaign field is authoritative.
+- Maps store `parentMapId`, set by the create/move event. The root has none; only the campaign points at it. `children` is an ordered list derived in projection from the same events, never stored independently, so both directions stay consistent. Loose results placed by the linking pass just set their parent.
 - The `world` generation tag only marks world-generator output and is how the picker finds world generators. When a world generator runs, the campaign points at the map it produced. Continents, planes and the rest depend on that generator's `run` list.
 - At creation the world gets primary places, maps, NPCs and factions, plus a **history**, both past and future.
 - **Time is tracked in days.** The GM and AI handle finer time (hours, rounds) only when players are present.

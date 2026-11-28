@@ -2,7 +2,7 @@
 
 A game-master console with an AI assistant on PF2e Remaster ORC rules. A human GM runs the game, combat included, and has the final say; the code owns rules, dice and numbers, so the AI **cannot** get them wrong. Phase 1 (now): GM console and random-table generators, no AI. Phase 2: an assistant on local models (no hosted models) that proposes changes the GM accepts, edits or rejects.
 
-**The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M6** (`docs/plan/milestones.md`; M0–M5 done). Read the plan file for the area you touch before changing it.
+**The design lives in `docs/plan/`** (start at `PLAN.md`, the index). Current milestone: **M6** (map hierarchy, generation tags, campaign root; `docs/plan/milestones.md`; M0–M5 done). Read the plan file for the area you touch before changing it.
 
 ## Docs rule
 - Plan edits touch only the relevant `docs/plan/*.md` file, written as the current design in present tense.

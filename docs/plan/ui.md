@@ -4,7 +4,7 @@
 An ugly HTML page embedded in the exe at `/debug` (`packages/web/debug.html`). Every control posts a command (`POST /api/campaigns/:id/commands`) or canonical slash text; there is no UI-only logic. It creates and opens campaigns, edits the map tree, spawns and moves entities, edits fields and notes as player overrides, posts chat, adds effects to entities and maps (hook JSON plus ring / blessed-ground / aura presets), starts activities, answers decisions, and shows the live event log with undo and rewind-to-here. A Legal section shows NOTICE.
 
 
-## GM console (target, M8 onward)
+## GM console (Prep in M10, Run in M18)
 The main UI is a console for the human GM, desktop-first, at `/`. It replaces the chat-first layout below as the main frame.
 
 - **Top bar:** campaign switcher, Prep | Run toggle, map breadcrumb, encounter round and whose turn, Undo, AI inbox badge, ☰ menu. Prep | Run is a per-connection view setting like the Debug toggle; it changes no state.

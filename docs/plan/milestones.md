@@ -2,9 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`. CI is manual and runs checks only; the Windows exe is built locally (`bun run build:win`). Unit tests make no network calls.
 
-**Current milestone: M6.**
-
-> **Under redesign:** the M6+ list below is on hold. It will be rewritten after the generator and world design (generators.md) is settled. The non-combat side (world generation, how it works with the AI, the world as a whole) comes first; the combat base (hooks, step queue) stays as is.
+**Current milestone: M6** (map hierarchy, generation tags, campaign root). M0–M5 are done. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -16,30 +14,124 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`. C
 - M3.3: slash from the registry (no aliases), conditions as attributes, consequences as World hooks, turns as activities, no test content shipped — `de67bb7`
 - M4: ORC import, goblin warrior only (versioned templates, generated Goblin Scuttle, strike traits, MAP, Stride/Step, initiative) — `6c193aa`
 - M4.2: real UI + minimal `legalCommands` (React F&F layout at `/`, debug page at `/debug`, WebSocket seq resync)
-- M5: one combat (Stand, Drop Prone, recovery checks, frightened, nonlethal, dying/wounded, skelet## Phase 1: GM console, no AI
-The human GM runs the game, including combat. The engine owns rules, dice, numbers and state.
+- M5: one combat (Stand, Drop Prone, recovery checks, frightened, nonlethal, dying/wounded, skeleton resistance, `legalCommands`, fighter vs skeleton demo)
 
-| # | Milestone | Done when | Tests |
-|---|---|---|---|
-| M6 | **Browser smoke of the M5 combat** (GM-run): finish any M4.2 UI the M5 content needs | Two browser tabs on the compiled `gm-engine.exe` play the M5 fight with the same state; every UI action is a command in the log | One two-tab Playwright smoke test of the fight; any missing projection snapshot tests |
-| M7 | **GM role:** `Actor` `{kind: "gm"}`, authority `gm`, hard rule 4 (GM has final authority), policy rows for gm / player / ai | The GM can do everything; a player actor can `say` and run its own PC's activities and nothing else (no undo, rewind, override, pin) | Policy matrix test over every command kind × gm / player / ai; existing tests pass with the GM actor |
-| M8 | **GM console shell:** Prep / Run modes, world tree, entity editor with pin toggles, combat tracker where the GM drives every creature, log drawer with Debug | The GM builds a map and NPC in Prep, switches to Run, and plays the M5 fight from the console | Playwright smoke moved to the console; projection snapshot tests |
-| M9 | **Generator system design** (docs only): settle every topic in `generators.md` | Bradley has reviewed and approved `generators.md`; the build slices below are rewritten from it | None (design review) |
-| M10 | **Generators 1, tables and roller** (format from M9): table files, table roll through engine dice, table panel, starter tables | The GM rolls a nested table from the console; the result is a logged roll card | Schema tests; seeded distribution; nesting and conditions; depth limit; rebuild-from-log equality |
-| M11 | **Generators 2, NPCs:** NPC recipe → a GM-only entity with a stat block from imported content; regenerate with pins; reveal; full Monster Core ORC import | One click makes a hidden NPC with a level-appropriate stat block; regenerating keeps pinned parts | Recipe → fields snapshot; pin skip on regenerate; core names no recipe or table (scan) |
+## Upcoming
+**Constraints that apply to every slice:** the GM has final authority; players never get undo; the AI writes only through `propose` / `assistantNote`; local models only (no Jev, no hosted models); `ModelPort` / `ImagePort` contracts TBD with LLM Chat Dev Bot; core never handles content by name (hard rule 17); every write is a command in the log; unit tests make no network calls (fakes for model ports).
 
-Phase 1 exit check: the GM preps a map and an NPC, runs the fight from the console, answers a reaction prompt, undoes, rewinds, branches (copy the file) and reloads. All through commands, nothing UI-only.
+Non-combat world generation comes first. The GM console's Run mode, combat integration, and the optional player view come last.
 
-## Phase 2: the assistant (local models only, same commands)
-The AI suggests and drafts; the GM decides. AI writes arrive as proposals (ai.md).
+Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, history dates/participants, linking log, unsatisfiable quotas, reroll scope, competing triggers, suggest-while-away) should not block a slice: each slice picks a conservative default, documents it, and stays easy to change.
 
-| # | Milestone | Done when | Tests |
-|---|---|---|---|
-| M12 | **Approval queue** (no model yet): `propose`, `acceptProposal`, `rejectProposal`, `assistantNote`, AI suggestions inbox, fake assistant | Fake proposals show in the inbox; edit + accept runs them as the GM with `causedBy` the proposal; reject logs a reason | Dice roll only at accept; stale proposal rejected; undo of an accept removes its tree; AI source may only `propose` / `assistantNote` |
-| M13 | **Local text model + fill details:** `ModelPort` over the local text API (contract agreed with LLM Chat Dev Bot), per-kind narrative schemas, `fillDetails` proposals | "Fill details" on a generated NPC proposes a name, persona and description that respect the rolled parts | Out-of-schema path rejected; stat numbers rejected (notes lint); recorded-fixture tests with a fake port |
-| M14 | **Image maps v1:** `ImagePort` over the local image API (contract agreed with LLM Chat Dev Bot), asset cache, map = image + grid overlay that the GM aligns, tokens on the overlay, optional blocked squares | The GM generates a map image from a prompt, aligns the grid, places tokens and runs a fight on it; reload shows the same image with no new generation | Cache hit by request hash; replay never calls the port; grid alignment → square math tests |
-| M15 | **Generators 3, settlements and quests** (per the M9 design) | Generate a town with NPCs and rumors; turn a rumor into a quest with a level-scaled encounter and rewards | Encounter budget and treasure-by-level tests; refs resolve; snapshot |
-| M16 | **Generators 4, regions and worlds, plus map prompts:** region recipe linking factions, settlements and sites; generated sites carry a map prompt the GM can send to `ImagePort` | One region roll produces a browsable map tree; any site can get a map image in one click | Generation depth limits; prompt built from structure only; snapshot |
-| M17 | **Assistant at the table:** ask box, rules lookup with citations (GM-only, auto), NPC voice as `say` proposals, session notes, autonomy settings per area, optional tactic suggestion when the GM asks | The GM asks a rules question and gets a cited answer; "voice the innkeeper" proposes a line the GM accepts | Autonomy policy tests; lookup cites a real source; fake-port tests |
-| M18 | **NPC memory + recaps** (memory.md) | An NPC voiced two scenes later remembers only what it perceived; the session recap lands in GM notes | Isolation test (NPC B's memory never in NPC A's prompt); rewind deletes derived memories |
-| M19 (opt) | **Player view:** `/play` with revealed entities only, own PC card and actions, chat by visibility; no undo | A player on a phone sees only revealed things and acts for their own PC | Visibility leak tests; two-device smoke |
+## M6 — Map hierarchy, generation tags, campaign root
+**Goal.** The world data model matches generators.md, with no generators yet.
+
+**Deliverables.** `campaign.worldMapId` is the authoritative root (maps do not know they are the root; the engine never finds the root by tag). Maps store `parentMapId` (today's `parentId`, renamed or aliased), set only by create/move events; the root has none. `children` is an ordered list derived in projection from those events, never stored on its own. Generation tags live in their own field, separate from PF2e traits, and rules hooks never match them. Maps and entities can carry `prompt`, name, and description. Generated maps/entities start GM-only (`visibility: "gm"`) until `reveal`.
+
+**Exit.** Commands build a map tree; rebuild-from-log equals live; `children` order matches create/move; moving a map updates parent and children; a generation tag never trips a rules hook; the no-content-names scan still passes.
+
+## M7 — GM role, policy, and leftover Jev/director names
+**Goal.** The code matches hard rule 4, and the old AI-as-GM types are gone.
+
+**Deliverables.** `Actor` `{kind: "gm"}` and authority `gm`. Permissions are a typed constant table in code: each command type maps to allowed actors plus named scope checks (`ownsTarget`, `revealedOnly`, `isOwnTurn`, and the like). The dispatcher checks that table once, before validation. The server sets `actor` from the connection; the client cannot pick one. Denials are logged. Accepted proposals run as the GM with `causedBy` the proposal. Visibility is a separate read-side filter, not a permission check. AI may only `propose` / `assistantNote` (even if those commands land later). Players can `say` and run their own PC's activities; no undo, rewind, override, or pin. Rename `director` / `jev` off `Actor` and out of `packages/ai` (use `assistant` / `npc:<id>`). Existing tests run as the GM actor. This is the right place for that cleanup: the types change here anyway.
+
+**Exit.** The permissions matrix test (every command type × gm / player / ai, including the named scope checks) is green. A player actor is rejected on undo/override/pin. Denials show up in the log. No remaining `jev` or `director` identifiers in code (docs already dropped them).
+
+## M8 — Generator format and seeded runner (no AI)
+**Goal.** Any generator is one weighted table that the engine can load and roll, replayably, with no model involved.
+
+**Deliverables.** YAML compiled to JSON, zod-validated at load, errors with generator id and line. Compact `run` grammar parses to the same object as the long form. Weighted and dice-range entries. Run modes: count, for each, chance, pick, unique, at-most/at-least, scope/attach, ref (`deferred` is recognized and skipped or stored, but does not fire until M14). `generate` / `rollTable` as an activity and steps. Dice from `WorldState.rng`, faces stored, rebuild-from-log exact. Licensing on every table (`ORC` | `own` | `user`); denylist and `check:licensing` cover them. Small fixture pack only (no shipped world yet). Rule 17: core never branches on a generator id.
+
+**Exit.** A fixture generator rolls the same tree from the same seed. Invalid YAML reports id and line. Each `run` string in generators.md parses to the same JSON as the long form. Depth limit rejects runaway recursion. Quota default (reroll then flag) is tested and documented.
+
+## M9 — World generators, picker, and structure roll
+**Goal.** The GM picks a world generator and a seed and gets a framework map tree, still with no AI.
+
+**Deliverables.** A generator is a world generator when an entry outputs a map tagged `world`. The picker lists all such generators; anything else is only rolled. Rolling one creates that map and sets `campaign.worldMapId`. A small shipped `world.classic-fantasy` (and the region / settlement / site / faction / NPC generators it calls), including some `deferred` and `as loose` entries left unplaced. NPC entries may set `templateRef` from imported content. Full Monster Core ORC import, so level-and-tag picks have a real roster. Blank names stay blank; no linking or details yet.
+
+**Exit.** Pick the starter world generator and a seed; get a tagged map tree with a single `worldMapId`. The same seed rebuilds the same tree from the log. The picker does not list non-world generators. Loose results exist with no parent; deferred entries are recorded but not rolled.
+
+## M10 — GM Prep console: browse, edit, pin, reroll
+**Goal.** The GM can review a generated world before play, with no model yet.
+
+**Deliverables.** Prep mode: world tree from the children projection, map/entity inspector (name, description, prompt, tags, parent, pins), `reveal`. Reroll from a map or entity down, keeping pins (default for the open reroll-scope question: the entity and its unpinned subtree; links and history stay until those slices exist). Hand-written fields are pinned and survive reroll. No Run mode and no combat UI work in this slice.
+
+**Exit.** The GM generates a world, browses the tree, edits a name, pins it, rerolls that subtree, and the pin holds. Every control posts a command. Projection snapshots cover the tree and inspector.
+
+## M11 — ModelPort and the linking pass
+**Goal.** After the structure roll, a local model places loose results and adds relationships, linking only things that already exist.
+
+**Deliverables.** `ModelPort` in `packages/ai/ports/` (wire contract TBD with LLM Chat Dev Bot; unit tests use a fake; endpoint from config). Linking pass: set `parentMapId` on loose maps, attach NPC homes, faction territory, rivalries, control. The model sees ids, tags, the result's prompt, ancestor prompts, and candidates found by tag — no names. It cannot invent entities. Every AI decision is logged with a reason for Prep review; initial generation still needs no approval. Conservative default for the linking-log question: each link is a logged command (`moveMap` / a link record) the GM can edit in Prep.
+
+**Exit.** A fake port places loose factions and NPCs; inventing an entity is rejected. Replay and rewind never call the port (decisions are in the log). The same seed plus the same fake yields the same parents and links.
+
+## M12 — Detail pass
+**Goal.** Top-down, the model fills blank names and descriptions, without contradicting what is already written.
+
+**Deliverables.** Detail pass uses the result's prompt and tags, ancestor prompts (cutoff default: walk to the world root, then trim to a token budget), links, and names already written. It may add to a filled-in description but not contradict it. Notes lint rejects stat-like numbers. `fillDetails` is a validated write to the narrative fields only.
+
+**Exit.** Fixture + fake: blanks get names; pre-filled names stay; a numeric HP/AC in a description is rejected. Same seed and fake, same prose. Prep shows the filled names.
+
+## M13 — History and the calendar
+**Goal.** The world has a past and a scheduled future, tracked in days.
+
+**Deliverables.** Campaign clock in days. Past history: fixed events rolled at creation. Future: scheduled events with precondition hooks that watch entity changes. When the clock reaches an event, it fires as a logged event that changes state; narration can be a placeholder until M16/M18. Invalidated events are flagged; replacement events are rolled from tables and recorded as pending proposals (the inbox in M16 is what the GM accepts them through). The GM can pin an event as fixed fate. The model fills participants from existing entities only. Finer time (hours, rounds) is unchanged and only used when players are present (combat already has rounds).
+
+**Exit.** Advancing the clock fires a scheduled event and writes state. Killing the subject flags a later event and does not fire it. A pinned event still fires. Rebuild-from-log keeps the clock, the schedule, and the fired events.
+
+## M14 — Deferred generation, on-enter cascade, autonomy
+**Goal.** The framework fills in locally when something is needed, not up front.
+
+**Deliverables.** A `deferred` run attaches a pending-generator hook (data, not a named branch in core). Triggers: on enter, on first look, on clock, manual. On-enter cascade: entering a map fires that map's pending hooks; non-deferred children run fully and recursively; the cascade stops at a child marked `deferred`, which becomes a new pending hook. Autonomy per trigger: auto / suggest / off, set on the world generator, adjustable by the GM; fully automated means auto everywhere. Suggest queues a pending proposal (inbox in M16). The hook is consumed when it fires; seeded dice make replay reproduce it. The GM can fire early, reroll, edit, or cancel; hand-written content stays pinned. Defaults: competing triggers — first logged event wins; suggest-while-away — wait in the inbox, do not block the map.
+
+**Exit.** Entering a map generates its deferred NPCs; a deferred child stays pending; the hook does not fire twice; replay matches. Off-mode does nothing until the GM clicks generate. Core still names no generator.
+
+## M15 — Consistency check
+**Goal.** After generation (or a deferred run), catch broken structure in code and broken prose with the model.
+
+**Deliverables.** Code checks: every non-root map has a `parentMapId` that exists (or is still loose and flagged), no cycles, no dangling links, history dates are in order. An AI pass flags prose contradictions for regeneration. Findings show up in Prep.
+
+**Exit.** Each code check has a failing fixture that is reported and a fixed fixture that is clean. The fake model flags a planted contradiction. The GM can reroll or edit from a finding.
+
+## M16 — During-play approvals inbox
+**Goal.** After initial generation, every AI write goes through a proposal the GM accepts, edits, or rejects.
+
+**Deliverables.** `propose`, `acceptProposal`, `rejectProposal`, `assistantNote`. Policy: `source: "ai"` may hold only `propose` and `assistantNote` (plus auto-delegated commands from autonomy). Dice roll at accept, never at propose; stale proposals (`basisSeq`) are rejected. Undo of an accept removes its tree. Inbox UI in Prep and, once it exists, Run: accept, edit, reject, reason log. Covers history replacements, suggest-mode deferred runs, and later assistant actions. Initial generation still does not wait on approval.
+
+**Exit.** A fake proposal, edited and accepted, runs as the GM with `causedBy` the proposal. Reject logs a reason. Dice are absent until accept. An AI `setField` / `override` is denied.
+
+## M17 — Image maps
+**Goal.** A map can have at most one image, generated locally or supplied by the GM, with a grid the GM aligns for combat.
+
+**Deliverables.** `ImagePort` (contract TBD with LLM Chat Dev Bot; tests use a fake). `generateMapImage` is a GM command (or an AI proposal). Asset store `campaigns/<id>/assets/`, content-addressed, cache key = hash of (model, prompt, size, seed, style). The event stores the asset hash and request, not bytes; replay never calls the port. GM-supplied files use the same store. Map = image + `gridAlign` overlay (origin, square size); tokens sit on squares; optional blocked squares; no walls or LOS. Image generation is optional decoration; the map exists without one.
+
+**Exit.** Generate (or attach) an image, align the grid, place a token, reload: same image, no new generation. Cache hit on the same request. A second `generateMapImage` replaces the one image. Grid-align math tests pass.
+
+## M18 — Run console, combat integration, assistant at the table
+**Goal.** The GM runs a session in the same app: the generated world, the existing M5 combat, and a local assistant that only proposes.
+
+**Deliverables.** Prep | Run toggle (view setting). Run mode: map (image + grid if any), initiative/combat tracker where the GM drives every creature, log/chat with Debug, decision cards, `legalCommands` quick actions (reuse the M5 UI). Two-tab Playwright smoke of the M5 fight on the compiled exe, now from the console. Assistant: ask box, rules lookup with citations (auto, GM-only), NPC voice as `say` proposals, session notes, autonomy settings, optional tactic suggestion only if the GM asks. The AI never takes a turn.
+
+**Exit.** The GM preps a world, switches to Run, plays the M5 fight from the console in two tabs; every action is a logged command. A rules question returns a cited lookup. "Voice the innkeeper" proposes a `say` the GM accepts. Existing combat unit tests still pass.
+
+## M19 — NPC memory and session recaps
+**Goal.** An NPC remembers only what it perceived, and recaps land in GM notes (memory.md).
+
+**Deliverables.** Derived memories from `event_perceivers`; latest-N + tags + FTS5; rewind/undo deletes memories derived from deleted events; `editMemory` / `pinMemory` are GM-only. Session recap written to GM notes through a proposal.
+
+**Exit.** Isolation test: NPC B's memory never enters NPC A's prompt. Rewind deletes derived memories. Talk, leave, return two scenes later: the NPC recalls only what it saw.
+
+## M20 (optional) — Player view
+**Goal.** Players can join from their own devices, seeing only what has been revealed, with no undo.
+
+**Deliverables.** `/play`: revealed entities only, own PC card and quick actions, chat filtered by visibility. No undo, rewind, override, or pin. Reuses the mobile tab layout.
+
+**Exit.** Visibility leak tests are green. A player on a second device sees only revealed things and can act for their own PC.
+
+---
+
+**Phase 1 exit (through M10):** the GM picks a world generator, gets a deterministic framework, reviews it in Prep, pins and rerolls, and the log rebuilds the world. No model required.
+
+**Phase 2 exit (through M18):** the same world is filled, linked, historically scheduled, and locally expanded at need; the GM accepts mid-play AI changes; maps can have images; the GM can run the M5 fight from the console.
+
+**Left out of this list, on purpose.** Theater-of-mind combat, a character builder, fog of war, walls/LOS, and vector memory stay out of scope (overview.md).

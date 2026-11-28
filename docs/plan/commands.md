@@ -25,7 +25,7 @@ type CommandResult = { ok: true; events: GameEvent[]; resync?: true } | { ok: fa
 | Actions | `startActivity {activity, actor, targets}`; kinds `strike`, `power-attack`, `raise-a-shield`, `start-turn`, `end-turn`, `stride`, `step`, `crawl`, `stand`, `drop-prone`, `goblin-scuttle`, `recovery-check` (+ stretch `demoralize`, `trip`) | engine | ✓ any creature | own PC | proposal (tactic suggestion when the GM asks) |
 | Override | `override {inner: Command, pin?}` (applies patches, fires no rules, writes pinned paths) | override | ✓ | ✗ | ✗ |
 | Authority | `pin`, `unpin`, `killEntity`, `undo`, `rewind {toSeq}`, `upgradeTemplate`, `reveal` (planned) | override | ✓ | ✗ | ✗ |
-| Assistant (planned, M12) | `propose`, `acceptProposal`, `rejectProposal`, `assistantNote` | narrative | accept / reject | ✗ | `propose`, `assistantNote` |
+| Assistant (planned, M16) | `propose`, `acceptProposal`, `rejectProposal`, `assistantNote` | narrative | accept / reject | ✗ | `propose`, `assistantNote` |
 | Generators (planned, generators.md) | `generate`, `regenerate`, `fillDetails`, `generateMapImage` | engine / narrative | ✓ | ✗ | proposal |
 
 Until M7 adds the `gm` actor, every player acts as the GM.

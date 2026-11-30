@@ -13,6 +13,6 @@ entries:
     output: entity
     kind: npc
     tags: [npc, wanderer]
-    name: "Mara Quinn"
+    name: ""
     description: "A surveyor with a tin case of charcoal maps."
     prompt: "Maps roads for whoever pays. Keeps a second set of notes she does not sell."

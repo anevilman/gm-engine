@@ -13,6 +13,6 @@ entries:
     output: map
     kind: site
     tags: [site, tower]
-    name: "Lantern Stair"
+    name: ""
     description: "A round tower on a rise, its roof open to the weather."
     prompt: "Built to signal the next hill. The beacon iron is still there."

@@ -13,6 +13,6 @@ entries:
     output: map
     kind: site
     tags: [site, ruin]
-    name: "Broken Spindle"
+    name: ""
     description: "A fallen mill whose wheel ditch still holds water."
     prompt: "The mill burned. The wheel is gone. Something nests in the race."

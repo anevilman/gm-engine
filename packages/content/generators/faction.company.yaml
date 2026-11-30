@@ -6,14 +6,14 @@ entries:
     output: entity
     kind: feature
     tags: [faction]
-    name: "Copper Ledger"
+    name: ""
     description: "A company of factors who buy grain ahead of the harvest."
     prompt: "They want the market towns and a seal on every gate fee. They do not fight if a bribe works."
   - weight: 1
     output: entity
     kind: feature
     tags: [faction]
-    name: "Ash Banner"
+    name: ""
     description: "A free company between contracts, camped where the road forks."
     prompt: "Thirty spears, a captain, and a contract that ended last month. They will take the next one."
   - weight: 1

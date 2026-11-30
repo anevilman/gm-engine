@@ -6,7 +6,7 @@ entries:
     output: map
     kind: site
     tags: [site, shrine]
-    name: "The Quiet Niche"
+    name: ""
     description: "A roadside niche with fresh flowers and no inscription."
     prompt: "Tended, unnamed, and older than the village. People leave bread, not coins."
     run:

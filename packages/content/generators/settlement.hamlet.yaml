@@ -19,7 +19,7 @@ entries:
     output: map
     kind: settlement
     tags: [settlement, market]
-    name: "Market Cross"
+    name: ""
     description: "A walled crossroads where two roads still pay a gate fee."
     prompt: "Traders, a weekly market, and a reeve who writes everything down."
     run:

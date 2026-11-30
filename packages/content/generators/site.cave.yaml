@@ -13,6 +13,6 @@ entries:
     output: map
     kind: site
     tags: [site, cave]
-    name: "Echo Shelf"
+    name: ""
     description: "A limestone shelf that answers a shout twice."
     prompt: "Local children dare each other to the first bend and no further."

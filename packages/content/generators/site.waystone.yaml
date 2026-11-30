@@ -6,6 +6,6 @@ entries:
     output: map
     kind: site
     tags: [site, landmark]
-    name: "Leaning Stone"
+    name: ""
     description: "A shoulder-high stone beside a track, carved with a worn arrow."
     prompt: "Nobody agrees which road the arrow means. Travelers still stop."

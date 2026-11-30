@@ -6,7 +6,7 @@ entries:
     output: map
     kind: region
     tags: [region, hills]
-    name: "Briar Downs"
+    name: ""
     description: "Chalk hills cut by sheep tracks and low stone walls."
     prompt: "Wind, gorse, and barrows nobody admits to opening. The nearest lord is a day's ride."
   - weight: 1
@@ -20,7 +20,7 @@ entries:
     output: map
     kind: region
     tags: [region, coast]
-    name: "Salt Reach"
+    name: ""
     description: "A long shingle coast and a tide that uncovers old posts."
     prompt: "Fishing families, wreck timber, and a lighthouse that is sometimes lit."
   - weight: 1

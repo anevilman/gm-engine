@@ -20,6 +20,6 @@ entries:
     output: entity
     kind: npc
     tags: [npc, villager]
-    name: "Edda Moss"
+    name: ""
     description: "Sells tallow and listens more than she speaks."
     prompt: "Shop on the green. Remembers who owes what. Will not say so unasked."

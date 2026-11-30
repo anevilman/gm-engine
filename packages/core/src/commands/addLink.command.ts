@@ -45,6 +45,7 @@ export default defineCommand({
             model: command.model,
             attempt: command.attempt,
             fallback: command.fallback,
+            failures: command.failures,
           }),
         );
       }
@@ -58,6 +59,9 @@ export default defineCommand({
         ...(command.fallback ? { fallback: true as const } : {}),
         ...(command.model ? { model: command.model } : {}),
         ...(command.attempt !== undefined ? { attempt: command.attempt } : {}),
+        ...(command.failures && command.failures.length > 0
+          ? { failures: command.failures.map((row) => ({ attempt: row.attempt, kind: row.kind })) }
+          : {}),
       };
       writer.set(["links"], [...(writer.working.links ?? []), link]);
       const perceiverMapIds = [targetMap ? command.targetId : undefined];

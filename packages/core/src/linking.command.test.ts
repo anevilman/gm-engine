@@ -45,14 +45,27 @@ describe("linking commands", () => {
 
     const moved = must(
       state,
-      { kind: "moveMap", mapId: "map_stone", newParent: "map_reg", reason: "on the downs", model: "fake", attempt: 1 },
+      {
+        kind: "moveMap",
+        mapId: "map_stone",
+        newParent: "map_reg",
+        reason: "on the downs",
+        model: "fake",
+        attempt: 2,
+        failures: [{ attempt: 1, kind: "timeout" }],
+      },
       "mv",
     );
     state = moved.state;
     events.push(...moved.events);
     expect(state.maps["map_stone"]?.parentMapId).toBe("map_reg");
     expect(state.maps["map_stone"]?.unplaced).toBeUndefined();
-    expect(state.maps["map_stone"]?.linkReview).toEqual({ reason: "on the downs", model: "fake", attempt: 1 });
+    expect(state.maps["map_stone"]?.linkReview).toEqual({
+      reason: "on the downs",
+      model: "fake",
+      attempt: 2,
+      failures: [{ attempt: 1, kind: "timeout" }],
+    });
 
     const spawned = must(
       state,

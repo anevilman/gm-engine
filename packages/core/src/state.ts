@@ -526,6 +526,13 @@ export const ActivityFieldsSchema = z
   })
   .passthrough();
 
+const LinkFailureSchema = z
+  .object({
+    attempt: z.number().int().positive().max(20),
+    kind: z.string().min(1).max(40),
+  })
+  .strict();
+
 const LinkReviewSchema = z
   .object({
     reason: z.string().min(1).max(500),
@@ -533,6 +540,7 @@ const LinkReviewSchema = z
     attempt: z.number().int().positive().optional(),
     fallback: z.literal(true).optional(),
     flag: z.literal("noCandidate").optional(),
+    failures: z.array(LinkFailureSchema).max(8).optional(),
   })
   .strict();
 

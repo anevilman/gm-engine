@@ -1,6 +1,8 @@
 /**
  * Which links an entity may receive, chosen by its generation tags.
  * The pass looks rows up. It does not branch on a tag or a link type by name.
+ * A row is not added when that source and target are already linked, so a
+ * relationship does not repeat a placement parent.
  */
 export interface LinkRule {
   /** The entity matches when it has any of these tags. */

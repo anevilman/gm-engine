@@ -148,11 +148,19 @@ export const EditMapCommandSchema = z
   })
   .strict();
 
+const LinkFailureCommandSchema = z
+  .object({
+    attempt: z.number().int().positive().max(20),
+    kind: z.string().min(1).max(40),
+  })
+  .strict();
+
 const LinkMeta = {
   reason: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(200).optional(),
   attempt: z.number().int().positive().max(20).optional(),
   fallback: z.boolean().optional(),
+  failures: z.array(LinkFailureCommandSchema).max(8).optional(),
 };
 
 export const MoveMapCommandSchema = z
@@ -356,6 +364,7 @@ export const AddLinkCommandSchema = z
     model: z.string().min(1).max(200).optional(),
     attempt: z.number().int().positive().max(20).optional(),
     fallback: z.boolean().optional(),
+    failures: z.array(LinkFailureCommandSchema).max(8).optional(),
     placement: z.boolean().optional(),
   })
   .strict();
@@ -368,6 +377,7 @@ export const FlagLinkCommandSchema = z
     reason: z.string().min(1).max(200),
     model: z.string().min(1).max(200).optional(),
     attempt: z.number().int().positive().max(20).optional(),
+    failures: z.array(LinkFailureCommandSchema).max(8).optional(),
   })
   .strict();
 

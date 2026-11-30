@@ -30,6 +30,7 @@ export default defineCommand({
           reason: command.reason,
           model: command.model,
           attempt: command.attempt,
+          failures: command.failures,
           flag: "noCandidate",
         }),
       );

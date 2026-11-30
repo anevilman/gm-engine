@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { canonicalJson, execute, fold, initialWorldState, seedRng } from "@gm-engine/core";
 import type { Command, GameEvent, WorldState } from "@gm-engine/core";
+import { createLmStudioPort } from "../ports/lmstudio.ts";
 import type { ModelCall, ModelPort, ModelResult } from "../ports/types.ts";
 import { placementCandidateIds, trimCandidateIds } from "./candidates.ts";
 import { itemView } from "./candidates.ts";
 import { placementMessages } from "./prompt.ts";
-import { runLinkingPass } from "./pass.ts";
+import { runLinkingPass, type LinkProgress } from "./pass.ts";
 
 function step(state: WorldState, command: Command, cmdId: string): WorldState {
   const result = execute(state, {
@@ -221,7 +222,215 @@ describe("linking pass", () => {
     expect(calls.n).toBe(2);
     expect(result.state.maps["map_stone"]?.unplaced).toBeUndefined();
     expect(result.state.maps["map_stone"]?.parentMapId).toBe("map_reg");
-    expect(result.state.maps["map_stone"]?.linkReview).toMatchObject({ reason: "seeded fallback", fallback: true, attempt: 2 });
+    expect(result.state.maps["map_stone"]?.linkReview).toMatchObject({
+      reason: "seeded fallback",
+      fallback: true,
+      attempt: 2,
+      failures: [
+        { attempt: 1, kind: "candidate" },
+        { attempt: 2, kind: "candidate" },
+      ],
+    });
+  });
+
+  test("a later try clears the progress error and keeps the failed try on the decision", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
+    state = step(state, { kind: "createMap", name: "Stone", mapKind: "site" }, "stone");
+    state = markLoose(state, "map_stone", ["region"]);
+    let calls = 0;
+    const progress: LinkProgress[] = [];
+    const result = await runLinkingPass({
+      state,
+      port: {
+        async complete() {
+          calls += 1;
+          if (calls === 1) {
+            return { ok: false, code: "invalid", detail: "not json", attempt: 1 };
+          }
+          return { ok: true, json: { parentId: "map_reg", reason: "fits the land" }, model: "fake", attempt: 1 };
+        },
+      },
+      apply: (command) => applyOn(state, command),
+      onProgress: (row) => progress.push(row),
+    });
+    expect(result.error).toBeUndefined();
+    expect(progress.some((row) => row.error === "invalid: not json")).toBe(true);
+    expect(progress.at(-1)?.error).toBeUndefined();
+    expect(result.state.maps["map_stone"]?.linkReview).toMatchObject({
+      reason: "fits the land",
+      attempt: 2,
+      failures: [{ attempt: 1, kind: "invalid" }],
+    });
+    expect(result.state.maps["map_stone"]?.linkReview?.fallback).toBeUndefined();
+  });
+
+  test("a seeded fallback clears the progress error and an unresolved item keeps it", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
+    state = step(state, { kind: "createMap", name: "Stone", mapKind: "site" }, "stone");
+    state = step(state, { kind: "createMap", name: "Other", mapKind: "site" }, "other");
+    state = markLoose(state, "map_stone", ["region"]);
+    state = markLoose(state, "map_other", ["region"]);
+    const progress: LinkProgress[] = [];
+    let applied = 0;
+    const result = await runLinkingPass({
+      state,
+      port: {
+        async complete() {
+          return { ok: false, code: "timeout", detail: "request timed out", attempt: 1 };
+        },
+      },
+      apply: (command) => {
+        applied += 1;
+        if (applied === 1) {
+          return { ok: false, detail: "endpoint down" };
+        }
+        return applyOn(state, command);
+      },
+      onProgress: (row) => progress.push(row),
+    });
+    expect(result.error).toBe("endpoint down");
+    expect(progress.at(-1)?.error).toBe("endpoint down");
+    const placed = [result.state.maps["map_stone"], result.state.maps["map_other"]].find((map) => map?.linkReview?.fallback === true);
+    const stuck = [result.state.maps["map_stone"], result.state.maps["map_other"]].find((map) => map?.unplaced === true);
+    expect(placed?.linkReview).toMatchObject({
+      reason: "seeded fallback",
+      failures: [
+        { attempt: 1, kind: "timeout" },
+        { attempt: 2, kind: "timeout" },
+      ],
+    });
+    expect(placed?.parentMapId).toBe("map_reg");
+    expect(stuck?.unplaced).toBe(true);
+  });
+
+  test("one item posts at most four chat completions", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
+    state = step(state, { kind: "createMap", name: "Stone", mapKind: "site" }, "stone");
+    state = markLoose(state, "map_stone", ["region"]);
+    const paths: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req) => {
+        paths.push(new URL(req.url).pathname);
+        return new Response(JSON.stringify({ choices: [{ message: { content: "" } }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    try {
+      const result = await runLinkingPass({
+        state,
+        port: createLmStudioPort({
+          baseUrl: `http://127.0.0.1:${server.port}`,
+          model: "m",
+          timeoutMs: 5000,
+          maxTokens: 10000,
+          apiKey: "lm-studio",
+        }),
+        apply: (command) => applyOn(state, command),
+      });
+      const posts = paths.filter((path) => path === "/v1/chat/completions");
+      expect(posts).toHaveLength(4);
+      expect(paths.some((path) => path.includes("load"))).toBe(false);
+      expect(result.state.maps["map_stone"]?.linkReview).toMatchObject({
+        fallback: true,
+        attempt: 2,
+        failures: [
+          { attempt: 1, kind: "empty" },
+          { attempt: 2, kind: "empty" },
+        ],
+      });
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a relationship that repeats the placement target is not added", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
+    state = step(
+      state,
+      {
+        kind: "spawnEntity",
+        from: { freeform: { name: "Company", kind: "feature" } as never },
+        at: { kind: "map", mapId: "world" },
+        generationTags: ["faction"],
+      },
+      "fac",
+    );
+    state = markLoose(state, "ent_fac", ["region"]);
+    let linkCalls = 0;
+    const result = await runLinkingPass({
+      state,
+      port: {
+        async complete(call) {
+          if (call.schemaName === "links") {
+            linkCalls += 1;
+            return { ok: true, json: { links: [{ type: "territory", targetId: "map_reg", reason: "same place" }] }, model: "fake", attempt: 1 };
+          }
+          const ids = enumAt(call.schema, ["properties", "parentId"]);
+          return { ok: true, json: { parentId: ids[0], reason: "placed" }, model: "fake", attempt: 1 };
+        },
+      },
+      apply: (command) => applyOn(state, command),
+    });
+    expect(linkCalls).toBe(0);
+    expect(result.state.links.map((link) => link.type)).toEqual(["parent"]);
+    expect(result.state.links[0]).toMatchObject({ sourceId: "ent_fac", targetId: "map_reg" });
+  });
+
+  test("a relationship fallback records failed tries and does not repeat the placement target", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
+    state = step(
+      state,
+      { kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement", generationTags: ["settlement"] },
+      "town",
+    );
+    state = step(
+      state,
+      {
+        kind: "spawnEntity",
+        from: { freeform: { name: "Company", kind: "feature" } as never },
+        at: { kind: "map", mapId: "world" },
+        generationTags: ["faction"],
+      },
+      "fac",
+    );
+    state = markLoose(state, "ent_fac", ["region"]);
+    let live = state;
+    const result = await runLinkingPass({
+      state,
+      port: {
+        async complete(call) {
+          if (call.schemaName === "links") {
+            return { ok: false, code: "empty", detail: "empty content", attempt: 2 };
+          }
+          return { ok: true, json: { parentId: "map_reg", reason: "placed" }, model: "fake", attempt: 1 };
+        },
+      },
+      apply: (command) => {
+        const applied = applyOn(live, command);
+        if (applied.ok) {
+          live = applied.state;
+        }
+        return applied;
+      },
+    });
+    const rows = result.state.links.filter((link) => link.sourceId === "ent_fac");
+    expect(rows.map((link) => `${link.type}:${link.targetId}`)).toEqual(["parent:map_reg", "territory:map_town"]);
+    expect(rows[1]).toMatchObject({
+      fallback: true,
+      failures: [
+        { attempt: 1, kind: "empty" },
+        { attempt: 2, kind: "empty" },
+      ],
+    });
   });
 
   test("as loose tags offer only matching placed maps, and trimming is seeded", () => {

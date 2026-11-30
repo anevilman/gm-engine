@@ -123,7 +123,7 @@ describe("linking job", () => {
     expect(calls).toBeGreaterThan(0);
   });
 
-  test("a down model is reported on the progress read and does not fail the HTTP command", async () => {
+  test("a down model does not fail the HTTP command, and a resolved fallback clears the progress error", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "gm-link-down-"));
     const port: ModelPort = {
       async complete() {
@@ -158,6 +158,7 @@ describe("linking job", () => {
       status = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/linking`)));
     }
     expect(status["running"]).toBe(false);
-    expect(String(status["error"])).toContain("timeout");
+    expect(status["error"]).toBeUndefined();
+    expect(Number(status["done"])).toBe(Number(status["total"]));
   });
 });

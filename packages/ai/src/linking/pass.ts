@@ -1,4 +1,4 @@
-import type { Command, RngState, WorldState } from "@gm-engine/core";
+import type { Command, LinkFailure, RngState, WorldState } from "@gm-engine/core";
 import { int } from "@gm-engine/core";
 import { matchesJsonSchema } from "../ports/schema.ts";
 import type { ModelCall, ModelPort, ModelResult } from "../ports/types.ts";
@@ -29,6 +29,15 @@ const FALLBACK_REASON = "seeded fallback";
  * Decisions are commands. This function calls the port; fold and rewind do not.
  * The campaign rng is not patched: trims and fallbacks use a copy, and the logged
  * command is the decision, so replay does not draw again.
+ *
+ * Each item calls `complete()` at most twice. `complete()` retries once on empty
+ * or invalid content and does not retry a timeout or a transport failure, so one
+ * item sends at most four model requests. That cap stays.
+ * Each failed `complete()` is stored on the decision as `{ attempt, kind }`
+ * (`attempt` is the pass try, 1 or 2). `progress.error` is set while a try is
+ * unresolved and cleared once a later try or the seeded fallback is applied.
+ * An earlier item that is still unresolved keeps its error.
+ * A relationship whose source and target are already linked is not added.
  */
 export async function runLinkingPass(args: {
   state: WorldState;
@@ -38,36 +47,48 @@ export async function runLinkingPass(args: {
 }): Promise<{ state: WorldState; error?: string }> {
   let state = args.state;
   let rng = state.rng;
-  let error: string | undefined;
+  let unresolved: string | undefined;
+  let current: string | undefined;
   const placementIds = unplacedIds(state);
   const relationIds = entitiesNeedingLinks(state);
   const total = placementIds.length + relationIds.length;
   let done = 0;
-  const report = () => args.onProgress?.({ running: true, done, total, ...(error ? { error } : {}) });
-  report();
+  const emit = (running: boolean) => {
+    const error = unresolved ?? current;
+    args.onProgress?.({ running, done, total, ...(error ? { error } : {}) });
+  };
+  const note = (detail: string | undefined) => {
+    current = detail;
+    emit(true);
+  };
+  emit(true);
 
   for (const id of placementIds) {
-    const step = await placeItem(state, rng, id, args.port, args.apply, (detail) => {
-      error = detail;
-    });
+    const step = await placeItem(state, rng, id, args.port, args.apply, note);
     state = step.state;
     rng = step.rng;
+    if (step.unresolved) {
+      unresolved = step.unresolved;
+    }
+    current = undefined;
     done += 1;
-    report();
+    emit(true);
   }
 
   for (const id of relationIds) {
-    const step = await linkItem(state, rng, id, args.port, args.apply, (detail) => {
-      error = detail;
-    });
+    const step = await linkItem(state, rng, id, args.port, args.apply, note);
     state = step.state;
     rng = step.rng;
+    if (step.unresolved) {
+      unresolved = step.unresolved;
+    }
+    current = undefined;
     done += 1;
-    report();
+    emit(true);
   }
 
-  args.onProgress?.({ running: false, done, total, ...(error ? { error } : {}) });
-  return error ? { state, error } : { state };
+  emit(false);
+  return unresolved ? { state, error: unresolved } : { state };
 }
 
 function unplacedIds(state: WorldState): string[] {
@@ -98,8 +119,8 @@ async function placeItem(
   id: string,
   port: ModelPort,
   apply: LinkApply,
-  note: (detail: string) => void,
-): Promise<{ state: WorldState; rng: RngState }> {
+  note: (detail: string | undefined) => void,
+): Promise<{ state: WorldState; rng: RngState; unresolved?: string }> {
   const looseTags = state.maps[id]?.looseTags ?? state.entities[id]?.looseTags;
   const all = placementCandidateIds(state, id, looseTags);
   const trimmed = trimCandidateIds(rng, all, CANDIDATE_LIMIT);
@@ -111,50 +132,35 @@ async function placeItem(
   const schema = placementSchema(trimmed.ids);
   const item = itemView(state, id);
   const messages = placementMessages(state, item ?? { id, kind: "map", tags: [] }, candidateViews(state, trimmed.ids));
-  const call: ModelCall = { messages, schema, schemaName: "placement", temperature: 0.3, maxTokens: 2000 };
-  let choice: { parentId: string; reason: string; model?: string; attempt: number } | undefined;
-  for (let attempt = 1; attempt <= 2 && !choice; attempt += 1) {
-    const result = await ask(port, call);
-    const parsed = result.ok ? readParent(result.json, trimmed.ids, schema) : undefined;
-    if (result.ok && parsed) {
-      choice = { parentId: parsed.parentId, reason: parsed.reason, model: result.model, attempt: Math.max(attempt, result.attempt) };
-      break;
-    }
-    note(result.ok ? "parent id is not a candidate" : `${result.code}: ${result.detail}`);
-  }
+  const call: ModelCall = { messages, schema, schemaName: "placement", temperature: 0.3 };
+  const decision = await decide(port, call, (json) => readParent(json, trimmed.ids, schema), note, "parent id is not a candidate");
+  let parentId: string;
+  let reason: string;
+  let model = decision.model;
+  let attempt = decision.attempt;
   let fallback = false;
-  if (!choice) {
+  if (decision.value) {
+    parentId = decision.value.parentId;
+    reason = decision.value.reason;
+  } else {
     const picked = pickId(rng, trimmed.ids);
     rng = picked.rng;
-    choice = { parentId: picked.id, reason: FALLBACK_REASON, attempt: 2 };
+    parentId = picked.id;
+    reason = FALLBACK_REASON;
+    model = undefined;
+    attempt = 2;
     fallback = true;
   }
+  const logged = loggedDecision(model, attempt, fallback, decision.failures);
   const map = state.maps[id];
   const command: Command = map
-    ? {
-        kind: "moveMap",
-        mapId: id,
-        newParent: choice.parentId,
-        reason: choice.reason,
-        ...(choice.model ? { model: choice.model } : {}),
-        attempt: choice.attempt,
-        ...(fallback ? { fallback: true } : {}),
-      }
-    : {
-        kind: "addLink",
-        sourceId: id,
-        type: "parent",
-        targetId: choice.parentId,
-        reason: choice.reason,
-        placement: true,
-        ...(choice.model ? { model: choice.model } : {}),
-        attempt: choice.attempt,
-        ...(fallback ? { fallback: true } : {}),
-      };
+    ? { kind: "moveMap", mapId: id, newParent: parentId, reason, ...logged }
+    : { kind: "addLink", sourceId: id, type: "parent", targetId: parentId, reason, placement: true, ...logged };
   const applied = apply(command);
   if (!applied.ok) {
     return noteFail(state, rng, applied.detail, note);
   }
+  note(undefined);
   return { state: applied.state, rng };
 }
 
@@ -164,17 +170,19 @@ async function linkItem(
   id: string,
   port: ModelPort,
   apply: LinkApply,
-  note: (detail: string) => void,
-): Promise<{ state: WorldState; rng: RngState }> {
+  note: (detail: string | undefined) => void,
+): Promise<{ state: WorldState; rng: RngState; unresolved?: string }> {
   const entity = state.entities[id];
   if (!entity || entity.kind === "activity") {
     return { state, rng };
   }
   const rules = openRules(state, id, entity.generationTags ?? []);
+  const taken = linkedTargets(state, id);
   const byType = new Map<string, string[]>();
   const typesById = new Map<string, string[]>();
   for (const rule of rules) {
-    const trimmed = trimCandidateIds(rng, targetsForRule(state, id, rule), CANDIDATE_LIMIT);
+    const open = targetsForRule(state, id, rule).filter((target) => !taken.has(target));
+    const trimmed = trimCandidateIds(rng, open, CANDIDATE_LIMIT);
     rng = trimmed.rng;
     if (trimmed.ids.length === 0) {
       continue;
@@ -196,21 +204,11 @@ async function linkItem(
   const schema = relationSchema(types, ids);
   const item = itemView(state, id);
   const messages = relationMessages(state, item ?? { id, kind: "entity", tags: [] }, candidateViews(state, ids, typesById));
-  const call: ModelCall = { messages, schema, schemaName: "links", temperature: 0.3, maxTokens: 2000 };
-  let links: { type: string; targetId: string; reason: string }[] | undefined;
-  let model: string | undefined;
-  let attempt = 2;
-  for (let tryN = 1; tryN <= 2 && !links; tryN += 1) {
-    const result = await ask(port, call);
-    const parsed = result.ok ? readLinks(result.json, byType, schema) : undefined;
-    if (result.ok && parsed) {
-      links = parsed;
-      model = result.model;
-      attempt = Math.max(tryN, result.attempt);
-      break;
-    }
-    note(result.ok ? "link target is not a candidate" : `${result.code}: ${result.detail}`);
-  }
+  const call: ModelCall = { messages, schema, schemaName: "links", temperature: 0.3 };
+  const decision = await decide(port, call, (json) => readLinks(json, byType, schema), note, "link target is not a candidate");
+  let links = decision.value;
+  let model = decision.model;
+  let attempt = decision.attempt;
   let fallback = false;
   if (!links) {
     const type = types[0]!;
@@ -218,25 +216,34 @@ async function linkItem(
     const picked = pickId(rng, pool);
     rng = picked.rng;
     links = [{ type, targetId: picked.id, reason: FALLBACK_REASON }];
+    model = undefined;
     attempt = 2;
     fallback = true;
   }
+  const logged = loggedDecision(model, attempt, fallback, decision.failures);
+  let wrote = false;
   for (const link of links) {
+    if (taken.has(link.targetId)) {
+      continue;
+    }
     const applied = apply({
       kind: "addLink",
       sourceId: id,
       type: link.type,
       targetId: link.targetId,
       reason: link.reason,
-      ...(model ? { model } : {}),
-      attempt,
-      ...(fallback ? { fallback: true } : {}),
+      ...logged,
     });
     if (!applied.ok) {
       note(applied.detail);
-      break;
+      return { state, rng, unresolved: applied.detail };
     }
+    taken.add(link.targetId);
+    wrote = true;
     state = applied.state;
+  }
+  if (wrote || decision.value) {
+    note(undefined);
   }
   return { state, rng };
 }
@@ -285,6 +292,58 @@ function readLinks(
   return links;
 }
 
+interface Choice<T> {
+  value?: T;
+  model?: string;
+  attempt: number;
+  failures: LinkFailure[];
+}
+
+/** Two `complete()` calls. Failed tries stay on `failures`. Does not clear a success. */
+async function decide<T>(
+  port: ModelPort,
+  call: ModelCall,
+  read: (json: unknown) => T | undefined,
+  note: (detail: string | undefined) => void,
+  badCandidate: string,
+): Promise<Choice<T>> {
+  const failures: LinkFailure[] = [];
+  for (let tryN = 1; tryN <= 2; tryN += 1) {
+    const result = await ask(port, call);
+    const parsed = result.ok ? read(result.json) : undefined;
+    if (result.ok && parsed !== undefined) {
+      return { value: parsed, model: result.model, attempt: Math.max(tryN, result.attempt), failures };
+    }
+    failures.push({ attempt: tryN, kind: result.ok ? "candidate" : result.code });
+    note(result.ok ? badCandidate : `${result.code}: ${result.detail}`);
+  }
+  return { attempt: 2, failures };
+}
+
+function loggedDecision(
+  model: string | undefined,
+  attempt: number,
+  fallback: boolean,
+  failures: readonly LinkFailure[],
+): { model?: string; attempt: number; fallback?: true; failures?: LinkFailure[] } {
+  return {
+    ...(model ? { model } : {}),
+    attempt,
+    ...(fallback ? { fallback: true as const } : {}),
+    ...(failures.length > 0 ? { failures: failures.map((row) => ({ attempt: row.attempt, kind: row.kind })) } : {}),
+  };
+}
+
+function linkedTargets(state: WorldState, sourceId: string): Set<string> {
+  const taken = new Set<string>();
+  for (const link of state.links ?? []) {
+    if (link.sourceId === sourceId) {
+      taken.add(link.targetId);
+    }
+  }
+  return taken;
+}
+
 async function ask(port: ModelPort, call: ModelCall): Promise<ModelResult> {
   try {
     return await port.complete(call);
@@ -299,7 +358,12 @@ function pickId(rng: RngState, ids: readonly string[]): { id: string; rng: RngSt
   return { id: ids[rolled.value - 1] ?? ids[0]!, rng: rolled.rng };
 }
 
-function noteFail(state: WorldState, rng: RngState, detail: string, note: (detail: string) => void): { state: WorldState; rng: RngState } {
+function noteFail(
+  state: WorldState,
+  rng: RngState,
+  detail: string,
+  note: (detail: string | undefined) => void,
+): { state: WorldState; rng: RngState; unresolved: string } {
   note(detail);
-  return { state, rng };
+  return { state, rng, unresolved: detail };
 }

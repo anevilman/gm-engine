@@ -46,14 +46,16 @@ function reviewOf(record: { unplaced?: boolean; linkReview?: LinkReview } | unde
   }
   const parts: string[] = [];
   if (record?.linkReview?.reason) {
-    parts.push(record.linkReview.reason);
+    const fails = (record.linkReview.failures ?? []).map((row) => `${row.attempt} ${row.kind}`).join(", ");
+    parts.push(fails ? `${record.linkReview.reason} [${fails}]` : record.linkReview.reason);
   }
   for (const link of world.links ?? []) {
     if (link.sourceId !== id) {
       continue;
     }
     const mark = link.fallback === true ? " fallback" : "";
-    parts.push(`${link.type} ${link.targetId}: ${link.reason}${mark}`);
+    const fails = (link.failures ?? []).map((row) => `${row.attempt} ${row.kind}`).join(", ");
+    parts.push(`${link.type} ${link.targetId}: ${link.reason}${mark}${fails ? ` [${fails}]` : ""}`);
   }
   return {
     ...(flags.length > 0 ? { flags } : {}),

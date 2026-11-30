@@ -153,7 +153,14 @@ describe("world tree", () => {
     }
     const hamlet = world.maps["hamlet"];
     if (hamlet) {
-      hamlet.linkReview = { reason: "seeded fallback", fallback: true };
+      hamlet.linkReview = {
+        reason: "seeded fallback",
+        fallback: true,
+        failures: [
+          { attempt: 1, kind: "timeout" },
+          { attempt: 2, kind: "invalid" },
+        ],
+      };
     }
     world.links = [
       { id: "link_1", sourceId: "placed", type: "home", targetId: "hamlet", reason: "lives on the green" },
@@ -165,6 +172,7 @@ describe("world tree", () => {
     const hamletNode = flatten(tree.roots).find((node) => node.key === "hamlet");
     expect(hamletNode?.flags).toEqual(["fallback"]);
     expect(hamletNode?.detail).toContain("seeded fallback");
+    expect(hamletNode?.detail).toContain("1 timeout");
     const placed = flatten(tree.roots).find((node) => node.key === "placed");
     expect(placed?.detail).toContain("home hamlet: lives on the green");
     const html = renderToString(
@@ -185,6 +193,7 @@ describe("world tree", () => {
     expect(html).toContain("no candidate");
     expect(html).toContain("[fallback]");
     expect(html).toContain("seeded fallback");
+    expect(html).toContain("1 timeout, 2 invalid");
     expect(html).toContain("home → hamlet");
     expect(html).toContain("lives on the green");
   });

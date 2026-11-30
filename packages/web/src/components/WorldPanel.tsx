@@ -176,7 +176,7 @@ function placementText(record: MapNode | Entity | undefined): string {
   }
   const flags = [review.fallback ? "fallback" : "", review.flag ?? ""].filter((flag) => flag.length > 0);
   const head = flags.length > 0 ? `${flags.join(", ")}: ` : "";
-  return `${head}${review.reason}`;
+  return `${head}${review.reason}${failureNote(review.failures)}`;
 }
 
 function Links(props: { world: WorldState; id: string }) {
@@ -200,7 +200,14 @@ function Links(props: { world: WorldState; id: string }) {
 
 function linkLine(link: WorldLink): string {
   const flags = link.fallback ? " fallback" : "";
-  return `${link.type} → ${link.targetId}${flags}: ${link.reason}`;
+  return `${link.type} → ${link.targetId}${flags}: ${link.reason}${failureNote(link.failures)}`;
+}
+
+function failureNote(failures: { attempt: number; kind: string }[] | undefined): string {
+  if (!failures || failures.length === 0) {
+    return "";
+  }
+  return ` [${failures.map((row) => `${row.attempt} ${row.kind}`).join(", ")}]`;
 }
 
 function Field(props: { label: string; value: string }) {

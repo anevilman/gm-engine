@@ -32,6 +32,7 @@ export default defineCommand({
             model: command.model,
             attempt: command.attempt,
             fallback: command.fallback,
+            failures: command.failures,
           }),
         );
       }

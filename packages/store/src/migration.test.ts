@@ -49,7 +49,7 @@ describe("schema", () => {
     try {
       const store = CampaignStore.create(dir, "camp", "Test");
       const version = store.database().query("SELECT schema_version FROM campaign").get() as { schema_version: number };
-      expect(SCHEMA_VERSION).toBe(14);
+      expect(SCHEMA_VERSION).toBe(15);
       expect(version.schema_version).toBe(SCHEMA_VERSION);
       store.close();
     } finally {

@@ -84,6 +84,13 @@ export interface GenerationFlag {
   detail: string;
 }
 
+/** One failed linking try. `attempt` is the pass try (1 or 2). */
+export interface LinkFailure {
+  attempt: number;
+  /** `timeout`, `empty`, `invalid`, `transport`, or `candidate`. */
+  kind: string;
+}
+
 /** Why a linking decision landed, for Prep review. */
 export interface LinkReview {
   reason: string;
@@ -95,6 +102,8 @@ export interface LinkReview {
   fallback?: true;
   /** No placed map matched. The item stays loose. */
   flag?: "noCandidate";
+  /** Every failed pass try, kept after a later try or a fallback succeeds. */
+  failures?: LinkFailure[];
 }
 
 /** A logged relationship or entity placement. `type: "parent"` places the entity on a map. */
@@ -107,6 +116,8 @@ export interface WorldLink {
   fallback?: true;
   model?: string;
   attempt?: number;
+  /** Failed pass tries for this decision. */
+  failures?: LinkFailure[];
 }
 
 export interface MapNode {
@@ -798,6 +809,7 @@ export type Command =
       model?: string;
       attempt?: number;
       fallback?: boolean;
+      failures?: LinkFailure[];
     }
   | { kind: "setWorldMap"; mapId: MapId }
   | {
@@ -864,6 +876,7 @@ export type Command =
       fallback?: boolean;
       model?: string;
       attempt?: number;
+      failures?: LinkFailure[];
       /** When true, move the entity onto `targetId` (a map) and clear `unplaced`. */
       placement?: boolean;
     }
@@ -874,6 +887,7 @@ export type Command =
       reason: string;
       model?: string;
       attempt?: number;
+      failures?: LinkFailure[];
     };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
@@ -895,7 +909,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [

@@ -59,12 +59,18 @@ export type CreatureFields = {
   [key: string]: unknown;
 };
 
+export type LinkFailure = {
+  attempt: number;
+  kind: string;
+};
+
 export type LinkReview = {
   reason: string;
   model?: string;
   attempt?: number;
   fallback?: true;
   flag?: "noCandidate";
+  failures?: LinkFailure[];
 };
 
 export type WorldLink = {
@@ -76,6 +82,7 @@ export type WorldLink = {
   fallback?: true;
   model?: string;
   attempt?: number;
+  failures?: LinkFailure[];
 };
 
 export type Entity = {

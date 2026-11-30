@@ -104,6 +104,7 @@ export function normalizeState(state: WorldState): WorldState {
     schemaVersion: SCHEMA_VERSION,
     pending: normalizePending(filled.pending),
     generationFlags: Array.isArray(filled.generationFlags) ? filled.generationFlags : [],
+    links: Array.isArray(filled.links) ? filled.links : [],
   };
   return JSON.parse(canonicalJson(withPending)) as WorldState;
 }

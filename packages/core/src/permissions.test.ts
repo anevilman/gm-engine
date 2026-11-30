@@ -131,6 +131,12 @@ function sample(kind: Command["kind"]): Command {
       return { kind, generatorId: "fixture.pocket" };
     case "createWorld":
       return { kind, generatorId: "world.classic-fantasy", seed: "seed" };
+    case "linkWorld":
+      return { kind };
+    case "addLink":
+      return { kind, sourceId: "ent_other", type: "parent", targetId: "world", reason: "placed", placement: true };
+    case "flagLink":
+      return { kind, id: "ent_other", flag: "noCandidate", reason: "none" };
     default: {
       const unreachable: never = kind;
       return unreachable;

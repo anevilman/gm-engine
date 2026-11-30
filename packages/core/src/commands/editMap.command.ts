@@ -25,6 +25,9 @@ export default defineCommand({
         } else {
           writer.set(full, patch.value);
         }
+        if (head === "name" && patch.op === "set") {
+          writer.set(["maps", command.mapId, "nameFromGm"], true);
+        }
       }
       const updated = writer.working.maps[command.mapId];
       const checked = validateMapNode(updated);

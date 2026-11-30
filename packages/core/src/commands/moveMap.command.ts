@@ -1,6 +1,7 @@
 import { nextLinkSeq } from "../map-tree.ts";
 import { isDescendant, reject, runPatches } from "../runtime.ts";
 import { defineCommand } from "./command-def.ts";
+import { linkReview } from "./link-review.ts";
 
 export default defineCommand({
   kind: "moveMap",
@@ -22,6 +23,18 @@ export default defineCommand({
       }
       writer.set(["maps", command.mapId, "parentMapId"], command.newParent);
       writer.set(["maps", command.mapId, "linkSeq"], nextLinkSeq(writer.working));
+      writer.del(["maps", command.mapId, "unplaced"]);
+      if (command.reason) {
+        writer.set(
+          ["maps", command.mapId, "linkReview"],
+          linkReview({
+            reason: command.reason,
+            model: command.model,
+            attempt: command.attempt,
+            fallback: command.fallback,
+          }),
+        );
+      }
       return { perceiverMapIds: [command.mapId, command.newParent], type: "moveMap", payload: command };
     }),
 });

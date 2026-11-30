@@ -43,6 +43,10 @@ const PAIRS: { text: string; long: RunSpec }[] = [
     long: { chance: 30, count: { formula: "1d4" }, generator: "npc.villager" },
   },
   { text: "1 npc.captain as loose unique", long: { count: { fixed: 1 }, generator: "npc.captain", unique: "run", attach: "loose" } },
+  {
+    text: "2 faction.company as loose[region,settlement]",
+    long: { count: { fixed: 2 }, generator: "faction.company", attach: "loose", looseTags: ["region", "settlement"] },
+  },
 ];
 
 function docRuns(text: string): string[] {

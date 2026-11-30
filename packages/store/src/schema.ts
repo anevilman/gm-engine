@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS campaign (
   rng_state TEXT NOT NULL,
   pending TEXT,
   world_map_id TEXT NOT NULL,
-  generation_flags TEXT NOT NULL DEFAULT '[]'
+  generation_flags TEXT NOT NULL DEFAULT '[]',
+  links TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS templates (

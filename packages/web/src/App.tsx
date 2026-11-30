@@ -6,6 +6,7 @@ import {
   getEvents,
   getGenerator,
   getLegal,
+  getLinking,
   getNotice,
   getState,
   listCampaigns,
@@ -14,6 +15,7 @@ import {
   postSlash,
   type CommandResult,
   type GeneratorListing,
+  type LinkingStatus,
 } from "./api.ts";
 import { Chat } from "./components/Chat.tsx";
 import { Drawers } from "./components/Drawers.tsx";
@@ -65,6 +67,7 @@ export function App(props: { initial?: ClientState } = {}) {
   const [worldView, setWorldView] = useState(false);
   const [worldGenerators, setWorldGenerators] = useState<GeneratorListing[]>([]);
   const [generatorLabels, setGeneratorLabels] = useState<Record<string, string>>({});
+  const [linking, setLinking] = useState<LinkingStatus | null>(null);
   const [debug, setDebug] = useState(readDebug);
   const [traces, setTraces] = useState<TraceFrame[]>([]);
   const socket = useRef<CampaignSocket | null>(null);
@@ -92,6 +95,29 @@ export function App(props: { initial?: ClientState } = {}) {
       .then((body) => setWorldGenerators(body.generators))
       .catch((err: Error) => fail(err));
   }, [worldView]);
+
+  useEffect(() => {
+    if (!worldView || !state.campaignId) {
+      return;
+    }
+    const campaignId = state.campaignId;
+    let stop = false;
+    function pull() {
+      getLinking(campaignId)
+        .then((status) => {
+          if (!stop) {
+            setLinking(status);
+          }
+        })
+        .catch(() => undefined);
+    }
+    pull();
+    const timer = setInterval(pull, 1000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, [worldView, state.campaignId]);
 
   useEffect(() => {
     listCampaigns()
@@ -138,6 +164,7 @@ export function App(props: { initial?: ClientState } = {}) {
         },
         onError: (detail) => dispatch({ type: "toast", text: detail, bad: true }),
         onTrace: (trace) => setTraces((prev) => [...prev, trace]),
+        onLinking: (status) => setLinking(status),
       },
       () => lastSeq(),
       () => debugRef.current,
@@ -404,6 +431,11 @@ export function App(props: { initial?: ClientState } = {}) {
             getGenerator(id)
               .then((row) => setGeneratorLabels((current) => ({ ...current, [row.id]: row.label })))
               .catch(() => undefined);
+          }}
+          linking={linking}
+          onLink={() => {
+            setLinking({ running: true, done: linking?.done ?? 0, total: linking?.total ?? 0 });
+            send({ kind: "linkWorld" }).catch((err: Error) => fail(err));
           }}
         />
       </div>

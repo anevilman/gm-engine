@@ -35,6 +35,11 @@ export interface RunSpec {
    * Table text cannot spell it.
    */
   attach?: "loose" | "child" | "unparented" | { ancestor: string };
+  /**
+   * Present only with `attach: "loose"`. The linking pass offers placed maps
+   * that carry any of these tags. Absent means any placed map.
+   */
+  looseTags?: string[];
 }
 
 /** Where a run places its output. Omitted on the object means child. */

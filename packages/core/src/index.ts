@@ -87,6 +87,8 @@ export type {
   Encounter,
   GameEvent,
   Hook,
+  LinkReview,
+  WorldLink,
   Location,
   MapId,
   MapNode,

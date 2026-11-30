@@ -138,17 +138,62 @@ describe("world tree", () => {
     expect(html).toContain("entry 0");
     expect(html).not.toContain("Busy");
     expect(html).not.toContain("Starter");
+    expect(html).toContain("Link");
     const empty = renderToString(
       <WorldPanel world={null} generators={[]} labels={{}} onCreate={() => {}} onLookup={() => {}} />,
     );
     expect(empty).toContain("campaign");
   });
+
+  test("the tree and inspector show placement reasons, links, fallback, and noCandidate", () => {
+    const world = sample();
+    const loose = world.maps["loose"];
+    if (loose) {
+      loose.linkReview = { reason: "no candidate", flag: "noCandidate" };
+    }
+    const hamlet = world.maps["hamlet"];
+    if (hamlet) {
+      hamlet.linkReview = { reason: "seeded fallback", fallback: true };
+    }
+    world.links = [
+      { id: "link_1", sourceId: "placed", type: "home", targetId: "hamlet", reason: "lives on the green" },
+    ];
+    const tree = projectWorldTree(world);
+    const looseNode = flatten(tree.loose).find((node) => node.key === "loose");
+    expect(looseNode?.flags).toEqual(["loose", "noCandidate"]);
+    expect(looseNode?.detail).toContain("no candidate");
+    const hamletNode = flatten(tree.roots).find((node) => node.key === "hamlet");
+    expect(hamletNode?.flags).toEqual(["fallback"]);
+    expect(hamletNode?.detail).toContain("seeded fallback");
+    const placed = flatten(tree.roots).find((node) => node.key === "placed");
+    expect(placed?.detail).toContain("home hamlet: lives on the green");
+    const html = renderToString(
+      <WorldPanel
+        world={world}
+        generators={[]}
+        labels={{}}
+        onCreate={() => {}}
+        onLookup={() => {}}
+        onLink={() => {}}
+        linking={{ running: true, done: 1, total: 3, error: "timeout: request timed out" }}
+        selectedKey="placed"
+      />,
+    );
+    expect(html).toContain("Linking 1 of 3");
+    expect(html).toContain("timeout: request timed out");
+    expect(html).toContain("[loose, noCandidate]");
+    expect(html).toContain("no candidate");
+    expect(html).toContain("[fallback]");
+    expect(html).toContain("seeded fallback");
+    expect(html).toContain("home → hamlet");
+    expect(html).toContain("lives on the green");
+  });
 });
 
-function flatten(nodes: WorldTreeNode[]): { key: string; name: string }[] {
-  const rows: { key: string; name: string }[] = [];
+function flatten(nodes: WorldTreeNode[]): { key: string; name: string; flags?: string[]; detail?: string }[] {
+  const rows: { key: string; name: string; flags?: string[]; detail?: string }[] = [];
   for (const node of nodes) {
-    rows.push({ key: node.key, name: node.name });
+    rows.push({ key: node.key, name: node.name, ...(node.flags ? { flags: node.flags } : {}), ...(node.detail ? { detail: node.detail } : {}) });
     rows.push(...flatten(node.children));
   }
   return rows;

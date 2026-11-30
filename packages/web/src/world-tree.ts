@@ -1,5 +1,5 @@
 import { mapChildren } from "@gm-engine/core";
-import type { Entity, MapNode, WorldState } from "./model.ts";
+import type { Entity, LinkReview, MapNode, WorldState } from "./model.ts";
 
 export type WorldTreeNode = {
   key: string;
@@ -7,6 +7,10 @@ export type WorldTreeNode = {
   refId: string;
   name: string;
   sourceGeneratorId?: string;
+  /** loose, fallback, noCandidate. */
+  flags?: string[];
+  /** Placement reason, then each link as `type target: reason`. */
+  detail?: string;
   children: WorldTreeNode[];
 };
 
@@ -29,13 +33,43 @@ function pendingNodes(hostId: string, runs: Record<string, unknown>[] | undefine
   });
 }
 
-function entityNode(entity: Entity): WorldTreeNode {
+function reviewOf(record: { unplaced?: boolean; linkReview?: LinkReview } | undefined, world: WorldState, id: string): { flags?: string[]; detail?: string } {
+  const flags: string[] = [];
+  if (record?.unplaced === true) {
+    flags.push("loose");
+  }
+  if (record?.linkReview?.fallback === true) {
+    flags.push("fallback");
+  }
+  if (record?.linkReview?.flag === "noCandidate") {
+    flags.push("noCandidate");
+  }
+  const parts: string[] = [];
+  if (record?.linkReview?.reason) {
+    parts.push(record.linkReview.reason);
+  }
+  for (const link of world.links ?? []) {
+    if (link.sourceId !== id) {
+      continue;
+    }
+    const mark = link.fallback === true ? " fallback" : "";
+    parts.push(`${link.type} ${link.targetId}: ${link.reason}${mark}`);
+  }
+  return {
+    ...(flags.length > 0 ? { flags } : {}),
+    ...(parts.length > 0 ? { detail: parts.join("; ") } : {}),
+  };
+}
+
+function entityNode(world: WorldState, entity: Entity): WorldTreeNode {
+  const review = reviewOf(entity, world, entity.id);
   return {
     key: entity.id,
     kind: "entity",
     refId: entity.id,
     name: entity.name,
     ...(entity.sourceGeneratorId ? { sourceGeneratorId: entity.sourceGeneratorId } : {}),
+    ...review,
     children: pendingNodes(entity.id, entity.pendingGenerators),
   };
 }
@@ -66,15 +100,17 @@ function mapNode(world: WorldState, id: string, seen: Set<string>): WorldTreeNod
     }
   }
   for (const entity of entitiesHere(world, id)) {
-    children.push(entityNode(entity));
+    children.push(entityNode(world, entity));
   }
   children.push(...pendingNodes(id, map.pendingGenerators));
+  const review = reviewOf(map, world, map.id);
   return {
     key: map.id,
     kind: "map",
     refId: map.id,
     name: map.name,
     ...(map.sourceGeneratorId ? { sourceGeneratorId: map.sourceGeneratorId } : {}),
+    ...review,
     children,
   };
 }
@@ -109,7 +145,7 @@ export function projectWorldTree(world: WorldState): WorldTree {
     .filter((entity) => entity.kind !== "activity" && entity.unplaced === true)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const entity of looseEntities) {
-    loose.push(entityNode(entity));
+    loose.push(entityNode(world, entity));
   }
   return { roots, loose };
 }

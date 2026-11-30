@@ -21,6 +21,7 @@ const RunSpecSchema = z
     atMost: z.object({ fixed: z.number().int().positive().optional(), formula: z.string().optional() }).strict().optional(),
     atLeast: z.object({ fixed: z.number().int().positive().optional(), formula: z.string().optional() }).strict().optional(),
     attach: z.union([z.enum(["loose", "child"]), z.object({ ancestor: z.string().min(1) }).strict()]).optional(),
+    looseTags: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
 
@@ -78,7 +79,7 @@ function loadRuns(loc: YamlLoc | undefined, generatorId: string, file?: string):
             nested[child.key] = child.value.value;
           }
           plain[entry.key] = nested;
-        } else if (entry.value.t === "list" && entry.key === "tags") {
+        } else if (entry.value.t === "list" && (entry.key === "tags" || entry.key === "looseTags")) {
           plain[entry.key] = entry.value.items.map((child) => (child.t === "scalar" ? child.value : null));
         } else {
           return err(generatorId, entry.line, `run field ${entry.key} must be a scalar or a map`, file);

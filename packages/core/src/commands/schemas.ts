@@ -148,11 +148,19 @@ export const EditMapCommandSchema = z
   })
   .strict();
 
+const LinkMeta = {
+  reason: z.string().min(1).max(200).optional(),
+  model: z.string().min(1).max(200).optional(),
+  attempt: z.number().int().positive().max(20).optional(),
+  fallback: z.boolean().optional(),
+};
+
 export const MoveMapCommandSchema = z
   .object({
     kind: z.literal("moveMap"),
     mapId: IdSchema,
     newParent: IdSchema,
+    ...LinkMeta,
   })
   .strict();
 
@@ -336,6 +344,33 @@ export const CreateWorldCommandSchema = z
   })
   .strict();
 
+export const LinkWorldCommandSchema = z.object({ kind: z.literal("linkWorld") }).strict();
+
+export const AddLinkCommandSchema = z
+  .object({
+    kind: z.literal("addLink"),
+    sourceId: IdSchema,
+    type: z.string().min(1).max(40),
+    targetId: IdSchema,
+    reason: z.string().min(1).max(200),
+    model: z.string().min(1).max(200).optional(),
+    attempt: z.number().int().positive().max(20).optional(),
+    fallback: z.boolean().optional(),
+    placement: z.boolean().optional(),
+  })
+  .strict();
+
+export const FlagLinkCommandSchema = z
+  .object({
+    kind: z.literal("flagLink"),
+    id: IdSchema,
+    flag: z.literal("noCandidate"),
+    reason: z.string().min(1).max(200),
+    model: z.string().min(1).max(200).optional(),
+    attempt: z.number().int().positive().max(20).optional(),
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -386,6 +421,9 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     AssistantNoteCommandSchema,
     RunGeneratorCommandSchema,
     CreateWorldCommandSchema,
+    LinkWorldCommandSchema,
+    AddLinkCommandSchema,
+    FlagLinkCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
@@ -484,6 +522,9 @@ export const COMMAND_SCHEMAS = {
   assistantNote: AssistantNoteCommandSchema,
   runGenerator: RunGeneratorCommandSchema,
   createWorld: CreateWorldCommandSchema,
+  linkWorld: LinkWorldCommandSchema,
+  addLink: AddLinkCommandSchema,
+  flagLink: FlagLinkCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

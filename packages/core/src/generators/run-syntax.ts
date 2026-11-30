@@ -86,6 +86,9 @@ export function canonicalRun(run: RunSpec): RunSpec {
   }
   if (run.attach === "loose") {
     out.attach = "loose";
+    if (run.looseTags && run.looseTags.length > 0) {
+      out.looseTags = [...run.looseTags];
+    }
   } else if (run.attach && typeof run.attach === "object") {
     out.attach = { ancestor: run.attach.ancestor };
   }
@@ -135,14 +138,28 @@ function coherent(run: RunSpec): string | null {
   return null;
 }
 
+function looseTagsOk(run: RunSpec): string | null {
+  if (run.looseTags === undefined) {
+    return null;
+  }
+  if (run.attach !== "loose") {
+    return "looseTags requires attach loose";
+  }
+  if (run.looseTags.length === 0 || run.looseTags.some((tag) => !TAG.test(tag))) {
+    return "looseTags must be tag names";
+  }
+  return null;
+}
+
 /**
  * Compact grammar:
  *   [deferred] head modifiers
  *   head = pick <id> | ref <selector> | each <selector> [within <selector>] <id>
  *        | <n>% [count] <id> | <count> <id>
  *   modifiers (any order) = unique [run|world] | at-most <count> | at-least <count>
- *        | as loose | as child | as ancestor[<tag>]
+ *        | as loose | as loose[<tag>,...] | as child | as ancestor[<tag>]
  * `as child` is the default and is omitted from the object.
+ * Bare `as loose` means any placed map. `as loose[tag,...]` stores `looseTags`.
  */
 export function parseRun(input: string): RunParse {
   const tokens = input.trim().split(/\s+/).filter((token) => token.length > 0);
@@ -258,8 +275,24 @@ export function parseRun(input: string): RunParse {
     }
     if (token === "as") {
       const how = tokens[i + 1];
-      if (how === "loose" || how === "child") {
+      if (how === "child") {
         run.attach = how;
+        i += 2;
+        continue;
+      }
+      if (how === "loose") {
+        run.attach = "loose";
+        i += 2;
+        continue;
+      }
+      const loose = how?.match(/^loose\[([^\]]+)\]$/);
+      if (loose?.[1]) {
+        const tags = loose[1].split(",").map((tag) => tag.trim()).filter((tag) => tag.length > 0);
+        if (tags.length === 0 || tags.some((tag) => !TAG.test(tag))) {
+          return { ok: false, detail: "loose tags must be tag names" };
+        }
+        run.attach = "loose";
+        run.looseTags = tags;
         i += 2;
         continue;
       }
@@ -269,11 +302,11 @@ export function parseRun(input: string): RunParse {
         i += 2;
         continue;
       }
-      return { ok: false, detail: "as needs loose, child, or ancestor[tag]" };
+      return { ok: false, detail: "as needs loose, loose[tags], child, or ancestor[tag]" };
     }
     return { ok: false, detail: `unexpected ${token ?? ""}` };
   }
-  const why = coherent(run);
+  const why = coherent(run) ?? looseTagsOk(run);
   if (why) {
     return { ok: false, detail: why };
   }
@@ -401,6 +434,16 @@ export function normalizeRun(value: unknown): RunParse {
     }
     run.atLeast = count;
   }
+  if (record["looseTags"] !== undefined) {
+    if (!Array.isArray(record["looseTags"]) || record["looseTags"].some((tag) => typeof tag !== "string" || !TAG.test(tag))) {
+      return { ok: false, detail: "looseTags must be tag names" };
+    }
+    const tags = record["looseTags"] as string[];
+    if (tags.length === 0) {
+      return { ok: false, detail: "looseTags must be tag names" };
+    }
+    run.looseTags = tags;
+  }
   if (record["attach"] !== undefined) {
     if (record["attach"] === "loose" || record["attach"] === "child") {
       run.attach = record["attach"];
@@ -427,13 +470,14 @@ export function normalizeRun(value: unknown): RunParse {
     "atMost",
     "atLeast",
     "attach",
+    "looseTags",
   ]);
   for (const key of Object.keys(record)) {
     if (!allowed.has(key)) {
       return { ok: false, detail: `unknown run field ${key}` };
     }
   }
-  const why = coherent(run);
+  const why = coherent(run) ?? looseTagsOk(run);
   if (why) {
     return { ok: false, detail: why };
   }

@@ -187,9 +187,11 @@ describe("world generators", () => {
     expect(placed(state, "region.province").length).toBeGreaterThan(1);
     expect(placed(state, "settlement.hamlet").length).toBeGreaterThan(1);
     const looseMaps = Object.values(state.maps).filter((map) => map.unplaced === true);
-    expect(looseMaps.some((map) => map.sourceGeneratorId === "site.waystone" && map.parentMapId === null)).toBe(true);
+    expect(looseMaps.some((map) => map.sourceGeneratorId === "site.waystone" && map.parentMapId === null && map.looseTags?.join() === "region")).toBe(true);
     expect(looseMaps.every((map) => map.parentMapId === null)).toBe(true);
     const looseEntities = Object.values(state.entities).filter((entity) => entity.kind !== "activity" && entity.unplaced === true);
+    expect(looseEntities.filter((entity) => entity.sourceGeneratorId === "faction.company").every((entity) => entity.looseTags?.join() === "region,settlement")).toBe(true);
+    expect(looseEntities.some((entity) => entity.sourceGeneratorId === "npc.wanderer" && entity.looseTags?.join() === "settlement,site")).toBe(true);
     expect(looseEntities.length).toBeGreaterThan(0);
     expect(looseEntities.every((entity) => entity.location.kind === "map" && entity.location.mapId === state.worldMapId)).toBe(true);
     expect(root?.pendingGenerators?.[0]).toMatchObject({ deferred: true, generator: "npc.rumor" });

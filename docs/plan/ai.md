@@ -47,20 +47,42 @@ Tool JSON schemas are generated from the command zod schemas. Where the assistan
 The GM picks an NPC and asks for a line. The call gets only that NPC's persona, its own memories (memory.md) and events where it has an `event_perceivers` row. Output is a `say` proposal for that NPC (or a direct `say` when voice is on auto).
 
 ## Ports
-Both model APIs are built for us by LLM Chat Dev Bot (another of Bradley's bots). **The wire contracts are TBD with that bot.** The ports below are our side of the boundary; adapters in `packages/ai/ports/` map them to whatever the APIs turn out to be.
+`ImagePort` is still TBD. `ModelPort` is the local text port the linking pass calls. Adapters live in `packages/ai/src/ports/`. The package exports `createLmStudioPort` and `runLinkingPass`. Core never imports this package.
 
 ```ts
-export interface ModelPort {   // local text model
-  complete(req: { system: string; messages: { role: "user" | "assistant"; content: string }[];
-    schema?: object /* JSON Schema for structured output */; maxTokens: number; temperature?: number }):
-    Promise<{ text?: string; json?: unknown; model: string }>;
+export interface ModelPort {
+  complete(call: {
+    messages: { role: "system" | "user" | "assistant"; content: string }[];
+    schema: Record<string, unknown>;
+    schemaName: string;
+    temperature?: number;
+    maxTokens?: number;
+  }): Promise<
+    | { ok: true; json: unknown; model: string; attempt: number }
+    | { ok: false; code: "timeout" | "empty" | "invalid" | "transport"; detail: string; attempt: number }
+  >;
 }
-export interface ImagePort {   // local image model
+```
+
+The LM Studio adapter posts `{baseUrl}/v1/chat/completions` and does not load, unload, or switch models. Calls on one adapter run one at a time.
+
+| Env | Default | Meaning |
+|---|---|---|
+| `LMSTUDIO_URL` | `http://127.0.0.1:1234` | Base URL, no trailing slash |
+| `LMSTUDIO_MODEL` | first id from `GET /v1/models` | When set, that id is sent and the model list is not fetched |
+| `LMSTUDIO_TIMEOUT_MS` | `120000` | Per-request timeout. A timeout is `{ ok: false, code: "timeout" }` and is not retried |
+
+No auth. The adapter sends `Authorization: Bearer lm-studio`. The body is `{ model, messages, temperature: 0.3, max_tokens: 2000, response_format: { type: "json_schema", json_schema: { name, strict: true, schema } } }`. Empty or schema-invalid content is retried once inside `complete()`. A timeout or transport failure is not retried. `complete()` can therefore POST twice, and the linking pass can call `complete()` twice, so one decision can be up to four HTTP posts. Unit tests use a fake port. The adapter tests use a local mock HTTP server. Nothing in tests calls LM Studio. `startServer` builds the real port from `process.env` and does not fetch until a linking call.
+
+The linking pass asks the port for a parent, then for up to three links. It checks the JSON against the candidate ids. An invented id is a failed try. After two failed tries it applies a seeded fallback flagged for review, or `flagLink` when nothing matched. Decisions are commands (`moveMap`, `addLink`, `flagLink`) with `reason`, `model`, and `attempt`. The model never writes state. Fold, rewind, and rebuild never call the port: the logged command is the decision, and trims use a copy of `rng` so the campaign seed is not patched.
+
+```ts
+export interface ImagePort {   // local image model, contract still open
   generate(req: { prompt: string; negative?: string; width: number; height: number; seed?: number; style?: string }):
     Promise<{ bytes: Uint8Array; mime: string; model: string; seed: number }>;
 }
 ```
-- Endpoint URLs come from config in the data folder, never embedded. Unit tests use fakes; live evals need `EVAL_LIVE=1`.
+- Live evals need `EVAL_LIVE=1`.
 - Model output never enters state except through a validated command.
 
 ## Image maps

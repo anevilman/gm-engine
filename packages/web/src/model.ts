@@ -59,6 +59,25 @@ export type CreatureFields = {
   [key: string]: unknown;
 };
 
+export type LinkReview = {
+  reason: string;
+  model?: string;
+  attempt?: number;
+  fallback?: true;
+  flag?: "noCandidate";
+};
+
+export type WorldLink = {
+  id: string;
+  sourceId: string;
+  type: string;
+  targetId: string;
+  reason: string;
+  fallback?: true;
+  model?: string;
+  attempt?: number;
+};
+
 export type Entity = {
   id: string;
   name: string;
@@ -74,6 +93,10 @@ export type Entity = {
   sourceEntryIndex?: number;
   pendingGenerators?: Record<string, unknown>[];
   unplaced?: boolean;
+  looseTags?: string[];
+  /** Set when the GM types the name (`editMap`) or pins `name`. Linking prompts include it. */
+  nameFromGm?: true;
+  linkReview?: LinkReview;
   pins: string[];
   controller: { kind: string; playerId?: string };
   fields: CreatureFields;
@@ -94,6 +117,10 @@ export type MapNode = {
   sourceEntryIndex?: number;
   pendingGenerators?: Record<string, unknown>[];
   unplaced?: boolean;
+  looseTags?: string[];
+  /** Set when the GM types the name. Linking prompts include it. Generated names stay omitted. */
+  nameFromGm?: true;
+  linkReview?: LinkReview;
   grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
   background?: { asset: string };
   notes: { public: string; gm: string };
@@ -108,6 +135,7 @@ export type WorldState = {
   worldMapId: string;
   maps: Record<string, MapNode>;
   entities: Record<string, Entity>;
+  links?: WorldLink[];
   encounter: { mapId: string; round: number; order: string[]; turnIndex: number } | null;
   pending: {
     queue: { activityId: string; step: { kind: string }; id: string }[];

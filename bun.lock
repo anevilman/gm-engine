@@ -23,6 +23,9 @@
     "packages/ai": {
       "name": "@gm-engine/ai",
       "version": "0.0.0",
+      "dependencies": {
+        "@gm-engine/core": "workspace:*",
+      },
     },
     "packages/cli": {
       "name": "@gm-engine/cli",
@@ -50,6 +53,7 @@
       "name": "@gm-engine/server",
       "version": "0.0.0",
       "dependencies": {
+        "@gm-engine/ai": "workspace:*",
         "@gm-engine/core": "workspace:*",
         "@gm-engine/store": "workspace:*",
         "zod": "^3.24.2",

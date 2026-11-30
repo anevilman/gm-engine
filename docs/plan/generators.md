@@ -1,6 +1,6 @@
 # Generators and world generation (draft design)
 
-**Status: the table format and the seeded runner are in the engine.** AI passes (linking, detail, history narration) are not built. The campaign root, map parent, sibling order, and generation-tag fields are engine state. Open questions are collected at the end.
+**Status: the table format, the seeded runner, and the linking pass are in the engine.** Detail and history narration are not built. The campaign root, map parent, sibling order, generation-tag fields, `looseTags`, and `links` are engine state. Open questions are collected at the end.
 
 ## Goals
 - **Hybrid world.** The skeleton of the world is generated up front, so it feels alive without the players. Detail can come later.
@@ -124,9 +124,9 @@ entries:
 ## Pipeline
 1. **Start.** The user picks a world generator and a seed. Rolling it produces a map tagged `world`, and the campaign sets `worldMapId` to that map.
 2. **Structure roll** (tables only). Every roll goes through the engine's seeded dice, logged and replayable.
-3. **Linking pass** (AI). Places `loose` results and adds relationships: faction territory, NPC homes, rivalries, control. It sees tags, the result's prompt, its ancestors' prompts, and candidate maps/entities found by tag. No names yet; it works from ids, tags and prompts. **It may only link existing things; it never invents entities.**
+3. **Linking pass** (AI). Places `loose` results and adds relationships: faction territory, NPC homes, rivalries, control. The user message is compact YAML: the world root's prompt, the item (id, kind, tags, description, prompt), and the candidates (id, tags, parent, description, prompt). Empty fields are omitted. Generated names are omitted. A name is included when `nameFromGm` is set or an entity pin path is `name` (or starts with `name.`). **It may only link existing things; it never invents entities.** Each decision is a logged command: `moveMap` for a map parent, `addLink` for an entity parent (`placement: true`) or a relationship, `flagLink` when no candidate matches. The command stores `reason`, `model`, and `attempt`. `fallback: true` marks a seeded choice after two failed tries. `linkWorld` is the marker event. Engine follow-ups set `causedBy` to that seq, so undo of the tree removes the pass. Prep can read those reasons. Editing the links waits for M10. Relationship types and the tags they may target are rows in `LINK_RULES` (`packages/ai`), not branches in core.
    - **Placement candidates (`as loose[tags]`).** `as loose[region,settlement]` limits where a loose result can go: the candidates are placed maps that carry at least one listed tag (OR across the list), excluding the item itself and its descendants. Bare `as loose` means any placed map. Tags are stored on the result as `looseTags` so the linking pass can read them later. When more than about 12 maps match, code trims the list with the seeded RNG. If nothing matches, the item stays loose and is flagged for the GM. Code builds the candidate list; the model only picks from it, enforced by a JSON-schema `enum` of the candidate ids.
-   - **No names in linking prompts.** The model sees ids, tags, descriptions and prompts. Generated names are left out because they bias small models toward look-alike matches, and naming after linking lets the detail pass name things from their links. A name the GM typed and pinned is sent, since it's intent. The Prep UI shows names beside ids where they exist.
+   - **No names in linking prompts.** The model sees ids, tags, descriptions and prompts. Generated names are left out because they bias small models toward look-alike matches, and naming after linking lets the detail pass name things from their links. `editMap` sets `nameFromGm` when a patch sets `name`. A name pin (`name` or `name.`) counts the same way. Those names are sent. The World view shows names, reasons, fallback, and loose / noCandidate beside ids.
 4. **History** (tables + AI). Roll past history events (fixed) and future plans per faction and threat (scheduled, with preconditions). The AI fills in participants from existing entities.
 5. **Detail pass** (AI, top-down). Writes blank names and descriptions from the result's prompt and tags, its ancestors' prompts, its links, and the parent and linked names already written. It may add to a filled-in description but must not contradict it.
 6. **Consistency check.** Code checks placement, dangling links and date order. Then an AI pass flags prose contradictions for regeneration.
@@ -187,7 +187,6 @@ The quota number is rolled once. The count is what gets rerolled, up to 8 extra 
 1. **Tag vocabulary:** declared per world generator (recommended, warn on unknown tags) or free strings?
 2. **Prompt chains:** where is the ancestor prompt chain cut off (depth, token budget, or by map kind)?
 3. **History tables:** how do they pick dates and participants?
-4. **Linking log:** how are the linking pass's choices logged, and how do they become editable links in Prep?
-5. **Reroll scope:** what exactly a reroll replaces (the entity, its subtree, its links, its history events).
-6. **Competing triggers:** when two triggers fire for the same hook at once, which wins? Recommendation: the first logged event consumes it; the rest do nothing.
-7. **Suggest while away:** if a suggest-mode trigger fires when the GM isn't at the console (on clock between sessions), does it wait in the inbox, or block the thing it would fill?
+4. **Reroll scope:** what exactly a reroll replaces (the entity, its subtree, its links, its history events).
+5. **Competing triggers:** when two triggers fire for the same hook at once, which wins? Recommendation: the first logged event consumes it; the rest do nothing.
+6. **Suggest while away:** if a suggest-mode trigger fires when the GM isn't at the console (on clock between sessions), does it wait in the inbox, or block the thing it would fill?

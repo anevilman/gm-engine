@@ -321,6 +321,7 @@ function placeEntry(
   entryIndex: number,
   host: GenHost,
   attach: AttachSpec | undefined,
+  looseTags: string[] | undefined,
 ): { ok: true; host: GenHost } | GenHalt {
   const entry = table.entries[entryIndex];
   if (!entry) {
@@ -354,6 +355,7 @@ function placeEntry(
       sourceGeneratorId: table.id,
       sourceEntryIndex: entryIndex,
       ...(where.unplaced ? { unplaced: true } : {}),
+      ...(attach === "loose" && looseTags && looseTags.length > 0 ? { looseTags: [...looseTags] } : {}),
     };
     const checked = validateMapNode(node);
     if (!checked.ok) {
@@ -389,6 +391,7 @@ function placeEntry(
     sourceGeneratorId: table.id,
     sourceEntryIndex: entryIndex,
     ...(where.unplaced ? { unplaced: true } : {}),
+    ...(attach === "loose" && looseTags && looseTags.length > 0 ? { looseTags: [...looseTags] } : {}),
   };
   ctx.writer.set(["entities", id], entity);
   ctx.seen.add(entryKey(table.id, entryIndex));
@@ -404,6 +407,7 @@ function rollAndPlace(
   attach: AttachSpec | undefined,
   unique: RunSpec["unique"],
   depth: number,
+  looseTags: string[] | undefined,
 ): Placed | GenHalt {
   if (depth >= GENERATOR_DEPTH_LIMIT) {
     return halt("depthLimit", `generator depth exceeds ${GENERATOR_DEPTH_LIMIT}`);
@@ -428,7 +432,7 @@ function rollAndPlace(
     pushFlag(ctx, { code: "unique", generatorId: table.id, detail: "entry repeated" });
     return { ok: true, created: false };
   }
-  return placeResolved(ctx, table, picked.index, host, attach, depth);
+  return placeResolved(ctx, table, picked.index, host, attach, depth, looseTags);
 }
 
 function placeResolved(
@@ -438,12 +442,13 @@ function placeResolved(
   host: GenHost,
   attach: AttachSpec | undefined,
   depth: number,
+  looseTags?: string[],
   afterPlace?: (created: GenHost) => GenHalt | { ok: true },
 ): Placed | GenHalt {
   if (depth >= GENERATOR_DEPTH_LIMIT) {
     return halt("depthLimit", `generator depth exceeds ${GENERATOR_DEPTH_LIMIT}`);
   }
-  const placed = placeEntry(ctx, table, entryIndex, host, attach);
+  const placed = placeEntry(ctx, table, entryIndex, host, attach, looseTags);
   if (!placed.ok) {
     return placed;
   }
@@ -603,7 +608,7 @@ function one(ctx: GenCtx, host: GenHost, run: RunSpec, depth: number): Placed | 
   if (!id) {
     return halt("schema", "run has no generator");
   }
-  return rollAndPlace(ctx, id, host, run.attach, run.unique, depth);
+  return rollAndPlace(ctx, id, host, run.attach, run.unique, depth, run.looseTags);
 }
 
 export interface RealizeArgs {
@@ -630,6 +635,7 @@ export function realizeEntry(writer: DraftWriter, args: RealizeArgs): { ok: true
     args.host,
     args.attach,
     args.depth,
+    undefined,
     hook
       ? (created) =>
           hook(ctx.writer, {

@@ -56,6 +56,12 @@ export function getState(id: string): Promise<WorldState> {
   return api(`/api/campaigns/${encodeURIComponent(id)}/state`);
 }
 
+export type LinkingStatus = { running: boolean; done: number; total: number; error?: string };
+
+export function getLinking(id: string): Promise<LinkingStatus> {
+  return api(`/api/campaigns/${encodeURIComponent(id)}/linking`);
+}
+
 export function getEvents(id: string, after = 0): Promise<{ events: WireEvent[] }> {
   return api(`/api/campaigns/${encodeURIComponent(id)}/events?after=${after}`);
 }

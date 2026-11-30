@@ -12,7 +12,7 @@ entries:
     run:
       - "1d3+1 region.province"
       - "each map[region] settlement.hamlet"
-      - "1 site.waystone as loose"
-      - "2 faction.company as loose"
-      - "1d3 npc.wanderer as loose"
+      - "1 site.waystone as loose[region]"
+      - "2 faction.company as loose[region,settlement]"
+      - "1d3 npc.wanderer as loose[settlement,site]"
       - "deferred 1d4 npc.rumor"

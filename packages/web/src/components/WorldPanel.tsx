@@ -1,7 +1,9 @@
 import { useState } from "react";
 import type { GeneratorListing } from "../api.ts";
-import type { Entity, MapNode, WorldState } from "../model.ts";
+import type { Entity, MapNode, WorldLink, WorldState } from "../model.ts";
 import { findWorldNode, projectWorldTree, type WorldTreeNode } from "../world-tree.ts";
+
+export type LinkingStatus = { running: boolean; done: number; total: number; error?: string };
 
 export function WorldPanel(props: {
   world: WorldState | null;
@@ -9,6 +11,8 @@ export function WorldPanel(props: {
   labels: Record<string, string>;
   onCreate: (generatorId: string, seed: string) => void;
   onLookup: (id: string) => void;
+  onLink?: () => void;
+  linking?: LinkingStatus | null;
   selectedKey?: string | null;
 }) {
   const [picked, setPicked] = useState("");
@@ -67,7 +71,11 @@ export function WorldPanel(props: {
         <button type="submit" disabled={!props.world || !generatorId}>
           Create
         </button>
+        <button type="button" disabled={!props.world || props.linking?.running === true} onClick={() => props.onLink?.()}>
+          Link
+        </button>
       </form>
+      <LinkProgress linking={props.linking} />
       <div className="world-layout">
         <div className="world-tree">
           <div className="section-label">World</div>
@@ -88,6 +96,8 @@ export function WorldPanel(props: {
 
 function TreeButton(props: { node: WorldTreeNode; depth: number; current: boolean; onChoose: (node: WorldTreeNode) => void }) {
   const label = props.node.name.trim() ? props.node.name : "(unnamed)";
+  const flags = props.node.flags?.length ? ` [${props.node.flags.join(", ")}]` : "";
+  const detail = props.node.detail ? ` — ${props.node.detail}` : "";
   return (
     <button
       type="button"
@@ -96,9 +106,18 @@ function TreeButton(props: { node: WorldTreeNode; depth: number; current: boolea
       aria-current={props.current ? "true" : undefined}
       onClick={() => props.onChoose(props.node)}
     >
-      {label}
+      {`${label}${flags}${detail}`}
     </button>
   );
+}
+
+function LinkProgress(props: { linking?: LinkingStatus | null }) {
+  const linking = props.linking;
+  if (!linking || (!linking.running && linking.total === 0 && !linking.error)) {
+    return null;
+  }
+  const line = linking.running ? `Linking ${linking.done} of ${linking.total}` : `Linked ${linking.done} of ${linking.total}`;
+  return <p className="muted link-progress">{linking.error ? `${line} — ${linking.error}` : line}</p>;
 }
 
 function flatten(nodes: WorldTreeNode[], depth = 0): { node: WorldTreeNode; depth: number }[] {
@@ -143,9 +162,45 @@ function Inspector(props: { world: WorldState; node: WorldTreeNode | null; label
       <Field label="Prompt" value={record?.prompt ?? ""} />
       <Field label="Tags" value={(record?.generationTags ?? []).join(", ")} />
       <Field label="Visibility" value={record?.visibility ?? ""} />
+      <Field label="Placement" value={placementText(record)} />
+      <Links world={props.world} id={node.refId} />
       <SourceLine id={record?.sourceGeneratorId ?? ""} entry={record?.sourceEntryIndex ?? null} labels={props.labels} />
     </aside>
   );
+}
+
+function placementText(record: MapNode | Entity | undefined): string {
+  const review = record?.linkReview;
+  if (!review) {
+    return "";
+  }
+  const flags = [review.fallback ? "fallback" : "", review.flag ?? ""].filter((flag) => flag.length > 0);
+  const head = flags.length > 0 ? `${flags.join(", ")}: ` : "";
+  return `${head}${review.reason}`;
+}
+
+function Links(props: { world: WorldState; id: string }) {
+  const links = (props.world.links ?? []).filter((link) => link.sourceId === props.id);
+  if (links.length === 0) {
+    return (
+      <p>
+        <span className="muted">Links</span> (blank)
+      </p>
+    );
+  }
+  return (
+    <div>
+      <div className="section-label">Links</div>
+      {links.map((link) => (
+        <p key={link.id}>{linkLine(link)}</p>
+      ))}
+    </div>
+  );
+}
+
+function linkLine(link: WorldLink): string {
+  const flags = link.fallback ? " fallback" : "";
+  return `${link.type} → ${link.targetId}${flags}: ${link.reason}`;
 }
 
 function Field(props: { label: string; value: string }) {

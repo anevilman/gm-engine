@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createLmStudioPort, lmStudioConfig } from "@gm-engine/ai";
 import { VERSION } from "@gm-engine/core";
 import ui from "../../web/index.html";
 import debugHtml from "../../web/debug.html" with { type: "text" };
@@ -68,6 +69,7 @@ export function startServer(argv: readonly string[] = process.argv): StartedServ
     noticeText: importedText(noticeText),
     allowAnyOrigin: !opts.lan,
     allowedOrigins: opts.allowedOrigins,
+    modelPort: createLmStudioPort(lmStudioConfig(process.env)),
   });
 
   let server: ReturnType<typeof listen>;

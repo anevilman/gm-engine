@@ -526,6 +526,16 @@ export const ActivityFieldsSchema = z
   })
   .passthrough();
 
+const LinkReviewSchema = z
+  .object({
+    reason: z.string().min(1).max(500),
+    model: z.string().min(1).max(200).optional(),
+    attempt: z.number().int().positive().optional(),
+    fallback: z.literal(true).optional(),
+    flag: z.literal("noCandidate").optional(),
+  })
+  .strict();
+
 const ControllerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("gm") }).strict(),
@@ -553,6 +563,9 @@ const EntityCommon = {
     )
     .optional(),
   unplaced: z.boolean().optional(),
+  looseTags: z.array(z.string().min(1)).min(1).optional(),
+  nameFromGm: z.literal(true).optional(),
+  linkReview: LinkReviewSchema.optional(),
   location: LocationSchema,
   notes: NotesSchema,
   controller: ControllerSchema,
@@ -618,6 +631,9 @@ export const MapNodeSchema = z
       )
       .optional(),
     unplaced: z.boolean().optional(),
+    looseTags: z.array(z.string().min(1)).min(1).optional(),
+    nameFromGm: z.literal(true).optional(),
+    linkReview: LinkReviewSchema.optional(),
     kind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
     background: MapBackgroundSchema.optional(),
@@ -688,6 +704,7 @@ export function initialWorldState(campaignId: string, name: string): WorldState 
     encounter: null,
     pending: null,
     generationFlags: [],
+    links: [],
   });
 }
 

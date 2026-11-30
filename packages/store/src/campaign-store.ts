@@ -247,6 +247,15 @@ export class CampaignStore {
         if (extra.unplaced === true) {
           node.unplaced = true;
         }
+        if (extra.looseTags !== undefined) {
+          node.looseTags = extra.looseTags;
+        }
+        if (extra.nameFromGm === true) {
+          node.nameFromGm = true;
+        }
+        if (extra.linkReview !== undefined) {
+          node.linkReview = extra.linkReview;
+        }
       }
       maps[row.id] = node;
     }
@@ -279,6 +288,7 @@ export class CampaignStore {
         : null,
       pending: parsePending(campaign.pending),
       generationFlags: JSON.parse(campaign.generation_flags) as WorldState["generationFlags"],
+      links: JSON.parse(campaign.links) as WorldState["links"],
     };
     return normalizeState(state);
   }
@@ -459,14 +469,15 @@ export class CampaignStore {
     this.db.run("DELETE FROM maps");
     this.db.run("DELETE FROM encounters");
     this.db.run(
-      `INSERT INTO campaign (id, name, schema_version, rng_state, pending, world_map_id, generation_flags) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO campaign (id, name, schema_version, rng_state, pending, world_map_id, generation_flags, links) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          schema_version = excluded.schema_version,
          rng_state = excluded.rng_state,
          pending = excluded.pending,
          world_map_id = excluded.world_map_id,
-         generation_flags = excluded.generation_flags`,
+         generation_flags = excluded.generation_flags,
+         links = excluded.links`,
       [
         state.campaignId,
         state.name,
@@ -475,6 +486,7 @@ export class CampaignStore {
         state.pending === null ? null : JSON.stringify(state.pending),
         state.worldMapId,
         JSON.stringify(state.generationFlags ?? []),
+        JSON.stringify(state.links ?? []),
       ],
     );
     const insertMap = this.db.query(
@@ -598,9 +610,10 @@ export class CampaignStore {
     pending: string | null;
     world_map_id: string;
     generation_flags: string;
+    links: string;
   } {
     const row = this.db
-      .query("SELECT id, name, schema_version, rng_state, pending, world_map_id, generation_flags FROM campaign")
+      .query("SELECT id, name, schema_version, rng_state, pending, world_map_id, generation_flags, links FROM campaign")
       .get() as
       | {
           id: string;
@@ -610,6 +623,7 @@ export class CampaignStore {
           pending: string | null;
           world_map_id: string;
           generation_flags: string;
+          links: string;
         }
       | null;
     if (!row) {
@@ -635,6 +649,15 @@ function mapGeneration(map: MapNode): string | null {
   }
   if (map.unplaced === true) {
     blob["unplaced"] = true;
+  }
+  if (map.looseTags !== undefined) {
+    blob["looseTags"] = map.looseTags;
+  }
+  if (map.nameFromGm === true) {
+    blob["nameFromGm"] = true;
+  }
+  if (map.linkReview !== undefined) {
+    blob["linkReview"] = map.linkReview;
   }
   return Object.keys(blob).length === 0 ? null : JSON.stringify(blob);
 }

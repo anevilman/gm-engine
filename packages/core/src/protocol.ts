@@ -80,6 +80,15 @@ export const ServerDownSchema = z.discriminatedUnion("type", [
       entries: z.array(TraceEntrySchema),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("linking"),
+      running: z.boolean(),
+      done: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+      error: z.string().optional(),
+    })
+    .strict(),
 ]);
 
 export type ServerDown = z.infer<typeof ServerDownSchema>;

@@ -49,6 +49,6 @@
   },
   {
     "file": "world.classic-fantasy.yaml",
-    "text": "id: world.classic-fantasy\nname: Classic fantasy\nlicense: own\nentries:\n  - weight: 1\n    output: map\n    kind: region\n    tags: [world]\n    name: \"\"\n    description: \"\"\n    prompt: \"A familiar high-fantasy land of old roads, petty lords, and places the maps leave blank.\"\n    run:\n      - \"1d3+1 region.province\"\n      - \"each map[region] settlement.hamlet\"\n      - \"1 site.waystone as loose\"\n      - \"2 faction.company as loose\"\n      - \"1d3 npc.wanderer as loose\"\n      - \"deferred 1d4 npc.rumor\"\n"
+    "text": "id: world.classic-fantasy\nname: Classic fantasy\nlicense: own\nentries:\n  - weight: 1\n    output: map\n    kind: region\n    tags: [world]\n    name: \"\"\n    description: \"\"\n    prompt: \"A familiar high-fantasy land of old roads, petty lords, and places the maps leave blank.\"\n    run:\n      - \"1d3+1 region.province\"\n      - \"each map[region] settlement.hamlet\"\n      - \"1 site.waystone as loose[region]\"\n      - \"2 faction.company as loose[region,settlement]\"\n      - \"1d3 npc.wanderer as loose[settlement,site]\"\n      - \"deferred 1d4 npc.rumor\"\n"
   }
 ]

@@ -10,6 +10,10 @@ type Down = {
   source?: string;
   ok?: boolean;
   entries?: TraceEntry[];
+  running?: boolean;
+  done?: number;
+  total?: number;
+  error?: string;
 };
 
 export type TraceFrame = {
@@ -25,6 +29,7 @@ export type SocketHandlers = {
   onResult?: (cmdId: string, result: unknown) => void;
   onError?: (detail: string) => void;
   onTrace?: (trace: TraceFrame) => void;
+  onLinking?: (status: { running: boolean; done: number; total: number; error?: string }) => void;
 };
 
 export type CampaignSocket = {
@@ -90,6 +95,15 @@ export function openCampaignSocket(
           source: msg.source && msg.source.length > 0 ? msg.source : "player",
           ok: msg.ok === true,
           entries: msg.entries,
+        });
+        return;
+      }
+      if (msg.type === "linking" && typeof msg.running === "boolean" && typeof msg.done === "number" && typeof msg.total === "number") {
+        handlers.onLinking?.({
+          running: msg.running,
+          done: msg.done,
+          total: msg.total,
+          ...(msg.error ? { error: msg.error } : {}),
         });
       }
     });

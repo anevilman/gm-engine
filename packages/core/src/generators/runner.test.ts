@@ -88,6 +88,7 @@ describe("generator runner", () => {
     const cave = result.state.maps[caves[0]!.id];
     expect(cave?.parentMapId).toBeNull();
     expect(cave?.unplaced).toBe(true);
+    expect(cave?.looseTags).toEqual(["site"]);
     expect(cave?.visibility).toBe("gm");
   });
 

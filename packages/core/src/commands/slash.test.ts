@@ -191,6 +191,9 @@ describe("parseSlash", () => {
       assistantNote: { text: "note", refs: ["ent_f"] },
       runGenerator: { generatorId: "fixture.pocket" },
       createWorld: { generatorId: "world.classic-fantasy", seed: "seed" },
+      linkWorld: {},
+      addLink: { sourceId: "ent_f", type: "parent", targetId: "world", reason: "placed" },
+      flagLink: { id: "ent_f", flag: "noCandidate", reason: "none" },
     };
     for (const kind of COMMAND_KINDS) {
       const flipped = kind[0] === kind[0]!.toLowerCase() ? kind.toUpperCase() : kind.toLowerCase();

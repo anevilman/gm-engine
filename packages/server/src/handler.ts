@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { runLinkingPass, type ModelPort } from "@gm-engine/ai";
 import {
   ACTIVITY_KINDS,
   effective,
@@ -14,6 +15,7 @@ import {
   parseSlash,
   STANDARD_STATS,
 } from "@gm-engine/core";
+import type { Command } from "@gm-engine/core";
 import type { ServerWebSocket } from "bun";
 import { createHub, type WsData } from "./hub.ts";
 import cellarJpgPath from "../../web/assets/placeholder-battlemap-cellar.jpg" with { type: "file" };
@@ -92,6 +94,16 @@ export type HandlerOpts = {
   noticeText: string;
   allowAnyOrigin?: boolean;
   allowedOrigins?: readonly string[];
+  /** Live linking calls. Tests inject a fake. Omitted means a port that fails closed and does not fetch. */
+  modelPort?: ModelPort;
+};
+
+type LinkStatus = { running: boolean; done: number; total: number; error?: string };
+
+const CLOSED_PORT: ModelPort = {
+  async complete() {
+    return { ok: false, code: "transport", detail: "no model port", attempt: 1 };
+  },
 };
 
 export type UpgradeServer = {
@@ -144,6 +156,8 @@ export function createApp(opts: HandlerOpts) {
   };
   const debugPage = () => renderHomepage(opts.debugHtml, opts.noticeText);
   const manifestBody = importedText(manifestText);
+  const linking = new Map<string, LinkStatus>();
+  const modelPort = opts.modelPort ?? CLOSED_PORT;
 
   function openStore(id: string): CampaignStore | Response {
     try {
@@ -269,6 +283,10 @@ export function createApp(opts: HandlerOpts) {
     if (req.method === "GET" && route.tail === "/state") {
       return json(store.getState());
     }
+    if (req.method === "GET" && route.tail === "/linking") {
+      const status = linking.get(route.id) ?? { running: false, done: 0, total: 0 };
+      return json(status);
+    }
     if (req.method === "GET" && route.tail === "/legal") {
       const parsed = LegalQuery.safeParse({ actor: url.searchParams.get("actor") ?? "" });
       if (!parsed.success) {
@@ -339,8 +357,14 @@ export function createApp(opts: HandlerOpts) {
         visibility: "all" as const,
         command: parsed.command,
       };
+      if (parsed.command.kind === "linkWorld" && !claimLink(route.id)) {
+        return json({ ok: false, reason: "invariant", detail: "linking already running" }, 409);
+      }
       const applied = applyLive(route.id, store, envelope);
       publishCommand(route.id, applied);
+      if (parsed.command.kind === "linkWorld") {
+        beginLink(route.id, store, applied);
+      }
       return json(applied.result, applied.result.ok ? 200 : 400);
     }
     if (req.method === "POST" && route.tail === "/commands") {
@@ -358,8 +382,14 @@ export function createApp(opts: HandlerOpts) {
       if (!parsed.ok) {
         return json({ ok: false, reason: "schema", detail: parsed.detail }, 400);
       }
+      if (parsed.envelope.command.kind === "linkWorld" && !claimLink(route.id)) {
+        return json({ ok: false, reason: "invariant", detail: "linking already running" }, 409);
+      }
       const applied = applyLive(route.id, store, parsed.envelope);
       publishCommand(route.id, applied);
+      if (parsed.envelope.command.kind === "linkWorld") {
+        beginLink(route.id, store, applied);
+      }
       return json(applied.result, applied.result.ok ? 200 : 400);
     }
     return new Response("Not Found", { status: 404 });
@@ -400,6 +430,87 @@ export function createApp(opts: HandlerOpts) {
     if (applied.trace) {
       hub.publishDebug(campaignId, applied.trace);
     }
+  }
+
+  function linkWire(status: LinkStatus) {
+    return {
+      type: "linking" as const,
+      running: status.running,
+      done: status.done,
+      total: status.total,
+      ...(status.error ? { error: status.error } : {}),
+    };
+  }
+
+  function publishLinking(campaignId: string) {
+    const status = linking.get(campaignId) ?? { running: false, done: 0, total: 0 };
+    hub.publish(campaignId, linkWire(status));
+  }
+
+  function claimLink(campaignId: string): boolean {
+    if (linking.get(campaignId)?.running) {
+      return false;
+    }
+    linking.set(campaignId, { running: true, done: 0, total: 0 });
+    publishLinking(campaignId);
+    return true;
+  }
+
+  function stopLink(campaignId: string, error: string) {
+    const current = linking.get(campaignId) ?? { running: false, done: 0, total: 0 };
+    linking.set(campaignId, { running: false, done: current.done, total: current.total, error });
+    publishLinking(campaignId);
+  }
+
+  function beginLink(campaignId: string, store: CampaignStore, applied: { result: ReturnType<CampaignStore["apply"]> }) {
+    if (!applied.result.ok) {
+      stopLink(campaignId, applied.result.detail);
+      return;
+    }
+    const seq = applied.result.events[0]?.seq;
+    if (typeof seq !== "number") {
+      stopLink(campaignId, "linkWorld logged no event");
+      return;
+    }
+    void runLinkJob(campaignId, store, seq);
+  }
+
+  async function runLinkJob(campaignId: string, store: CampaignStore, causedBy: number) {
+    try {
+      await runLinkingPass({
+        state: store.getState(),
+        port: modelPort,
+        apply: (command: Command) => applyEngine(campaignId, store, causedBy, command),
+        onProgress: (progress) => {
+          linking.set(campaignId, progress);
+          publishLinking(campaignId);
+        },
+      });
+    } catch (error) {
+      stopLink(campaignId, error instanceof Error ? error.message : "linking failed");
+    }
+  }
+
+  function applyEngine(
+    campaignId: string,
+    store: CampaignStore,
+    causedBy: number,
+    command: Command,
+  ): { ok: true; state: ReturnType<CampaignStore["getState"]> } | { ok: false; detail: string } {
+    const cmdId = `l${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+    const applied = applyLive(campaignId, store, {
+      cmdId,
+      source: "engine",
+      actor: { kind: "engine" },
+      visibility: "gm",
+      causedBy,
+      command,
+    });
+    publishCommand(campaignId, applied);
+    if (!applied.result.ok) {
+      return { ok: false, detail: applied.result.detail };
+    }
+    return { ok: true, state: store.getState() };
   }
 
   const websocket = {
@@ -457,10 +568,23 @@ export function createApp(opts: HandlerOpts) {
         );
         return;
       }
+      if (envelope.command.kind === "linkWorld" && !claimLink(ws.data.campaignId)) {
+        ws.send(
+          JSON.stringify({
+            type: "result",
+            cmdId: envelope.cmdId,
+            result: { ok: false, reason: "invariant", detail: "linking already running" },
+          }),
+        );
+        return;
+      }
       const applied = applyLive(ws.data.campaignId, store, envelope);
       const result = applied.result;
       ws.send(JSON.stringify({ type: "result", cmdId: envelope.cmdId, result }));
       publishCommand(ws.data.campaignId, applied);
+      if (envelope.command.kind === "linkWorld") {
+        beginLink(ws.data.campaignId, store, applied);
+      }
     },
     close(ws: ServerWebSocket<WsData>) {
       hub.remove(ws);

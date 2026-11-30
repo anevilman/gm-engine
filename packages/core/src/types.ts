@@ -84,6 +84,31 @@ export interface GenerationFlag {
   detail: string;
 }
 
+/** Why a linking decision landed, for Prep review. */
+export interface LinkReview {
+  reason: string;
+  /** Model id reported by the port. */
+  model?: string;
+  /** Pass attempt that was accepted, or the last failed attempt before a fallback. */
+  attempt?: number;
+  /** Seeded random candidate after the model tries failed. */
+  fallback?: true;
+  /** No placed map matched. The item stays loose. */
+  flag?: "noCandidate";
+}
+
+/** A logged relationship or entity placement. `type: "parent"` places the entity on a map. */
+export interface WorldLink {
+  id: string;
+  sourceId: EntityId;
+  type: string;
+  targetId: string;
+  reason: string;
+  fallback?: true;
+  model?: string;
+  attempt?: number;
+}
+
 export interface MapNode {
   id: MapId;
   /** Set only by createMap and moveMap. Null on the campaign root and on loose maps. */
@@ -109,6 +134,18 @@ export interface MapNode {
   generationRefs?: GenerationRef[];
   /** Loose output. A map also has `parentMapId: null`. */
   unplaced?: boolean;
+  /**
+   * Tags from `as loose[tags]`. Absent means any placed map.
+   * The linking pass reads this; rules hooks do not.
+   */
+  looseTags?: string[];
+  /**
+   * The GM typed this name (`editMap` of `name`). Generators never set it.
+   * Linking prompts include `name` only when this is set, or when an entity pin covers `name`.
+   */
+  nameFromGm?: true;
+  /** Placement decision from the linking pass. `flag: "noCandidate"` leaves the map loose. */
+  linkReview?: LinkReview;
   kind: MapKind;
   grid?: Grid;
   /** Optional battlemap art, stretched under the grid. */
@@ -582,6 +619,15 @@ interface EntityBase {
   generationRefs?: GenerationRef[];
   /** Loose output. The entity still has a location so the schema can store it. */
   unplaced?: boolean;
+  /** Tags from `as loose[tags]`. Absent means any placed map. */
+  looseTags?: string[];
+  /**
+   * The GM typed this name. Generators never set it.
+   * A pin on path `name` is the same signal for prompts.
+   */
+  nameFromGm?: true;
+  /** Placement decision from the linking pass. */
+  linkReview?: LinkReview;
   location: Location;
   notes: Notes;
   controller: Controller;
@@ -649,6 +695,8 @@ export interface WorldState {
   pending: CampaignPending | null;
   /** Quota and unique flags from generator runs. Empty when nothing was flagged. */
   generationFlags: GenerationFlag[];
+  /** Relationship and entity-placement links. Empty until the linking pass or `addLink`. */
+  links: WorldLink[];
 }
 
 export interface Patch {
@@ -742,7 +790,15 @@ export type Command =
       generated?: boolean;
     }
   | { kind: "editMap"; mapId: MapId; patch: Patch[] }
-  | { kind: "moveMap"; mapId: MapId; newParent: MapId }
+  | {
+      kind: "moveMap";
+      mapId: MapId;
+      newParent: MapId;
+      reason?: string;
+      model?: string;
+      attempt?: number;
+      fallback?: boolean;
+    }
   | { kind: "setWorldMap"; mapId: MapId }
   | {
       kind: "spawnEntity";
@@ -797,7 +853,28 @@ export type Command =
   | { kind: "propose"; items: Command[]; rationale: string; basisSeq: number }
   | { kind: "assistantNote"; text: string; refs?: string[] }
   | { kind: "runGenerator"; generatorId: string; parentMapId?: MapId }
-  | { kind: "createWorld"; generatorId: string; seed?: string };
+  | { kind: "createWorld"; generatorId: string; seed?: string }
+  | { kind: "linkWorld" }
+  | {
+      kind: "addLink";
+      sourceId: EntityId;
+      type: string;
+      targetId: string;
+      reason: string;
+      fallback?: boolean;
+      model?: string;
+      attempt?: number;
+      /** When true, move the entity onto `targetId` (a map) and clear `unplaced`. */
+      placement?: boolean;
+    }
+  | {
+      kind: "flagLink";
+      id: EntityId | MapId;
+      flag: "noCandidate";
+      reason: string;
+      model?: string;
+      attempt?: number;
+    };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -818,7 +895,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -855,6 +932,9 @@ export const COMMAND_KINDS = [
   "assistantNote",
   "runGenerator",
   "createWorld",
+  "linkWorld",
+  "addLink",
+  "flagLink",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

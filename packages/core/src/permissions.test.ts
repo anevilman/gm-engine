@@ -137,6 +137,10 @@ function sample(kind: Command["kind"]): Command {
       return { kind, sourceId: "ent_other", type: "parent", targetId: "world", reason: "placed", placement: true };
     case "flagLink":
       return { kind, id: "ent_other", flag: "noCandidate", reason: "none" };
+    case "detailWorld":
+      return { kind };
+    case "fillDetails":
+      return { kind, id: "ent_other", reason: "detail pass" };
     default: {
       const unreachable: never = kind;
       return unreachable;

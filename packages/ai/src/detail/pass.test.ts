@@ -1,0 +1,325 @@
+import { describe, expect, test } from "bun:test";
+import { canonicalJson, execute, fold, initialWorldState } from "@gm-engine/core";
+import type { Command, GameEvent, WorldState } from "@gm-engine/core";
+import type { ModelCall, ModelPort, ModelResult } from "../ports/types.ts";
+import { detailOrder } from "./order.ts";
+import { runDetailPass, type DetailProgress } from "./pass.ts";
+import { ANCESTOR_TOKEN_BUDGET, ancestorChain, detailMessages, trimAncestors } from "./prompt.ts";
+
+function step(state: WorldState, command: Command, cmdId: string): WorldState {
+  const result = execute(state, {
+    cmdId,
+    source: "engine",
+    actor: { kind: "engine" },
+    visibility: "gm",
+    command,
+  });
+  if (!result.ok) {
+    throw new Error(result.detail);
+  }
+  return result.state;
+}
+
+function blankName(state: WorldState, id: string): WorldState {
+  const map = state.maps[id];
+  if (map) {
+    const next = { ...map, name: "" };
+    delete next.nameFromGm;
+    return { ...state, maps: { ...state.maps, [id]: next } };
+  }
+  const entity = state.entities[id];
+  if (!entity || entity.kind === "activity") {
+    throw new Error(id);
+  }
+  const next = { ...entity, name: "" };
+  delete next.nameFromGm;
+  return { ...state, entities: { ...state.entities, [id]: next } };
+}
+
+function harness(start: WorldState) {
+  let state = start;
+  let n = 0;
+  const events: GameEvent[] = [];
+  return {
+    events,
+    current: () => state,
+    apply(command: Command): { ok: true; state: WorldState } | { ok: false; detail: string } {
+      n += 1;
+      const applied = execute(state, {
+        cmdId: `d${n}`,
+        source: "engine",
+        actor: { kind: "engine" },
+        visibility: "gm",
+        command,
+      });
+      if (!applied.ok) {
+        return { ok: false, detail: applied.detail };
+      }
+      state = applied.state;
+      events.push(...applied.events);
+      return { ok: true, state };
+    },
+  };
+}
+
+function itemId(call: ModelCall): string {
+  const user = call.messages.find((message) => message.role === "user")?.content ?? "";
+  return /^ {2}id: (\S+)/m.exec(user)?.[1] ?? "";
+}
+
+function wants(call: ModelCall, field: "name" | "description"): boolean {
+  const properties = call.schema["properties"];
+  return Boolean(properties && typeof properties === "object" && field in (properties as object));
+}
+
+function ok(json: Record<string, unknown>, attempt = 1): ModelResult {
+  return { ok: true, json, model: "fake", attempt };
+}
+
+describe("detail pass", () => {
+  test("blanks get names, pre-filled names stay, and parents are named before children", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Temp", mapKind: "region", prompt: "open hills" }, "region");
+    state = step(
+      state,
+      { kind: "createMap", parentMapId: "map_region", name: "Downs", mapKind: "settlement", prompt: "market town", description: "" },
+      "town",
+    );
+    state = step(state, { kind: "createMap", parentMapId: "map_town", name: "Temp", mapKind: "site", prompt: "a mill" }, "mill");
+    state = blankName(state, "map_region");
+    state = blankName(state, "map_mill");
+    state = step(state, { kind: "createMap", name: "Temp", mapKind: "site", prompt: "loose stone", generationTags: ["site"] }, "loose");
+    state = blankName(state, "map_loose");
+    expect(detailOrder(state)).toEqual(["map_region", "map_town", "map_mill", "map_loose"]);
+
+    const seen: string[] = [];
+    let childYaml = "";
+    let calls = 0;
+    const port: ModelPort = {
+      async complete(call) {
+        calls += 1;
+        const id = itemId(call);
+        seen.push(id);
+        if (id === "map_town") {
+          expect(wants(call, "name")).toBe(false);
+          return ok({ description: "A market on the green." });
+        }
+        if (id === "map_mill") {
+          childYaml = call.messages[1]?.content ?? "";
+          return ok({ name: "Mill", description: "A mill by the water." });
+        }
+        if (id === "map_region") {
+          return ok({ name: "Riverlands", description: "Open hills." });
+        }
+        return ok({ name: "Waystone", description: "A loose stone." });
+      },
+    };
+    const box = harness(state);
+    const result = await runDetailPass({ state, port, apply: (command) => box.apply(command) });
+    expect(seen).toEqual(["map_region", "map_town", "map_mill", "map_loose"]);
+    expect(childYaml).toContain("Riverlands");
+    expect(result.state.maps["map_region"]?.name).toBe("Riverlands");
+    expect(result.state.maps["map_town"]?.name).toBe("Downs");
+    expect(result.state.maps["map_town"]?.description).toBe("A market on the green.");
+    expect(result.state.maps["map_mill"]?.name).toBe("Mill");
+    expect(result.state.maps["map_loose"]?.name).toBe("Waystone");
+    expect(calls).toBe(4);
+  });
+
+  test("a stat-like description is rejected and retried", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Temp", mapKind: "site", prompt: "a gate" }, "gate");
+    state = blankName(state, "map_gate");
+    let calls = 0;
+    const snaps: DetailProgress[] = [];
+    const port: ModelPort = {
+      async complete(call) {
+        calls += 1;
+        if (calls === 1) {
+          return ok({ name: "Gate", description: "The guard has HP 12." });
+        }
+        expect(wants(call, "name")).toBe(true);
+        return ok({ name: "Gate", description: "A quiet gate." }, 1);
+      },
+    };
+    const box = harness(state);
+    const result = await runDetailPass({
+      state,
+      port,
+      apply: (command) => box.apply(command),
+      onProgress: (progress) => snaps.push({ ...progress }),
+    });
+    expect(calls).toBe(2);
+    expect(result.state.maps["map_gate"]?.name).toBe("Gate");
+    expect(result.state.maps["map_gate"]?.description).toBe("A quiet gate.");
+    expect(result.state.maps["map_gate"]?.detailReview?.failures).toEqual([{ attempt: 1, kind: "lint" }]);
+    expect(snaps.some((row) => row.error?.includes("HP 12"))).toBe(true);
+    expect(snaps[snaps.length - 1]?.error).toBeUndefined();
+    expect(snaps[snaps.length - 1]?.running).toBe(false);
+  });
+
+  test("a name collision retries once, then leaves the name blank", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Millbrook", mapKind: "settlement" }, "taken");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Temp", mapKind: "site", prompt: "another village" }, "new");
+    state = blankName(state, "map_new");
+    const yamls: string[] = [];
+    const port: ModelPort = {
+      async complete(call) {
+        yamls.push(call.messages[1]?.content ?? "");
+        return ok({ name: "millbrook", description: "A second village." });
+      },
+    };
+    const box = harness(state);
+    const result = await runDetailPass({ state, port, apply: (command) => box.apply(command) });
+    expect(yamls).toHaveLength(2);
+    expect(yamls[1]).toContain("avoid:");
+    expect(yamls[1]).toContain("Millbrook");
+    expect(result.state.maps["map_new"]?.name).toBe("");
+    expect(result.state.maps["map_new"]?.description).toBe("A second village.");
+    expect(result.state.maps["map_new"]?.detailReview?.flag).toBe("nameCollision");
+    expect(result.state.maps["map_new"]?.detailReview?.failures?.map((row) => row.kind)).toEqual(["collision", "collision"]);
+  });
+
+  test("a collision retry can still take a free name", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Millbrook", mapKind: "settlement" }, "taken");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Temp", mapKind: "site", prompt: "another village" }, "new");
+    state = blankName(state, "map_new");
+    let calls = 0;
+    const port: ModelPort = {
+      async complete(call) {
+        calls += 1;
+        if (calls === 1) {
+          return ok({ name: "Millbrook", description: "A second village." });
+        }
+        expect(call.messages[1]?.content).toContain("Millbrook");
+        return ok({ name: "Oakmill", description: "A second village." });
+      },
+    };
+    const box = harness(state);
+    const result = await runDetailPass({ state, port, apply: (command) => box.apply(command) });
+    expect(calls).toBe(2);
+    expect(result.state.maps["map_new"]?.name).toBe("Oakmill");
+    expect(result.state.maps["map_new"]?.detailReview?.flag).toBeUndefined();
+    expect(result.state.maps["map_new"]?.detailReview?.failures).toEqual([{ attempt: 1, kind: "collision" }]);
+  });
+
+  test("GM-written and pinned fields are not overwritten and are not sent to the model", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Temp", mapKind: "site", prompt: "a shrine" }, "shrine");
+    state = step(state, { kind: "editMap", mapId: "map_shrine", patch: [{ op: "set", path: ["name"], value: "GM Shrine" }] }, "name");
+    state = step(state, { kind: "editMap", mapId: "map_shrine", patch: [{ op: "set", path: ["description"], value: "GM wrote this." }] }, "desc");
+    state = step(
+      state,
+      {
+        kind: "spawnEntity",
+        from: { freeform: { name: "Keeper", kind: "feature" } as never },
+        at: { kind: "map", mapId: "map_shrine" },
+        prompt: "tends the shrine",
+        description: "Old text.",
+      },
+      "keeper",
+    );
+    state = step(state, { kind: "pin", id: "ent_keeper", path: "name" }, "pn");
+    state = step(state, { kind: "pin", id: "ent_keeper", path: "description" }, "pd");
+    let calls = 0;
+    const port: ModelPort = {
+      async complete() {
+        calls += 1;
+        return ok({ name: "Other", description: "Changed." });
+      },
+    };
+    const box = harness(state);
+    const result = await runDetailPass({ state, port, apply: (command) => box.apply(command) });
+    expect(calls).toBe(0);
+    expect(result.state.maps["map_shrine"]?.name).toBe("GM Shrine");
+    expect(result.state.maps["map_shrine"]?.description).toBe("GM wrote this.");
+    expect(result.state.maps["map_shrine"]?.detailReview?.skipped).toEqual(["name", "description"]);
+    expect(result.state.entities["ent_keeper"]?.name).toBe("Keeper");
+    expect(result.state.entities["ent_keeper"]?.description).toBe("Old text.");
+    expect(result.state.entities["ent_keeper"]?.detailReview?.reason).toContain("pinned");
+  });
+
+  test("a description that drops existing text is rejected, and an extension is kept", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(
+      state,
+      { kind: "createMap", parentMapId: "world", name: "Stone", mapKind: "site", prompt: "old walls", description: "Stone walls." },
+      "stone",
+    );
+    let calls = 0;
+    const port: ModelPort = {
+      async complete() {
+        calls += 1;
+        if (calls === 1) {
+          return ok({ description: "Brick shed." });
+        }
+        return ok({ description: "Stone walls. Moss grows." });
+      },
+    };
+    const box = harness(state);
+    const result = await runDetailPass({ state, port, apply: (command) => box.apply(command) });
+    expect(calls).toBe(2);
+    expect(result.state.maps["map_stone"]?.name).toBe("Stone");
+    expect(result.state.maps["map_stone"]?.description).toBe("Stone walls. Moss grows.");
+    expect(result.state.maps["map_stone"]?.detailReview?.failures).toEqual([{ attempt: 1, kind: "contradiction" }]);
+  });
+
+  test("the same state and the same fake yield the same prose, and replay does not call the port", async () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Temp", mapKind: "region", prompt: "hills" }, "region");
+    state = step(state, { kind: "createMap", parentMapId: "map_region", name: "Temp", mapKind: "site", prompt: "a mill" }, "mill");
+    state = blankName(state, "map_region");
+    state = blankName(state, "map_mill");
+    let calls = 0;
+    const port: ModelPort = {
+      async complete(call) {
+        calls += 1;
+        const id = itemId(call);
+        return ok({ name: id === "map_region" ? "Riverlands" : "Mill", description: `About ${id}.` });
+      },
+    };
+    const once = harness(state);
+    const first = await runDetailPass({ state: structuredClone(state), port, apply: (command) => once.apply(command) });
+    const after = calls;
+    const twice = harness(structuredClone(state));
+    const second = await runDetailPass({ state: structuredClone(state), port, apply: (command) => twice.apply(command) });
+    expect(second.state.maps["map_region"]?.name).toBe(first.state.maps["map_region"]?.name);
+    expect(second.state.maps["map_mill"]?.description).toBe(first.state.maps["map_mill"]?.description);
+    const rebuilt = fold(state, once.events);
+    expect(canonicalJson(rebuilt)).toBe(canonicalJson(first.state));
+    const undone = execute(first.state, { cmdId: "undo", source: "player", actor: { kind: "gm" }, visibility: "all", command: { kind: "undo" } });
+    const rewound = execute(first.state, {
+      cmdId: "rewind",
+      source: "player",
+      actor: { kind: "gm" },
+      visibility: "all",
+      command: { kind: "rewind", toSeq: 0 },
+    });
+    expect(undone.ok).toBe(true);
+    expect(rewound.ok).toBe(true);
+    expect(calls).toBe(after + 2);
+  });
+
+  test("ancestor prompts are trimmed from the farthest ancestor", () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(
+      state,
+      { kind: "editMap", mapId: "world", patch: [{ op: "set", path: ["prompt"], value: `${"w".repeat(7000)}FAR_MARKER` }] },
+      "root",
+    );
+    state = step(state, { kind: "createMap", parentMapId: "world", name: "Near", mapKind: "region", prompt: "NEAR_MARKER" }, "near");
+    state = step(state, { kind: "createMap", parentMapId: "map_near", name: "Temp", mapKind: "site", prompt: "the child" }, "child");
+    state = blankName(state, "map_child");
+    const chain = ancestorChain(state, "map_child");
+    expect(chain.map((row) => row.id)).toEqual(["map_near", "world"]);
+    const trimmed = trimAncestors(chain, ANCESTOR_TOKEN_BUDGET);
+    expect(trimmed.map((row) => row.id)).toEqual(["map_near"]);
+    const yaml = detailMessages(state, "map_child")[1]?.content ?? "";
+    expect(yaml).toContain("NEAR_MARKER");
+    expect(yaml).not.toContain("FAR_MARKER");
+    const cut = trimAncestors([{ id: "a", prompt: "ABCDEFGHIJ" }], 1);
+    expect(cut[0]?.prompt).toBe("ABCD");
+  });
+});

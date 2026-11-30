@@ -89,6 +89,15 @@ export const ServerDownSchema = z.discriminatedUnion("type", [
       error: z.string().optional(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("detailing"),
+      running: z.boolean(),
+      done: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+      error: z.string().optional(),
+    })
+    .strict(),
 ]);
 
 export type ServerDown = z.infer<typeof ServerDownSchema>;

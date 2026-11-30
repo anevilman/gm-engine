@@ -1,6 +1,6 @@
 /**
- * The subset of JSON Schema the linking port sends: object, array, string, enum,
- * required, additionalProperties false, maxLength, maxItems.
+ * The subset of JSON Schema the model port sends: object, array, string, enum,
+ * required, additionalProperties false, minLength, maxLength, maxItems.
  */
 export function matchesJsonSchema(schema: unknown, value: unknown): boolean {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
@@ -10,6 +10,9 @@ export function matchesJsonSchema(schema: unknown, value: unknown): boolean {
   const type = node["type"];
   if (type === "string") {
     if (typeof value !== "string") {
+      return false;
+    }
+    if (typeof node["minLength"] === "number" && value.length < node["minLength"]) {
       return false;
     }
     if (typeof node["maxLength"] === "number" && value.length > node["maxLength"]) {

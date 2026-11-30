@@ -73,6 +73,15 @@ export type LinkReview = {
   failures?: LinkFailure[];
 };
 
+export type DetailReview = {
+  reason: string;
+  model?: string;
+  attempt?: number;
+  flag?: "nameCollision";
+  skipped?: ("name" | "description")[];
+  failures?: LinkFailure[];
+};
+
 export type WorldLink = {
   id: string;
   sourceId: string;
@@ -103,7 +112,10 @@ export type Entity = {
   looseTags?: string[];
   /** Set when the GM types the name (`editMap`) or pins `name`. Linking prompts include it. */
   nameFromGm?: true;
+  /** Set when the GM types the description. The detail pass does not extend it. */
+  descriptionFromGm?: true;
   linkReview?: LinkReview;
+  detailReview?: DetailReview;
   pins: string[];
   controller: { kind: string; playerId?: string };
   fields: CreatureFields;
@@ -127,7 +139,10 @@ export type MapNode = {
   looseTags?: string[];
   /** Set when the GM types the name. Linking prompts include it. Generated names stay omitted. */
   nameFromGm?: true;
+  /** Set when the GM types the description. The detail pass does not extend it. */
+  descriptionFromGm?: true;
   linkReview?: LinkReview;
+  detailReview?: DetailReview;
   grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
   background?: { asset: string };
   notes: { public: string; gm: string };

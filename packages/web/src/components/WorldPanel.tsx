@@ -13,6 +13,8 @@ export function WorldPanel(props: {
   onLookup: (id: string) => void;
   onLink?: () => void;
   linking?: LinkingStatus | null;
+  onDetail?: () => void;
+  detailing?: LinkingStatus | null;
   selectedKey?: string | null;
 }) {
   const [picked, setPicked] = useState("");
@@ -74,8 +76,12 @@ export function WorldPanel(props: {
         <button type="button" disabled={!props.world || props.linking?.running === true} onClick={() => props.onLink?.()}>
           Link
         </button>
+        <button type="button" disabled={!props.world || props.detailing?.running === true} onClick={() => props.onDetail?.()}>
+          Details
+        </button>
       </form>
-      <LinkProgress linking={props.linking} />
+      <PassProgress status={props.linking} runningLabel="Linking" doneLabel="Linked" />
+      <PassProgress status={props.detailing} runningLabel="Details" doneLabel="Detailed" />
       <div className="world-layout">
         <div className="world-tree">
           <div className="section-label">World</div>
@@ -111,13 +117,15 @@ function TreeButton(props: { node: WorldTreeNode; depth: number; current: boolea
   );
 }
 
-function LinkProgress(props: { linking?: LinkingStatus | null }) {
-  const linking = props.linking;
-  if (!linking || (!linking.running && linking.total === 0 && !linking.error)) {
+function PassProgress(props: { status?: LinkingStatus | null; runningLabel: string; doneLabel: string }) {
+  const status = props.status;
+  if (!status || (!status.running && status.total === 0 && !status.error)) {
     return null;
   }
-  const line = linking.running ? `Linking ${linking.done} of ${linking.total}` : `Linked ${linking.done} of ${linking.total}`;
-  return <p className="muted link-progress">{linking.error ? `${line} — ${linking.error}` : line}</p>;
+  const line = status.running
+    ? `${props.runningLabel} ${status.done} of ${status.total}`
+    : `${props.doneLabel} ${status.done} of ${status.total}`;
+  return <p className="muted link-progress">{status.error ? `${line} — ${status.error}` : line}</p>;
 }
 
 function flatten(nodes: WorldTreeNode[], depth = 0): { node: WorldTreeNode; depth: number }[] {
@@ -163,10 +171,26 @@ function Inspector(props: { world: WorldState; node: WorldTreeNode | null; label
       <Field label="Tags" value={(record?.generationTags ?? []).join(", ")} />
       <Field label="Visibility" value={record?.visibility ?? ""} />
       <Field label="Placement" value={placementText(record)} />
+      <Field label="Details" value={detailText(record)} />
       <Links world={props.world} id={node.refId} />
       <SourceLine id={record?.sourceGeneratorId ?? ""} entry={record?.sourceEntryIndex ?? null} labels={props.labels} />
     </aside>
   );
+}
+
+function detailText(record: MapNode | Entity | undefined): string {
+  const review = record?.detailReview;
+  if (!review) {
+    return "";
+  }
+  const flags = [
+    review.flag ?? "",
+    ...(review.skipped ?? []).map((field) => `skipped ${field}`),
+  ].filter((flag) => flag.length > 0);
+  const head = flags.length > 0 ? `${flags.join(", ")}: ` : "";
+  const model = review.model ? ` · ${review.model}` : "";
+  const attempt = review.attempt === undefined ? "" : ` · attempt ${review.attempt}`;
+  return `${head}${review.reason}${model}${attempt}${failureNote(review.failures)}`;
 }
 
 function placementText(record: MapNode | Entity | undefined): string {

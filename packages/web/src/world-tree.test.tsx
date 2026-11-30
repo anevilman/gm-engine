@@ -197,6 +197,96 @@ describe("world tree", () => {
     expect(html).toContain("home → hamlet");
     expect(html).toContain("lives on the green");
   });
+
+  test("the tree and inspector show filled names, detail flags, and Details progress", () => {
+    const world = sample();
+    const hamlet = world.maps["hamlet"];
+    if (hamlet) {
+      hamlet.name = "Millbrook";
+      hamlet.description = "A quiet mill town.";
+      hamlet.detailReview = { reason: "detail pass", model: "fake-model", attempt: 1 };
+    }
+    const placed = world.entities["placed"];
+    if (placed) {
+      placed.name = "";
+      placed.detailReview = {
+        reason: "name left blank after a collision",
+        flag: "nameCollision",
+        failures: [
+          { attempt: 1, kind: "collision" },
+          { attempt: 2, kind: "collision" },
+        ],
+      };
+    }
+    const region = world.maps["region"];
+    if (region) {
+      region.detailReview = {
+        reason: "detail pass failed",
+        attempt: 2,
+        failures: [
+          { attempt: 1, kind: "timeout" },
+          { attempt: 2, kind: "timeout" },
+        ],
+      };
+    }
+    const loose = world.maps["loose"];
+    if (loose) {
+      loose.nameFromGm = true;
+      loose.descriptionFromGm = true;
+      loose.detailReview = { reason: "skipped GM name; skipped GM description", skipped: ["name", "description"] };
+    }
+    const looseEnt = world.entities["looseEnt"];
+    if (looseEnt) {
+      looseEnt.pins = ["description"];
+      looseEnt.detailReview = { reason: "skipped pinned description", skipped: ["description"] };
+    }
+    const tree = projectWorldTree(world);
+    const hamletNode = flatten(tree.roots).find((node) => node.key === "hamlet");
+    expect(hamletNode?.name).toBe("Millbrook");
+    expect(hamletNode?.flags).toBeUndefined();
+    expect(hamletNode?.detail).toContain("detail pass");
+    expect(hamletNode?.detail).toContain("fake-model");
+    expect(hamletNode?.detail).toContain("attempt 1");
+    expect(flatten(tree.roots).find((node) => node.key === "placed")?.flags).toEqual(["nameCollision"]);
+    expect(flatten(tree.roots).find((node) => node.key === "region")?.flags).toEqual(["failed"]);
+    expect(flatten(tree.loose).find((node) => node.key === "loose")?.flags).toEqual(["loose", "skipped", "pinned"]);
+    expect(flatten(tree.loose).find((node) => node.key === "looseEnt")?.flags).toEqual(["loose", "skipped", "pinned"]);
+    const html = renderToString(
+      <WorldPanel
+        world={world}
+        generators={[]}
+        labels={{}}
+        onCreate={() => {}}
+        onLookup={() => {}}
+        onDetail={() => {}}
+        detailing={{ running: true, done: 2, total: 5, error: "timeout: request timed out" }}
+        selectedKey="hamlet"
+      />,
+    );
+    expect(html).toContain("Details");
+    expect(html).toContain("Details 2 of 5");
+    expect(html).toContain("timeout: request timed out");
+    expect(html).toContain("Millbrook");
+    expect(html).toContain("A quiet mill town.");
+    expect(html).toContain("detail pass");
+    expect(html).toContain("fake-model");
+    expect(html).toContain("attempt 1");
+    expect(html).toContain("[nameCollision]");
+    expect(html).toContain("[failed]");
+    expect(html).toContain("[loose, skipped, pinned]");
+    const done = renderToString(
+      <WorldPanel
+        world={world}
+        generators={[]}
+        labels={{}}
+        onCreate={() => {}}
+        onLookup={() => {}}
+        detailing={{ running: false, done: 5, total: 5 }}
+        selectedKey="hamlet"
+      />,
+    );
+    expect(done).toContain("Detailed 5 of 5");
+  });
 });
 
 function flatten(nodes: WorldTreeNode[]): { key: string; name: string; flags?: string[]; detail?: string }[] {

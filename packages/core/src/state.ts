@@ -544,6 +544,17 @@ const LinkReviewSchema = z
   })
   .strict();
 
+const DetailReviewSchema = z
+  .object({
+    reason: z.string().min(1).max(500),
+    model: z.string().min(1).max(200).optional(),
+    attempt: z.number().int().positive().optional(),
+    flag: z.literal("nameCollision").optional(),
+    skipped: z.array(z.enum(["name", "description"])).min(1).max(2).optional(),
+    failures: z.array(LinkFailureSchema).max(8).optional(),
+  })
+  .strict();
+
 const ControllerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("gm") }).strict(),
@@ -573,7 +584,9 @@ const EntityCommon = {
   unplaced: z.boolean().optional(),
   looseTags: z.array(z.string().min(1)).min(1).optional(),
   nameFromGm: z.literal(true).optional(),
+  descriptionFromGm: z.literal(true).optional(),
   linkReview: LinkReviewSchema.optional(),
+  detailReview: DetailReviewSchema.optional(),
   location: LocationSchema,
   notes: NotesSchema,
   controller: ControllerSchema,
@@ -641,7 +654,9 @@ export const MapNodeSchema = z
     unplaced: z.boolean().optional(),
     looseTags: z.array(z.string().min(1)).min(1).optional(),
     nameFromGm: z.literal(true).optional(),
+    descriptionFromGm: z.literal(true).optional(),
     linkReview: LinkReviewSchema.optional(),
+    detailReview: DetailReviewSchema.optional(),
     kind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
     background: MapBackgroundSchema.optional(),

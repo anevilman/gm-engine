@@ -26,7 +26,6 @@ import { creatureOf } from "./rules/actors.ts";
 export { creatureOf };
 
 const BLOCKED_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
-const STAT_NOTE = /\d+\s*(hp|ac|dc)\b/gi;
 
 export const EDITABLE_MAP_KEYS = new Set([
   "name",
@@ -59,14 +58,6 @@ export function targetPerceivers(state: WorldState, target: string): string[] {
     return unique([target]);
   }
   return unique([resolveMapId(state, target)]);
-}
-
-export function notesLint(text: string): string[] {
-  const matches = text.match(STAT_NOTE);
-  if (!matches) {
-    return [];
-  }
-  return matches.map((match) => `notes contain a stat-like number: "${match}"`);
 }
 
 export function authorityFor(actor: Actor, asOverride: boolean): Authority {

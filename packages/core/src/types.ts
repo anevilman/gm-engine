@@ -91,6 +91,28 @@ export interface LinkFailure {
   kind: string;
 }
 
+/** One failed detail try. `attempt` is the pass try (1 or 2). */
+export interface DetailFailure {
+  attempt: number;
+  /** `timeout`, `empty`, `invalid`, `transport`, `lint`, `contradiction`, or `collision`. */
+  kind: string;
+}
+
+/** Why a detail-pass write landed, for Prep review. */
+export interface DetailReview {
+  reason: string;
+  /** Model id reported by the port. Absent on a skip or a total failure. */
+  model?: string;
+  /** Pass attempt that was accepted, or the last attempt. */
+  attempt?: number;
+  /** The invented name collided. The name stays blank. */
+  flag?: "nameCollision";
+  /** GM-written or pinned fields the pass did not change. */
+  skipped?: ("name" | "description")[];
+  /** Every failed pass try, kept after a later try succeeds. */
+  failures?: DetailFailure[];
+}
+
 /** Why a linking decision landed, for Prep review. */
 export interface LinkReview {
   reason: string;
@@ -155,8 +177,15 @@ export interface MapNode {
    * Linking prompts include `name` only when this is set, or when an entity pin covers `name`.
    */
   nameFromGm?: true;
+  /**
+   * The GM typed this description (`editMap` of `description`).
+   * The detail pass does not rewrite or extend it.
+   */
+  descriptionFromGm?: true;
   /** Placement decision from the linking pass. `flag: "noCandidate"` leaves the map loose. */
   linkReview?: LinkReview;
+  /** Narrative fill from the detail pass. */
+  detailReview?: DetailReview;
   kind: MapKind;
   grid?: Grid;
   /** Optional battlemap art, stretched under the grid. */
@@ -637,8 +666,12 @@ interface EntityBase {
    * A pin on path `name` is the same signal for prompts.
    */
   nameFromGm?: true;
+  /** The GM typed this description. The detail pass does not rewrite or extend it. */
+  descriptionFromGm?: true;
   /** Placement decision from the linking pass. */
   linkReview?: LinkReview;
+  /** Narrative fill from the detail pass. */
+  detailReview?: DetailReview;
   location: Location;
   notes: Notes;
   controller: Controller;
@@ -888,6 +921,23 @@ export type Command =
       model?: string;
       attempt?: number;
       failures?: LinkFailure[];
+    }
+  | { kind: "detailWorld" }
+  | {
+      kind: "fillDetails";
+      id: EntityId | MapId;
+      /** Trimmed, 1..60 characters. Omitted when the name is left unchanged. */
+      name?: string;
+      /** Full description, at most 600 characters. Omitted when description is left unchanged. */
+      description?: string;
+      reason: string;
+      model?: string;
+      attempt?: number;
+      failures?: DetailFailure[];
+      /** Set when the name stays blank after a uniqueness collision. */
+      flag?: "nameCollision";
+      /** GM-written or pinned fields this command did not change. */
+      skipped?: ("name" | "description")[];
     };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
@@ -909,7 +959,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -949,6 +999,8 @@ export const COMMAND_KINDS = [
   "linkWorld",
   "addLink",
   "flagLink",
+  "detailWorld",
+  "fillDetails",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

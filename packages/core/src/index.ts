@@ -45,7 +45,17 @@ export {
 } from "./location.ts";
 export { applyInverseHistory, applyPatches } from "./patch.ts";
 export { isPinnedPath, pathsConflict, PERMISSIONS, policy, SCOPE_CHECKS, SCOPE_NAMES } from "./policy.ts";
+export { notesLint, STAT_NOTE_PATTERNS } from "./notes-lint.ts";
+export {
+  collidingNames,
+  descriptionExtends,
+  nameCollides,
+  narrativeLocks,
+  skipReason,
+  skippedNarrativeFields,
+} from "./narrative.ts";
 export type { PermissionActor, PermissionRow, ScopeCheck, ScopeName } from "./policy.ts";
+export type { DescriptionLock, NameLock, NarrativeLocks } from "./narrative.ts";
 export { degreeOf } from "./rules/check.ts";
 export { parseFormula, rollDice } from "./rules/dice.ts";
 export { effective } from "./rules/effective.ts";
@@ -89,6 +99,8 @@ export type {
   Hook,
   LinkFailure,
   LinkReview,
+  DetailFailure,
+  DetailReview,
   WorldLink,
   Location,
   MapId,

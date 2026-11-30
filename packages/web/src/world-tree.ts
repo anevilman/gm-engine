@@ -1,5 +1,5 @@
 import { mapChildren } from "@gm-engine/core";
-import type { Entity, LinkReview, MapNode, WorldState } from "./model.ts";
+import type { DetailReview, Entity, LinkReview, MapNode, WorldState } from "./model.ts";
 
 export type WorldTreeNode = {
   key: string;
@@ -7,7 +7,7 @@ export type WorldTreeNode = {
   refId: string;
   name: string;
   sourceGeneratorId?: string;
-  /** loose, fallback, noCandidate. */
+  /** loose, fallback, noCandidate, nameCollision, skipped, pinned, failed. */
   flags?: string[];
   /** Placement reason, then each link as `type target: reason`. */
   detail?: string;
@@ -33,7 +33,33 @@ function pendingNodes(hostId: string, runs: Record<string, unknown>[] | undefine
   });
 }
 
-function reviewOf(record: { unplaced?: boolean; linkReview?: LinkReview } | undefined, world: WorldState, id: string): { flags?: string[]; detail?: string } {
+function narrativePinned(pins: string[] | undefined): boolean {
+  return (pins ?? []).some(
+    (path) => path === "name" || path.startsWith("name.") || path === "description" || path.startsWith("description."),
+  );
+}
+
+function reviewLine(reason: string, model: string | undefined, attempt: number | undefined, failures: { attempt: number; kind: string }[] | undefined): string {
+  const fails = (failures ?? []).map((row) => `${row.attempt} ${row.kind}`).join(", ");
+  const modelBit = model ? ` · ${model}` : "";
+  const attemptBit = attempt === undefined ? "" : ` · attempt ${attempt}`;
+  return `${reason}${modelBit}${attemptBit}${fails ? ` [${fails}]` : ""}`;
+}
+
+function reviewOf(
+  record:
+    | {
+        unplaced?: boolean;
+        linkReview?: LinkReview;
+        detailReview?: DetailReview;
+        nameFromGm?: true;
+        descriptionFromGm?: true;
+        pins?: string[];
+      }
+    | undefined,
+  world: WorldState,
+  id: string,
+): { flags?: string[]; detail?: string } {
   const flags: string[] = [];
   if (record?.unplaced === true) {
     flags.push("loose");
@@ -44,10 +70,22 @@ function reviewOf(record: { unplaced?: boolean; linkReview?: LinkReview } | unde
   if (record?.linkReview?.flag === "noCandidate") {
     flags.push("noCandidate");
   }
+  const detail = record?.detailReview;
+  if (detail?.flag === "nameCollision") {
+    flags.push("nameCollision");
+  }
+  if (detail?.skipped && detail.skipped.length > 0) {
+    flags.push("skipped");
+  }
+  if (detail && (record?.nameFromGm === true || record?.descriptionFromGm === true || narrativePinned(record?.pins))) {
+    flags.push("pinned");
+  }
+  if (detail && (detail.failures?.length ?? 0) > 0 && !detail.model && detail.flag !== "nameCollision") {
+    flags.push("failed");
+  }
   const parts: string[] = [];
   if (record?.linkReview?.reason) {
-    const fails = (record.linkReview.failures ?? []).map((row) => `${row.attempt} ${row.kind}`).join(", ");
-    parts.push(fails ? `${record.linkReview.reason} [${fails}]` : record.linkReview.reason);
+    parts.push(reviewLine(record.linkReview.reason, record.linkReview.model, record.linkReview.attempt, record.linkReview.failures));
   }
   for (const link of world.links ?? []) {
     if (link.sourceId !== id) {
@@ -56,6 +94,9 @@ function reviewOf(record: { unplaced?: boolean; linkReview?: LinkReview } | unde
     const mark = link.fallback === true ? " fallback" : "";
     const fails = (link.failures ?? []).map((row) => `${row.attempt} ${row.kind}`).join(", ");
     parts.push(`${link.type} ${link.targetId}: ${link.reason}${mark}${fails ? ` [${fails}]` : ""}`);
+  }
+  if (detail?.reason) {
+    parts.push(reviewLine(detail.reason, detail.model, detail.attempt, detail.failures));
   }
   return {
     ...(flags.length > 0 ? { flags } : {}),

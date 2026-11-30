@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`. CI is manual and runs checks only; the Windows exe is built locally (`bun run build:win`). Unit tests make no network calls.
 
-**Current milestone: M11** (ModelPort and the linking pass). M0–M9 are done. M10 (Prep edit, pin, and reroll) is not started. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
+**Current milestone: M12** (Detail pass). M0–M9 and M11 are done. M10 (Prep edit, pin, and reroll) is not started. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -20,13 +20,14 @@ Every milestone ends green on `bun run typecheck && bun run lint && bun test`. C
 - M7.1: engine actor bypasses the table; `overrideApplies` is a row flag — `4ea76fc`
 - M8: generator format and seeded runner (generate activity, fixture pack)
 - M9: world generators, picker, and structure roll
+- M11: ModelPort and the linking pass
 
 ## Upcoming
-**Constraints that apply to every slice:** the GM has final authority; players never get undo; the AI writes only through `propose` / `assistantNote`; local models only (no Jev, no hosted models); `ModelPort` is the linking structured-output port (LM Studio on the GM's PC); `ImagePort` is still TBD; core never handles content by name (hard rule 17); every write is a command in the log; unit tests make no network calls (fakes for model ports, a local mock HTTP server for the LM Studio adapter).
+**Constraints that apply to every slice:** the GM has final authority; players never get undo; the AI writes only through `propose` / `assistantNote`; local models only (no Jev, no hosted models); `ModelPort` is the structured-output port for the linking pass and the detail pass (LM Studio on the GM's PC); `ImagePort` is still TBD; core never handles content by name (hard rule 17); every write is a command in the log; unit tests make no network calls (fakes for model ports, a local mock HTTP server for the LM Studio adapter). Replay and rewind never call the model.
 
 Non-combat world generation comes first. The GM console's Run mode, combat integration, and the optional player view come last.
 
-Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, history dates/participants, reroll scope, competing triggers, suggest-while-away) should not block a slice: each slice picks a conservative default, documents it, and stays easy to change. Quotas reroll up to 8 times and then flag; they do not force a partial.
+Open questions still in generators.md (tag vocabulary, history dates/participants, reroll scope, competing triggers, suggest-while-away) should not block a slice: each slice picks a conservative default, documents it, and stays easy to change. Quotas reroll up to 8 times and then flag; they do not force a partial. The detail-pass ancestor cutoff is `ANCESTOR_TOKEN_BUDGET` (1500 tokens, estimated as characters / 4).
 
 ## M6 — Map hierarchy, generation tags, campaign root
 **Goal.** The world data model matches generators.md, with no generators yet.
@@ -73,9 +74,9 @@ Open questions still in generators.md (tag vocabulary, prompt-chain cutoff, hist
 ## M12 — Detail pass
 **Goal.** Top-down, the model fills blank names and descriptions, without contradicting what is already written.
 
-**Deliverables.** Detail pass uses the result's prompt and tags, ancestor prompts (cutoff default: walk to the world root, then trim to a token budget), links, and names already written. It may add to a filled-in description but not contradict it. Notes lint rejects stat-like numbers. `fillDetails` is a validated write to the narrative fields only.
+**Deliverables.** The pass fills generated maps and non-activity entities (a generation mark, a prompt, loose tags, unplaced, or a pending generator). Order is preorder from `worldMapId` (the map, then placed entities on it, then child maps). Loose items come last, parent before child. One `complete()` per item, at most twice, so one item is at most four model requests. The schema is strict `{ name?: string (1..60), description: string (1..600) }`. `name` is omitted when the name is already filled, GM-written, or pinned. `description` is omitted when `descriptionFromGm` is set or the description is pinned. Temperature is 0.3. The user message is compact YAML: the item's prompt, tags, and kind; ancestor prompts trimmed to `ANCESTOR_TOKEN_BUDGET` (1500, characters / 4, farthest first); the item's links (type, reason, target id, tags, name when written); names already written for the parent, siblings, and linked items; the existing description. Empty fields are omitted. A retry after a name collision appends `avoid`. System rules: do not contradict existing text; a filled description may be extended; no stat-like numbers; invented names are unique in this world; JSON only. `notesLint` (`packages/core/src/notes-lint.ts`) rejects HP, AC, DC, damage, level, dice, and to-hit patterns. A non-blank generated name stays. A description must still contain the previous text. A colliding name (case-insensitive, trimmed, every map and entity) is retried once, then left blank with `flag: "nameCollision"`. The pass does not invent a replacement name. `fillDetails` writes `name` and `description` only, with `reason`, `model`, `attempt`, `failures`, and `causedBy` the `detailWorld` seq. `detailWorld` logs the start. The server runs the pass after that event. `GET /api/campaigns/:id/detailing` and a `detailing` websocket frame report `{ running, done, total, error? }`. `error` clears when the item resolves. A total failure keeps it. A second start while running is HTTP 409 `{ detail: "detailing already running" }`. Endpoint failures stay on that progress record. Undo of the `detailWorld` tree removes the pass. Replay and rewind fold patches and never call the port. The World view's Details button posts `detailWorld` and shows `Details n of m`. The tree and inspector show the filled name and description, the reason, model, and attempt, and the flags `nameCollision`, `skipped`, `pinned`, and `failed`. Editing waits for M10. `editMap` of `description` sets `descriptionFromGm`. `SCHEMA_VERSION` is 16.
 
-**Exit.** Fixture + fake: blanks get names; pre-filled names stay; a numeric HP/AC in a description is rejected. Same seed and fake, same prose. Prep shows the filled names.
+**Exit.** Fixture + fake: blanks get names; pre-filled names stay; a numeric HP/AC in a description is rejected and retried. Parents run before children, and the child prompt includes the parent's new name. A unique-name collision retries once, then leaves the name blank and flags `nameCollision`. GM-written and pinned fields stay. A rewrite that drops existing description text is rejected. The same seed plus the same fake yields the same prose. Replay and rewind never call the port. Progress and a second start (409) are covered. Ancestor prompts past the token budget are trimmed. The tree view shows the filled names.
 
 ## M13 — History and the calendar
 **Goal.** The world has a past and a scheduled future, tracked in days.

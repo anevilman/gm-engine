@@ -62,6 +62,12 @@ export function getLinking(id: string): Promise<LinkingStatus> {
   return api(`/api/campaigns/${encodeURIComponent(id)}/linking`);
 }
 
+export type DetailingStatus = LinkingStatus;
+
+export function getDetailing(id: string): Promise<DetailingStatus> {
+  return api(`/api/campaigns/${encodeURIComponent(id)}/detailing`);
+}
+
 export function getEvents(id: string, after = 0): Promise<{ events: WireEvent[] }> {
   return api(`/api/campaigns/${encodeURIComponent(id)}/events?after=${after}`);
 }

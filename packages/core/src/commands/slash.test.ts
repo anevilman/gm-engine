@@ -194,6 +194,8 @@ describe("parseSlash", () => {
       linkWorld: {},
       addLink: { sourceId: "ent_f", type: "parent", targetId: "world", reason: "placed" },
       flagLink: { id: "ent_f", flag: "noCandidate", reason: "none" },
+      detailWorld: {},
+      fillDetails: { id: "ent_f", reason: "detail pass" },
     };
     for (const kind of COMMAND_KINDS) {
       const flipped = kind[0] === kind[0]!.toLowerCase() ? kind.toUpperCase() : kind.toLowerCase();

@@ -253,8 +253,14 @@ export class CampaignStore {
         if (extra.nameFromGm === true) {
           node.nameFromGm = true;
         }
+        if (extra.descriptionFromGm === true) {
+          node.descriptionFromGm = true;
+        }
         if (extra.linkReview !== undefined) {
           node.linkReview = extra.linkReview;
+        }
+        if (extra.detailReview !== undefined) {
+          node.detailReview = extra.detailReview;
         }
       }
       maps[row.id] = node;
@@ -656,8 +662,14 @@ function mapGeneration(map: MapNode): string | null {
   if (map.nameFromGm === true) {
     blob["nameFromGm"] = true;
   }
+  if (map.descriptionFromGm === true) {
+    blob["descriptionFromGm"] = true;
+  }
   if (map.linkReview !== undefined) {
     blob["linkReview"] = map.linkReview;
+  }
+  if (map.detailReview !== undefined) {
+    blob["detailReview"] = map.detailReview;
   }
   return Object.keys(blob).length === 0 ? null : JSON.stringify(blob);
 }

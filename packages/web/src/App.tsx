@@ -6,6 +6,7 @@ import {
   getEvents,
   getGenerator,
   getLegal,
+  getDetailing,
   getLinking,
   getNotice,
   getState,
@@ -15,6 +16,7 @@ import {
   postSlash,
   type CommandResult,
   type GeneratorListing,
+  type DetailingStatus,
   type LinkingStatus,
 } from "./api.ts";
 import { Chat } from "./components/Chat.tsx";
@@ -68,6 +70,7 @@ export function App(props: { initial?: ClientState } = {}) {
   const [worldGenerators, setWorldGenerators] = useState<GeneratorListing[]>([]);
   const [generatorLabels, setGeneratorLabels] = useState<Record<string, string>>({});
   const [linking, setLinking] = useState<LinkingStatus | null>(null);
+  const [detailing, setDetailing] = useState<DetailingStatus | null>(null);
   const [debug, setDebug] = useState(readDebug);
   const [traces, setTraces] = useState<TraceFrame[]>([]);
   const socket = useRef<CampaignSocket | null>(null);
@@ -107,6 +110,13 @@ export function App(props: { initial?: ClientState } = {}) {
         .then((status) => {
           if (!stop) {
             setLinking(status);
+          }
+        })
+        .catch(() => undefined);
+      getDetailing(campaignId)
+        .then((status) => {
+          if (!stop) {
+            setDetailing(status);
           }
         })
         .catch(() => undefined);
@@ -165,6 +175,7 @@ export function App(props: { initial?: ClientState } = {}) {
         onError: (detail) => dispatch({ type: "toast", text: detail, bad: true }),
         onTrace: (trace) => setTraces((prev) => [...prev, trace]),
         onLinking: (status) => setLinking(status),
+        onDetailing: (status) => setDetailing(status),
       },
       () => lastSeq(),
       () => debugRef.current,
@@ -436,6 +447,11 @@ export function App(props: { initial?: ClientState } = {}) {
           onLink={() => {
             setLinking({ running: true, done: linking?.done ?? 0, total: linking?.total ?? 0 });
             send({ kind: "linkWorld" }).catch((err: Error) => fail(err));
+          }}
+          detailing={detailing}
+          onDetail={() => {
+            setDetailing({ running: true, done: detailing?.done ?? 0, total: detailing?.total ?? 0 });
+            send({ kind: "detailWorld" }).catch((err: Error) => fail(err));
           }}
         />
       </div>

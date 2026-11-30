@@ -381,6 +381,23 @@ export const FlagLinkCommandSchema = z
   })
   .strict();
 
+export const DetailWorldCommandSchema = z.object({ kind: z.literal("detailWorld") }).strict();
+
+export const FillDetailsCommandSchema = z
+  .object({
+    kind: z.literal("fillDetails"),
+    id: IdSchema,
+    name: z.string().min(1).max(60).optional(),
+    description: z.string().max(600).optional(),
+    reason: z.string().min(1).max(200),
+    model: z.string().min(1).max(200).optional(),
+    attempt: z.number().int().positive().max(20).optional(),
+    failures: z.array(LinkFailureCommandSchema).max(8).optional(),
+    flag: z.literal("nameCollision").optional(),
+    skipped: z.array(z.enum(["name", "description"])).max(2).optional(),
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -434,6 +451,8 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     LinkWorldCommandSchema,
     AddLinkCommandSchema,
     FlagLinkCommandSchema,
+    DetailWorldCommandSchema,
+    FillDetailsCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
@@ -535,6 +554,8 @@ export const COMMAND_SCHEMAS = {
   linkWorld: LinkWorldCommandSchema,
   addLink: AddLinkCommandSchema,
   flagLink: FlagLinkCommandSchema,
+  detailWorld: DetailWorldCommandSchema,
+  fillDetails: FillDetailsCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

@@ -1,5 +1,6 @@
 import { resolveMapId } from "../location.ts";
-import { notesLint, reject, runPatches, unique } from "../runtime.ts";
+import { notesLint } from "../notes-lint.ts";
+import { reject, runPatches, unique } from "../runtime.ts";
 import { isCreatureKind } from "../state.ts";
 import { defineCommand } from "./command-def.ts";
 

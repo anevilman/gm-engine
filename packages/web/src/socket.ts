@@ -30,6 +30,7 @@ export type SocketHandlers = {
   onError?: (detail: string) => void;
   onTrace?: (trace: TraceFrame) => void;
   onLinking?: (status: { running: boolean; done: number; total: number; error?: string }) => void;
+  onDetailing?: (status: { running: boolean; done: number; total: number; error?: string }) => void;
 };
 
 export type CampaignSocket = {
@@ -100,6 +101,15 @@ export function openCampaignSocket(
       }
       if (msg.type === "linking" && typeof msg.running === "boolean" && typeof msg.done === "number" && typeof msg.total === "number") {
         handlers.onLinking?.({
+          running: msg.running,
+          done: msg.done,
+          total: msg.total,
+          ...(msg.error ? { error: msg.error } : {}),
+        });
+        return;
+      }
+      if (msg.type === "detailing" && typeof msg.running === "boolean" && typeof msg.done === "number" && typeof msg.total === "number") {
+        handlers.onDetailing?.({
           running: msg.running,
           done: msg.done,
           total: msg.total,

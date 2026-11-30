@@ -39,7 +39,7 @@ describe("detail projection", () => {
       expect(
         store.apply(player({ kind: "editMap", mapId: "map_reg", patch: [{ op: "set", path: ["description"], value: "GM wrote this." }] }, "desc")).ok,
       ).toBe(true);
-      const started = store.apply(player({ kind: "detailWorld" }, "go"));
+      const started = store.apply(player({ kind: "detailItem", id: "map_reg" }, "go"));
       expect(started.ok).toBe(true);
       const seq = started.ok ? started.events[0]?.seq : undefined;
       expect(typeof seq).toBe("number");
@@ -73,7 +73,7 @@ describe("detail projection", () => {
       expect(undone.ok).toBe(true);
       expect(reopened.getState().maps["map_reg"]?.name).toBe("Temp");
       expect(reopened.getState().maps["map_reg"]?.detailReview).toBeUndefined();
-      expect(reopened.eventsAfter(0).some((event) => event.command.type === "detailWorld")).toBe(false);
+      expect(reopened.eventsAfter(0).some((event) => event.command.type === "detailItem")).toBe(false);
       expect(reopened.eventsAfter(0).some((event) => event.command.type === "fillDetails")).toBe(false);
       reopened.close();
     } finally {

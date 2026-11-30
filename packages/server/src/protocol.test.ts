@@ -62,8 +62,16 @@ describe("websocket protocol zod", () => {
     ).toBe(true);
     expect(ServerDownSchema.safeParse({ type: "linking", running: true, done: 1, total: 4 }).success).toBe(true);
     expect(ServerDownSchema.safeParse({ type: "linking", running: false, done: 4, total: 4, error: "timeout: request timed out" }).success).toBe(true);
-    expect(ServerDownSchema.safeParse({ type: "detailing", running: true, done: 1, total: 4 }).success).toBe(true);
-    expect(ServerDownSchema.safeParse({ type: "detailing", running: false, done: 4, total: 4, error: "lint: notes contain a stat-like number" }).success).toBe(true);
+    expect(ServerDownSchema.safeParse({ type: "detailItem", running: true, id: "map_a" }).success).toBe(true);
+    expect(
+      ServerDownSchema.safeParse({
+        type: "detailItem",
+        running: false,
+        id: "map_a",
+        ok: false,
+        error: "lint: notes contain a stat-like number",
+      }).success,
+    ).toBe(true);
   });
 
   test("rejects invalid down messages", () => {

@@ -94,7 +94,7 @@ export interface LinkFailure {
 /** One failed detail try. `attempt` is the pass try (1 or 2). */
 export interface DetailFailure {
   attempt: number;
-  /** `timeout`, `empty`, `invalid`, `transport`, `lint`, `contradiction`, or `collision`. */
+  /** `timeout`, `empty`, `invalid`, `transport`, `lint`, `name`, or `collision`. */
   kind: string;
 }
 
@@ -922,13 +922,13 @@ export type Command =
       attempt?: number;
       failures?: LinkFailure[];
     }
-  | { kind: "detailWorld" }
+  | { kind: "detailItem"; id: EntityId | MapId }
   | {
       kind: "fillDetails";
       id: EntityId | MapId;
       /** Trimmed, 1..60 characters. Omitted when the name is left unchanged. */
       name?: string;
-      /** Full description, at most 600 characters. Omitted when description is left unchanged. */
+      /** Full description, at most 800 characters. Omitted when description is left unchanged. */
       description?: string;
       reason: string;
       model?: string;
@@ -959,7 +959,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -999,7 +999,7 @@ export const COMMAND_KINDS = [
   "linkWorld",
   "addLink",
   "flagLink",
-  "detailWorld",
+  "detailItem",
   "fillDetails",
 ] as const satisfies readonly Command["kind"][];
 

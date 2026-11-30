@@ -4,7 +4,7 @@ import type { WorldState } from "./types.ts";
 /** Why the detail pass must not write `name`. `filled` is a non-blank generated name. */
 export type NameLock = "open" | "filled" | "nameFromGm" | "pinned";
 
-/** Why the detail pass must not write `description`. An open description may be extended. */
+/** Why the detail pass must not write `description`. An open description may be replaced. */
 export type DescriptionLock = "open" | "descriptionFromGm" | "pinned";
 
 export interface NarrativeLocks {
@@ -16,18 +16,20 @@ export interface NarrativeLocks {
  * Narrative fields the detail pass may write.
  * A GM name (`nameFromGm`) or a pin wins over a blank.
  * A non-blank generated name stays (`filled`) and is not a skip note.
- * A GM description (`descriptionFromGm`) or a description pin is not extended.
+ * A GM description (`descriptionFromGm`) or a description pin is not rewritten.
+ * A stored `detailReview` means the item already went through the pass, so a
+ * non-GM, unpinned name may be replaced. Until then a non-blank name stays.
  */
 export function narrativeLocks(state: WorldState, id: string): NarrativeLocks | undefined {
   const map = state.maps[id];
   const entity = state.entities[id];
   if (map) {
-    return locksOf(state, id, map.name, map.nameFromGm, map.descriptionFromGm, false);
+    return locksOf(state, id, map.name, map.nameFromGm, map.descriptionFromGm, false, map.detailReview !== undefined);
   }
   if (!entity || entity.kind === "activity") {
     return undefined;
   }
-  return locksOf(state, id, entity.name, entity.nameFromGm, entity.descriptionFromGm, true);
+  return locksOf(state, id, entity.name, entity.nameFromGm, entity.descriptionFromGm, true, entity.detailReview !== undefined);
 }
 
 function locksOf(
@@ -37,13 +39,14 @@ function locksOf(
   nameFromGm: true | undefined,
   descriptionFromGm: true | undefined,
   pinsApply: boolean,
+  alreadyDetailed: boolean,
 ): NarrativeLocks {
   let nameLock: NameLock = "open";
   if (nameFromGm) {
     nameLock = "nameFromGm";
   } else if (pinsApply && isPinnedPath(state, id, "name")) {
     nameLock = "pinned";
-  } else if (name.trim().length > 0) {
+  } else if (!alreadyDetailed && name.trim().length > 0) {
     nameLock = "filled";
   }
   let description: DescriptionLock = "open";
@@ -80,14 +83,6 @@ export function skipReason(locks: NarrativeLocks): string {
     parts.push("pinned description");
   }
   return parts.length > 0 ? `skipped ${parts.join(", ")}` : "skipped";
-}
-
-/** A new description may add text. It must still contain the old text. */
-export function descriptionExtends(previous: string, next: string): boolean {
-  if (previous.trim().length === 0) {
-    return true;
-  }
-  return next.startsWith(previous) || next.includes(previous);
 }
 
 /** Case-insensitive, trimmed. Blank names do not count. The item's own name does not collide with itself. */

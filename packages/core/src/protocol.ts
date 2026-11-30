@@ -91,11 +91,13 @@ export const ServerDownSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
-      type: z.literal("detailing"),
+      type: z.literal("detailItem"),
       running: z.boolean(),
-      done: z.number().int().nonnegative(),
-      total: z.number().int().nonnegative(),
+      id: z.string().min(1).optional(),
+      ok: z.boolean().optional(),
       error: z.string().optional(),
+      name: z.string().optional(),
+      description: z.string().optional(),
     })
     .strict(),
 ]);

@@ -8,7 +8,7 @@ import m3_commands_cancelAction_command_ts from "./commands/cancelAction.command
 import m4_commands_createMap_command_ts from "./commands/createMap.command.ts";
 import m5_commands_createWorld_command_ts from "./commands/createWorld.command.ts";
 import m6_commands_damage_command_ts from "./commands/damage.command.ts";
-import m7_commands_detailWorld_command_ts from "./commands/detailWorld.command.ts";
+import m7_commands_detailItem_command_ts from "./commands/detailItem.command.ts";
 import m8_commands_editMap_command_ts from "./commands/editMap.command.ts";
 import m9_commands_editNotes_command_ts from "./commands/editNotes.command.ts";
 import m10_commands_endEncounter_command_ts from "./commands/endEncounter.command.ts";
@@ -159,7 +159,7 @@ const commandEntries = [
   { def: m4_commands_createMap_command_ts, source: "commands/createMap.command.ts" },
   { def: m5_commands_createWorld_command_ts, source: "commands/createWorld.command.ts" },
   { def: m6_commands_damage_command_ts, source: "commands/damage.command.ts" },
-  { def: m7_commands_detailWorld_command_ts, source: "commands/detailWorld.command.ts" },
+  { def: m7_commands_detailItem_command_ts, source: "commands/detailItem.command.ts" },
   { def: m8_commands_editMap_command_ts, source: "commands/editMap.command.ts" },
   { def: m9_commands_editNotes_command_ts, source: "commands/editNotes.command.ts" },
   { def: m10_commands_endEncounter_command_ts, source: "commands/endEncounter.command.ts" },

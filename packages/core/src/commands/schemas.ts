@@ -381,14 +381,14 @@ export const FlagLinkCommandSchema = z
   })
   .strict();
 
-export const DetailWorldCommandSchema = z.object({ kind: z.literal("detailWorld") }).strict();
+export const DetailItemCommandSchema = z.object({ kind: z.literal("detailItem"), id: IdSchema }).strict();
 
 export const FillDetailsCommandSchema = z
   .object({
     kind: z.literal("fillDetails"),
     id: IdSchema,
     name: z.string().min(1).max(60).optional(),
-    description: z.string().max(600).optional(),
+    description: z.string().max(800).optional(),
     reason: z.string().min(1).max(200),
     model: z.string().min(1).max(200).optional(),
     attempt: z.number().int().positive().max(20).optional(),
@@ -451,7 +451,7 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     LinkWorldCommandSchema,
     AddLinkCommandSchema,
     FlagLinkCommandSchema,
-    DetailWorldCommandSchema,
+    DetailItemCommandSchema,
     FillDetailsCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
@@ -554,7 +554,7 @@ export const COMMAND_SCHEMAS = {
   linkWorld: LinkWorldCommandSchema,
   addLink: AddLinkCommandSchema,
   flagLink: FlagLinkCommandSchema,
-  detailWorld: DetailWorldCommandSchema,
+  detailItem: DetailItemCommandSchema,
   fillDetails: FillDetailsCommandSchema,
 } as const;
 

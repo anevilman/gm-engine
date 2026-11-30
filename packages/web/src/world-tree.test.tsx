@@ -198,7 +198,7 @@ describe("world tree", () => {
     expect(html).toContain("lives on the green");
   });
 
-  test("the tree and inspector show filled names, detail flags, and Details progress", () => {
+  test("the tree and inspector show filled names, detail flags, and per-item detail status", () => {
     const world = sample();
     const hamlet = world.maps["hamlet"];
     if (hamlet) {
@@ -258,13 +258,12 @@ describe("world tree", () => {
         labels={{}}
         onCreate={() => {}}
         onLookup={() => {}}
-        onDetail={() => {}}
-        detailing={{ running: true, done: 2, total: 5, error: "timeout: request timed out" }}
+        onDetailItem={() => {}}
+        detailItem={{ running: true, id: "hamlet", error: "timeout: request timed out" }}
         selectedKey="hamlet"
       />,
     );
-    expect(html).toContain("Details");
-    expect(html).toContain("Details 2 of 5");
+    expect(html).toContain("Detailing...");
     expect(html).toContain("timeout: request timed out");
     expect(html).toContain("Millbrook");
     expect(html).toContain("A quiet mill town.");
@@ -281,11 +280,12 @@ describe("world tree", () => {
         labels={{}}
         onCreate={() => {}}
         onLookup={() => {}}
-        detailing={{ running: false, done: 5, total: 5 }}
+        detailItem={{ running: false, id: "hamlet", ok: true, name: "Millbrook", description: "A quiet mill town." }}
         selectedKey="hamlet"
       />,
     );
-    expect(done).toContain("Detailed 5 of 5");
+    expect(done).toContain("Redetail");
+    expect(done).toContain("Millbrook — A quiet mill town.");
   });
 });
 

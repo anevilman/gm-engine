@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { runDetailPass, runLinkingPass, type ModelPort } from "@gm-engine/ai";
+import { runDetailItem, runLinkingPass, type DetailItemStatus, type ModelPort } from "@gm-engine/ai";
 import {
   ACTIVITY_KINDS,
   effective,
@@ -100,6 +100,15 @@ export type HandlerOpts = {
 
 type PassStatus = { running: boolean; done: number; total: number; error?: string };
 
+type DetailLive = {
+  running: boolean;
+  id?: string;
+  ok?: boolean;
+  error?: string;
+  name?: string;
+  description?: string;
+};
+
 const CLOSED_PORT: ModelPort = {
   async complete() {
     return { ok: false, code: "transport", detail: "no model port", attempt: 1 };
@@ -157,7 +166,7 @@ export function createApp(opts: HandlerOpts) {
   const debugPage = () => renderHomepage(opts.debugHtml, opts.noticeText);
   const manifestBody = importedText(manifestText);
   const linking = new Map<string, PassStatus>();
-  const detailing = new Map<string, PassStatus>();
+  const detailing = new Map<string, DetailLive>();
   const modelPort = opts.modelPort ?? CLOSED_PORT;
 
   function openStore(id: string): CampaignStore | Response {
@@ -288,8 +297,8 @@ export function createApp(opts: HandlerOpts) {
       const status = linking.get(route.id) ?? { running: false, done: 0, total: 0 };
       return json(status);
     }
-    if (req.method === "GET" && route.tail === "/detailing") {
-      const status = detailing.get(route.id) ?? { running: false, done: 0, total: 0 };
+    if (req.method === "GET" && route.tail === "/detail-item") {
+      const status = detailing.get(route.id) ?? { running: false };
       return json(status);
     }
     if (req.method === "GET" && route.tail === "/legal") {
@@ -365,16 +374,16 @@ export function createApp(opts: HandlerOpts) {
       if (parsed.command.kind === "linkWorld" && !claimLink(route.id)) {
         return json({ ok: false, reason: "invariant", detail: "linking already running" }, 409);
       }
-      if (parsed.command.kind === "detailWorld" && !claimDetail(route.id)) {
-        return json({ ok: false, reason: "invariant", detail: "detailing already running" }, 409);
+      if (parsed.command.kind === "detailItem" && !claimDetail(route.id, parsed.command.id)) {
+        return json({ ok: false, reason: "invariant", detail: "detail already running" }, 409);
       }
       const applied = applyLive(route.id, store, envelope);
       publishCommand(route.id, applied);
       if (parsed.command.kind === "linkWorld") {
         beginLink(route.id, store, applied);
       }
-      if (parsed.command.kind === "detailWorld") {
-        beginDetail(route.id, store, applied);
+      if (parsed.command.kind === "detailItem") {
+        beginDetail(route.id, store, applied, parsed.command.id);
       }
       return json(applied.result, applied.result.ok ? 200 : 400);
     }
@@ -396,16 +405,16 @@ export function createApp(opts: HandlerOpts) {
       if (parsed.envelope.command.kind === "linkWorld" && !claimLink(route.id)) {
         return json({ ok: false, reason: "invariant", detail: "linking already running" }, 409);
       }
-      if (parsed.envelope.command.kind === "detailWorld" && !claimDetail(route.id)) {
-        return json({ ok: false, reason: "invariant", detail: "detailing already running" }, 409);
+      if (parsed.envelope.command.kind === "detailItem" && !claimDetail(route.id, parsed.envelope.command.id)) {
+        return json({ ok: false, reason: "invariant", detail: "detail already running" }, 409);
       }
       const applied = applyLive(route.id, store, parsed.envelope);
       publishCommand(route.id, applied);
       if (parsed.envelope.command.kind === "linkWorld") {
         beginLink(route.id, store, applied);
       }
-      if (parsed.envelope.command.kind === "detailWorld") {
-        beginDetail(route.id, store, applied);
+      if (parsed.envelope.command.kind === "detailItem") {
+        beginDetail(route.id, store, applied, parsed.envelope.command.id);
       }
       return json(applied.result, applied.result.ok ? 200 : 400);
     }
@@ -449,9 +458,9 @@ export function createApp(opts: HandlerOpts) {
     }
   }
 
-  function passWire(type: "linking" | "detailing", status: PassStatus) {
+  function linkWire(status: PassStatus) {
     return {
-      type,
+      type: "linking" as const,
       running: status.running,
       done: status.done,
       total: status.total,
@@ -459,12 +468,16 @@ export function createApp(opts: HandlerOpts) {
     };
   }
 
-  function linkWire(status: PassStatus) {
-    return passWire("linking", status);
-  }
-
-  function detailWire(status: PassStatus) {
-    return passWire("detailing", status);
+  function detailWire(status: DetailLive) {
+    return {
+      type: "detailItem" as const,
+      running: status.running,
+      ...(status.id ? { id: status.id } : {}),
+      ...(status.ok !== undefined ? { ok: status.ok } : {}),
+      ...(status.error ? { error: status.error } : {}),
+      ...(status.name ? { name: status.name } : {}),
+      ...(status.description ? { description: status.description } : {}),
+    };
   }
 
   function publishLinking(campaignId: string) {
@@ -488,51 +501,68 @@ export function createApp(opts: HandlerOpts) {
   }
 
   function publishDetailing(campaignId: string) {
-    const status = detailing.get(campaignId) ?? { running: false, done: 0, total: 0 };
+    const status = detailing.get(campaignId) ?? { running: false };
     hub.publish(campaignId, detailWire(status));
   }
 
-  function claimDetail(campaignId: string): boolean {
+  function claimDetail(campaignId: string, id: string): boolean {
     if (detailing.get(campaignId)?.running) {
       return false;
     }
-    detailing.set(campaignId, { running: true, done: 0, total: 0 });
+    detailing.set(campaignId, { running: true, id });
     publishDetailing(campaignId);
     return true;
   }
 
   function stopDetail(campaignId: string, error: string) {
-    const current = detailing.get(campaignId) ?? { running: false, done: 0, total: 0 };
-    detailing.set(campaignId, { running: false, done: current.done, total: current.total, error });
+    const current = detailing.get(campaignId) ?? { running: false };
+    detailing.set(campaignId, {
+      running: false,
+      ...(current.id ? { id: current.id } : {}),
+      ok: false,
+      error,
+    });
     publishDetailing(campaignId);
   }
 
-  function beginDetail(campaignId: string, store: CampaignStore, applied: { result: ReturnType<CampaignStore["apply"]> }) {
+  function storeDetail(campaignId: string, status: DetailItemStatus) {
+    detailing.set(campaignId, {
+      running: status.running,
+      id: status.id,
+      ...(status.ok !== undefined ? { ok: status.ok } : {}),
+      ...(status.error ? { error: status.error } : {}),
+      ...(status.name ? { name: status.name } : {}),
+      ...(status.description ? { description: status.description } : {}),
+    });
+    publishDetailing(campaignId);
+  }
+
+  function beginDetail(campaignId: string, store: CampaignStore, applied: { result: ReturnType<CampaignStore["apply"]> }, id: string) {
     if (!applied.result.ok) {
       stopDetail(campaignId, applied.result.detail);
       return;
     }
     const seq = applied.result.events[0]?.seq;
     if (typeof seq !== "number") {
-      stopDetail(campaignId, "detailWorld logged no event");
+      stopDetail(campaignId, "detailItem logged no event");
       return;
     }
-    void runDetailJob(campaignId, store, seq);
+    void runDetailJob(campaignId, store, seq, id);
   }
 
-  async function runDetailJob(campaignId: string, store: CampaignStore, causedBy: number) {
+  async function runDetailJob(campaignId: string, store: CampaignStore, causedBy: number, id: string) {
     try {
-      await runDetailPass({
+      await runDetailItem({
         state: store.getState(),
+        id,
         port: modelPort,
         apply: (command: Command) => applyEngine(campaignId, store, causedBy, command, "d"),
         onProgress: (progress) => {
-          detailing.set(campaignId, progress);
-          publishDetailing(campaignId);
+          storeDetail(campaignId, progress);
         },
       });
     } catch (error) {
-      stopDetail(campaignId, error instanceof Error ? error.message : "detailing failed");
+      stopDetail(campaignId, error instanceof Error ? error.message : "detail failed");
     }
   }
 
@@ -653,12 +683,12 @@ export function createApp(opts: HandlerOpts) {
         );
         return;
       }
-      if (envelope.command.kind === "detailWorld" && !claimDetail(ws.data.campaignId)) {
+      if (envelope.command.kind === "detailItem" && !claimDetail(ws.data.campaignId, envelope.command.id)) {
         ws.send(
           JSON.stringify({
             type: "result",
             cmdId: envelope.cmdId,
-            result: { ok: false, reason: "invariant", detail: "detailing already running" },
+            result: { ok: false, reason: "invariant", detail: "detail already running" },
           }),
         );
         return;
@@ -670,8 +700,8 @@ export function createApp(opts: HandlerOpts) {
       if (envelope.command.kind === "linkWorld") {
         beginLink(ws.data.campaignId, store, applied);
       }
-      if (envelope.command.kind === "detailWorld") {
-        beginDetail(ws.data.campaignId, store, applied);
+      if (envelope.command.kind === "detailItem") {
+        beginDetail(ws.data.campaignId, store, applied, envelope.command.id);
       }
     },
     close(ws: ServerWebSocket<WsData>) {

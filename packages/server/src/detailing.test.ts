@@ -38,14 +38,13 @@ function answer(call: ModelCall): ModelResult {
   const properties = call.schema["properties"];
   const fields = properties && typeof properties === "object" ? (properties as Record<string, unknown>) : {};
   const user = call.messages.find((message) => message.role === "user")?.content ?? "";
-  const id = /^ {2}id: (\S+)/m.exec(user)?.[1] ?? "item";
   const json: Record<string, string> = {};
   if ("description" in fields) {
     const existing = /^ {2}description: (.+)$/m.exec(user)?.[1];
     json["description"] = existing ? `${existing} More quiet road.` : "A quiet stretch of road.";
   }
   if ("name" in fields) {
-    json["name"] = `Named ${id}`;
+    json["name"] = "Millrace Hollow";
   }
   return { ok: true, json, model: "fake", attempt: 1 };
 }
@@ -53,8 +52,8 @@ function answer(call: ModelCall): ModelResult {
 beforeAll(() => installTestFixtures());
 afterAll(() => restoreTestFixtures());
 
-describe("detailing job", () => {
-  test("detailWorld returns immediately, rejects a second start, and reports progress", async () => {
+describe("detail item job", () => {
+  test("detailItem returns immediately, rejects a second start, and reports that item", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "gm-detail-"));
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -85,31 +84,34 @@ describe("detailing job", () => {
         )
       ).status,
     ).toBe(200);
+    const world = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/state`)));
+    const itemId = world["worldMapId"] as string;
     const started = await handler(
       new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
         method: "POST",
-        body: JSON.stringify(envelope({ kind: "detailWorld" }, "go")),
+        body: JSON.stringify(envelope({ kind: "detailItem", id: itemId }, "go")),
       }),
     );
     expect(started.status).toBe(200);
     const again = await handler(
       new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
         method: "POST",
-        body: JSON.stringify(envelope({ kind: "detailWorld" }, "go2")),
+        body: JSON.stringify(envelope({ kind: "detailItem", id: itemId }, "go2")),
       }),
     );
     expect(again.status).toBe(409);
-    const busy = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detailing`)));
+    const busy = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detail-item`)));
     expect(busy["running"]).toBe(true);
+    expect(busy["id"]).toBe(itemId);
     release();
     let done = busy;
     for (let i = 0; i < 200 && done["running"] === true; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 20));
-      done = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detailing`)));
+      done = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detail-item`)));
     }
     expect(done["running"]).toBe(false);
-    expect(Number(done["total"])).toBeGreaterThan(0);
-    expect(Number(done["done"])).toBe(Number(done["total"]));
+    expect(done["id"]).toBe(itemId);
+    expect(done["ok"]).toBe(true);
     expect(calls).toBeGreaterThan(0);
   });
 
@@ -135,21 +137,23 @@ describe("detailing job", () => {
         )
       ).status,
     ).toBe(200);
+    const world = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/state`)));
+    const itemId = world["worldMapId"] as string;
     const started = await handler(
       new Request(`http://127.0.0.1/api/campaigns/${id}/commands`, {
         method: "POST",
-        body: JSON.stringify(envelope({ kind: "detailWorld" }, "go")),
+        body: JSON.stringify(envelope({ kind: "detailItem", id: itemId }, "go")),
       }),
     );
     expect(started.status).toBe(200);
-    let status = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detailing`)));
+    let status = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detail-item`)));
     for (let i = 0; i < 200 && status["running"] === true; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 20));
-      status = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detailing`)));
+      status = await bodyOf(await handler(new Request(`http://127.0.0.1/api/campaigns/${id}/detail-item`)));
     }
     expect(status["running"]).toBe(false);
+    expect(status["id"]).toBe(itemId);
+    expect(status["ok"]).toBe(false);
     expect(status["error"]).toBe("timeout: request timed out");
-    expect(Number(status["done"])).toBe(Number(status["total"]));
-    expect(Number(status["total"])).toBeGreaterThan(0);
   });
 });

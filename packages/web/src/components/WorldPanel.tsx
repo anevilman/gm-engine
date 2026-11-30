@@ -5,6 +5,15 @@ import { findWorldNode, projectWorldTree, type WorldTreeNode } from "../world-tr
 
 export type LinkingStatus = { running: boolean; done: number; total: number; error?: string };
 
+export type DetailItemStatus = {
+  running: boolean;
+  id?: string;
+  ok?: boolean;
+  error?: string;
+  name?: string;
+  description?: string;
+};
+
 export function WorldPanel(props: {
   world: WorldState | null;
   generators: GeneratorListing[];
@@ -13,8 +22,8 @@ export function WorldPanel(props: {
   onLookup: (id: string) => void;
   onLink?: () => void;
   linking?: LinkingStatus | null;
-  onDetail?: () => void;
-  detailing?: LinkingStatus | null;
+  onDetailItem?: (id: string) => void;
+  detailItem?: DetailItemStatus | null;
   selectedKey?: string | null;
 }) {
   const [picked, setPicked] = useState("");
@@ -31,7 +40,8 @@ export function WorldPanel(props: {
     );
   }
 
-  const tree = projectWorldTree(props.world);
+  const world = props.world;
+  const tree = projectWorldTree(world);
   const selected =
     selectedKey === null || selectedKey === undefined
       ? null
@@ -70,51 +80,105 @@ export function WorldPanel(props: {
           Seed
           <input value={seed} placeholder="optional" onChange={(event) => setSeed(event.target.value)} />
         </label>
-        <button type="submit" disabled={!props.world || !generatorId}>
+        <button type="submit" disabled={!generatorId}>
           Create
         </button>
-        <button type="button" disabled={!props.world || props.linking?.running === true} onClick={() => props.onLink?.()}>
+        <button type="button" disabled={props.linking?.running === true} onClick={() => props.onLink?.()}>
           Link
-        </button>
-        <button type="button" disabled={!props.world || props.detailing?.running === true} onClick={() => props.onDetail?.()}>
-          Details
         </button>
       </form>
       <PassProgress status={props.linking} runningLabel="Linking" doneLabel="Linked" />
-      <PassProgress status={props.detailing} runningLabel="Details" doneLabel="Detailed" />
       <div className="world-layout">
         <div className="world-tree">
           <div className="section-label">World</div>
           {flatten(tree.roots).map(({ node, depth }) => (
-            <TreeButton key={node.key} node={node} depth={depth} current={node.key === selectedKey} onChoose={choose} />
+            <TreeButton
+              key={node.key}
+              world={world}
+              node={node}
+              depth={depth}
+              current={node.key === selectedKey}
+              detailItem={props.detailItem}
+              onChoose={choose}
+              onDetailItem={props.onDetailItem}
+            />
           ))}
           <div className="section-label">Loose / unplaced</div>
           {tree.loose.length === 0 ? <p className="muted">None</p> : null}
           {flatten(tree.loose).map(({ node, depth }) => (
-            <TreeButton key={node.key} node={node} depth={depth} current={node.key === selectedKey} onChoose={choose} />
+            <TreeButton
+              key={node.key}
+              world={world}
+              node={node}
+              depth={depth}
+              current={node.key === selectedKey}
+              detailItem={props.detailItem}
+              onChoose={choose}
+              onDetailItem={props.onDetailItem}
+            />
           ))}
         </div>
-        <Inspector world={props.world} node={selected} labels={props.labels} />
+        <Inspector world={world} node={selected} labels={props.labels} detailItem={props.detailItem} onDetailItem={props.onDetailItem} />
       </div>
     </div>
   );
 }
 
-function TreeButton(props: { node: WorldTreeNode; depth: number; current: boolean; onChoose: (node: WorldTreeNode) => void }) {
+function TreeButton(props: {
+  world: WorldState;
+  node: WorldTreeNode;
+  depth: number;
+  current: boolean;
+  detailItem?: DetailItemStatus | null;
+  onChoose: (node: WorldTreeNode) => void;
+  onDetailItem?: (id: string) => void;
+}) {
   const label = props.node.name.trim() ? props.node.name : "(unnamed)";
   const flags = props.node.flags?.length ? ` [${props.node.flags.join(", ")}]` : "";
   const detail = props.node.detail ? ` — ${props.node.detail}` : "";
+  const busy = props.detailItem?.running === true && props.detailItem.id === props.node.refId;
   return (
-    <button
-      type="button"
-      className={`tree-node ${props.node.kind}`}
-      style={{ paddingLeft: `${0.5 + props.depth * 0.9}rem` }}
-      aria-current={props.current ? "true" : undefined}
-      onClick={() => props.onChoose(props.node)}
-    >
-      {`${label}${flags}${detail}`}
+    <div className="tree-row">
+      <button
+        type="button"
+        className={`tree-node ${props.node.kind}`}
+        style={{ paddingLeft: `${0.5 + props.depth * 0.9}rem` }}
+        aria-current={props.current ? "true" : undefined}
+        onClick={() => props.onChoose(props.node)}
+      >
+        {`${label}${flags}${detail}`}
+      </button>
+      {props.node.kind === "pending" ? null : (
+        <DetailButton
+          id={props.node.refId}
+          detailed={hasDetailRecord(props.world, props.node)}
+          busy={busy}
+          disabled={props.detailItem?.running === true}
+          onDetailItem={props.onDetailItem}
+        />
+      )}
+    </div>
+  );
+}
+
+function DetailButton(props: {
+  id: string;
+  detailed: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onDetailItem?: (id: string) => void;
+}) {
+  const label = props.busy ? "Detailing..." : props.detailed ? "Redetail" : "Detail";
+  return (
+    <button type="button" className="tree-detail" disabled={props.disabled} onClick={() => props.onDetailItem?.(props.id)}>
+      {label}
     </button>
   );
+}
+
+function hasDetailRecord(world: WorldState, node: WorldTreeNode): boolean {
+  const record = node.kind === "map" ? world.maps[node.refId] : world.entities[node.refId];
+  return record?.detailReview !== undefined;
 }
 
 function PassProgress(props: { status?: LinkingStatus | null; runningLabel: string; doneLabel: string }) {
@@ -137,7 +201,13 @@ function flatten(nodes: WorldTreeNode[], depth = 0): { node: WorldTreeNode; dept
   return rows;
 }
 
-function Inspector(props: { world: WorldState; node: WorldTreeNode | null; labels: Record<string, string> }) {
+function Inspector(props: {
+  world: WorldState;
+  node: WorldTreeNode | null;
+  labels: Record<string, string>;
+  detailItem?: DetailItemStatus | null;
+  onDetailItem?: (id: string) => void;
+}) {
   if (!props.node) {
     return (
       <aside className="world-inspector">
@@ -162,9 +232,18 @@ function Inspector(props: { world: WorldState; node: WorldTreeNode | null; label
     );
   }
   const record: MapNode | Entity | undefined = node.kind === "map" ? props.world.maps[node.refId] : props.world.entities[node.refId];
+  const busy = props.detailItem?.running === true && props.detailItem.id === node.refId;
   return (
     <aside className="world-inspector">
       <div className="section-label">Inspector</div>
+      <DetailButton
+        id={node.refId}
+        detailed={record?.detailReview !== undefined}
+        busy={busy}
+        disabled={props.detailItem?.running === true}
+        onDetailItem={props.onDetailItem}
+      />
+      <DetailStatusLine status={props.detailItem} id={node.refId} />
       <Field label="Name" value={record?.name ?? ""} />
       <Field label="Description" value={record?.description ?? ""} />
       <Field label="Prompt" value={record?.prompt ?? ""} />
@@ -176,6 +255,21 @@ function Inspector(props: { world: WorldState; node: WorldTreeNode | null; label
       <SourceLine id={record?.sourceGeneratorId ?? ""} entry={record?.sourceEntryIndex ?? null} labels={props.labels} />
     </aside>
   );
+}
+
+function DetailStatusLine(props: { status?: DetailItemStatus | null; id: string }) {
+  const status = props.status;
+  if (!status || status.id !== props.id) {
+    return null;
+  }
+  if (status.running) {
+    return <p className="muted">{status.error ? `Detailing... ${status.error}` : "Detailing..."}</p>;
+  }
+  if (status.ok === false) {
+    return <p className="muted">{status.error ?? "Detail failed"}</p>;
+  }
+  const summary = [status.name, status.description].filter((part) => part && part.trim().length > 0).join(" — ");
+  return summary ? <p className="muted">{summary}</p> : null;
 }
 
 function detailText(record: MapNode | Entity | undefined): string {

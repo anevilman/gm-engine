@@ -14,6 +14,9 @@ type Down = {
   done?: number;
   total?: number;
   error?: string;
+  id?: string;
+  name?: string;
+  description?: string;
 };
 
 export type TraceFrame = {
@@ -30,7 +33,7 @@ export type SocketHandlers = {
   onError?: (detail: string) => void;
   onTrace?: (trace: TraceFrame) => void;
   onLinking?: (status: { running: boolean; done: number; total: number; error?: string }) => void;
-  onDetailing?: (status: { running: boolean; done: number; total: number; error?: string }) => void;
+  onDetailItem?: (status: { running: boolean; id?: string; ok?: boolean; error?: string; name?: string; description?: string }) => void;
 };
 
 export type CampaignSocket = {
@@ -108,12 +111,14 @@ export function openCampaignSocket(
         });
         return;
       }
-      if (msg.type === "detailing" && typeof msg.running === "boolean" && typeof msg.done === "number" && typeof msg.total === "number") {
-        handlers.onDetailing?.({
+      if (msg.type === "detailItem" && typeof msg.running === "boolean") {
+        handlers.onDetailItem?.({
           running: msg.running,
-          done: msg.done,
-          total: msg.total,
+          ...(typeof msg.id === "string" ? { id: msg.id } : {}),
+          ...(typeof msg.ok === "boolean" ? { ok: msg.ok } : {}),
           ...(msg.error ? { error: msg.error } : {}),
+          ...(typeof msg.name === "string" ? { name: msg.name } : {}),
+          ...(typeof msg.description === "string" ? { description: msg.description } : {}),
         });
       }
     });

@@ -9,6 +9,6 @@ export { CANDIDATE_LIMIT, placementCandidateIds, trimCandidateIds } from "./link
 export { runLinkingPass } from "./linking/pass.ts";
 export type { LinkApply, LinkProgress } from "./linking/pass.ts";
 export { LINK_RULES } from "./linking/rules.ts";
-export { runDetailPass } from "./detail/pass.ts";
-export type { DetailApply, DetailProgress } from "./detail/pass.ts";
-export { ANCESTOR_TOKEN_BUDGET, CHARS_PER_TOKEN } from "./detail/prompt.ts";
+export { runDetailItem } from "./detail/pass.ts";
+export type { DetailApply, DetailItemStatus } from "./detail/pass.ts";
+export { ANCESTOR_TOKEN_BUDGET, CHARS_PER_TOKEN, SIBLING_TOKEN_BUDGET, TAKEN_NAMES_LIMIT } from "./detail/prompt.ts";

@@ -64,7 +64,7 @@ export const PERMISSIONS = {
   linkWorld: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   addLink: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   flagLink: { actors: GM_ONLY, scopes: [], overrideApplies: true },
-  detailWorld: { actors: GM_ONLY, scopes: [], overrideApplies: true },
+  detailItem: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   fillDetails: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   undo: { actors: GM_ONLY, scopes: [], overrideApplies: true },
   rewind: { actors: GM_ONLY, scopes: [], overrideApplies: true },

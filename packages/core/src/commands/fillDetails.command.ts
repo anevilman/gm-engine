@@ -1,9 +1,4 @@
-import {
-  collidingNames,
-  descriptionExtends,
-  narrativeLocks,
-  skippedNarrativeFields,
-} from "../narrative.ts";
+import { collidingNames, narrativeLocks, skippedNarrativeFields } from "../narrative.ts";
 import { notesLint } from "../notes-lint.ts";
 import { reject, runPatches } from "../runtime.ts";
 import { validateEntity, validateMapNode } from "../state.ts";
@@ -11,13 +6,14 @@ import { defineCommand } from "./command-def.ts";
 import { detailReview } from "./detail-review.ts";
 
 const NAME_MAX = 60;
-const DESCRIPTION_MAX = 600;
+const DESCRIPTION_MAX = 800;
 
 /**
  * Validated write to narrative fields only (`name`, `description`).
  * Pinned and GM-written fields are left as they are and noted on `detailReview`.
- * A colliding name is rejected. Stat-like numbers and a description that drops
- * existing text are rejected. The model never writes state except through this command.
+ * A colliding name is rejected. A stat-like number is rejected.
+ * A description may replace existing text. It is never truncated.
+ * The model never writes state except through this command.
  */
 export default defineCommand({
   kind: "fillDetails",
@@ -66,15 +62,11 @@ export default defineCommand({
       if (command.description !== undefined && locks.description === "open") {
         const description = command.description;
         if (description.length > DESCRIPTION_MAX) {
-          return reject("schema", "description must be at most 600 characters");
+          return reject("schema", "description must be at most 800 characters");
         }
         const lint = notesLint(description);
         if (lint.length > 0) {
           return reject("invariant", lint[0] ?? "stat-like number");
-        }
-        const previous = map ? map.description ?? "" : entity?.description ?? "";
-        if (!descriptionExtends(previous, description)) {
-          return reject("invariant", "description contradicts existing text");
         }
         writer.set([bucket, command.id, "description"], description);
       }

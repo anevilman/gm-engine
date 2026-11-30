@@ -291,6 +291,9 @@ svg.grid { touch-action: manipulation; }
   border-left: 1px solid var(--line);
   background: var(--panel);
 }
+.tree-row { display: flex; align-items: center; gap: 0.35rem; }
+.tree-row .tree-node { flex: 1; width: auto; }
+.tree-detail { flex: 0 0 auto; }
 .tree-node {
   display: block;
   width: 100%;

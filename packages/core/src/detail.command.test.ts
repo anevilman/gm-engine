@@ -24,7 +24,7 @@ function must(state: WorldState, command: Command, cmdId: string): { state: Worl
 }
 
 describe("detail commands", () => {
-  test("fillDetails writes narrative fields, rejects stats, contradictions, and collisions, and folds", () => {
+  test("fillDetails writes narrative fields, rejects stats and collisions, and folds", () => {
     let state = initialWorldState("camp", "Lands");
     const events: GameEvent[] = [];
     const made = must(
@@ -56,11 +56,8 @@ describe("detail commands", () => {
     if (!stats.ok) {
       expect(stats.detail).toContain("HP 12");
     }
-    const rewrite = execute(state, env({ kind: "fillDetails", id: "map_reg", description: "Brick shed.", reason: "bad" }, "rewrite"));
-    expect(rewrite.ok).toBe(false);
-    if (!rewrite.ok) {
-      expect(rewrite.detail).toContain("contradicts");
-    }
+    const rewrite = execute(state, env({ kind: "fillDetails", id: "map_reg", description: "Brick shed.", reason: "detail pass" }, "rewrite"));
+    expect(rewrite.ok).toBe(true);
 
     const other = must(state, { kind: "createMap", parentMapId: "world", name: "Riverlands", mapKind: "site" }, "dup");
     state = other.state;
@@ -110,15 +107,16 @@ describe("detail commands", () => {
     expect(state.maps["map_dup"]?.description).toBe("GM wrote this.");
     expect(state.maps["map_dup"]?.detailReview?.skipped).toContain("description");
 
-    const started = must(state, { kind: "detailWorld" }, "go");
+    const started = must(state, { kind: "detailItem", id: "map_reg" }, "go");
     expect(started.events[0]?.patches).toEqual([]);
+    expect(started.events[0]?.command.type).toBe("detailItem");
     events.push(...started.events);
     state = started.state;
     expect(canonicalJson(fold(initialWorldState("camp", "Lands"), events))).toBe(canonicalJson(state));
 
     const player = execute(state, env({ kind: "fillDetails", id: "map_reg", description: "Nope.", reason: "no" }, "pl", { kind: "player", pcId: "ent_pc" }));
     expect(player.ok).toBe(false);
-    const ai = execute(state, env({ kind: "detailWorld" }, "ai", { kind: "ai", role: "assistant" }));
+    const ai = execute(state, env({ kind: "detailItem", id: "map_reg" }, "ai", { kind: "ai", role: "assistant" }));
     expect(ai.ok).toBe(false);
   });
 

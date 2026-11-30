@@ -194,7 +194,7 @@ describe("parseSlash", () => {
       linkWorld: {},
       addLink: { sourceId: "ent_f", type: "parent", targetId: "world", reason: "placed" },
       flagLink: { id: "ent_f", flag: "noCandidate", reason: "none" },
-      detailWorld: {},
+      detailItem: { id: "ent_f" },
       fillDetails: { id: "ent_f", reason: "detail pass" },
     };
     for (const kind of COMMAND_KINDS) {

@@ -1,6 +1,5 @@
 import {
   collidingNames,
-  descriptionExtends,
   narrativeLocks,
   notesLint,
   skipReason,
@@ -11,70 +10,82 @@ import {
 } from "@gm-engine/core";
 import { matchesJsonSchema } from "../ports/schema.ts";
 import type { ModelCall, ModelPort, ModelResult } from "../ports/types.ts";
-import { detailOrder } from "./order.ts";
-import { ANCESTOR_TOKEN_BUDGET, DETAIL_DESCRIPTION_MAX, DETAIL_NAME_MAX, detailMessages, detailSchema, withAvoid } from "./prompt.ts";
+import {
+  ANCESTOR_TOKEN_BUDGET,
+  DETAIL_DESCRIPTION_MAX,
+  DETAIL_NAME_MAX,
+  DETAIL_NAME_RETRY,
+  SIBLING_TOKEN_BUDGET,
+  detailMessages,
+  detailSchema,
+} from "./prompt.ts";
 
-export interface DetailProgress {
+export interface DetailItemStatus {
   running: boolean;
-  done: number;
-  total: number;
+  id: string;
+  ok?: boolean;
   error?: string;
+  name?: string;
+  description?: string;
 }
 
 export type DetailApply = (command: Command) => { ok: true; state: WorldState } | { ok: false; detail: string };
 
 /**
- * Fill blank names and descriptions top-down.
- * Decisions are `fillDetails` commands. This function calls the port; fold and rewind do not.
+ * Fill one map or non-activity entity.
+ * The decision is a `fillDetails` command. This function calls the port; fold and rewind do not.
  *
- * Each item calls `complete()` at most twice. `complete()` retries once on empty
+ * The item calls `complete()` at most twice. `complete()` retries once on empty
  * or invalid content and does not retry a timeout or a transport failure, so one
  * item sends at most four model requests. That cap stays.
- * A stat-like number, a description that drops existing text, or a name collision
- * is a failed try. A collision is retried once with those names listed under `avoid`.
+ * A stat-like number or a blank or id-like name is a failed try. The try after an
+ * id-like name says the name must be a short proper noun, never an id.
+ * A name collision is retried once with those names added to `taken_names`.
  * A second collision leaves the name blank and sets `flag: "nameCollision"`.
- * The pass does not invent a name in code.
- * `progress.error` is set while a try is unresolved and clears when the item resolves.
- * An earlier item that is still unresolved keeps its error.
+ * The pass does not invent a name in code and does not truncate a description.
+ * GM-written and pinned fields are skipped and noted. A non-blank generated name
+ * on an item that has not been detailed stays, and only the description is filled.
+ * An item that already has a detail record is re-rolled: an AI name and description
+ * may be replaced. That item's own name is not a taken name.
  */
-export async function runDetailPass(args: {
+export async function runDetailItem(args: {
   state: WorldState;
+  id: string;
   port: ModelPort;
   apply: DetailApply;
-  onProgress?: (progress: DetailProgress) => void;
+  onProgress?: (status: DetailItemStatus) => void;
   /** Test hook. The server uses `ANCESTOR_TOKEN_BUDGET`. */
   ancestorTokenBudget?: number;
-}): Promise<{ state: WorldState; error?: string }> {
-  let state = args.state;
-  let unresolved: string | undefined;
-  let current: string | undefined;
-  const ids = detailOrder(state);
-  const total = ids.length;
-  let done = 0;
-  const budget = args.ancestorTokenBudget ?? ANCESTOR_TOKEN_BUDGET;
-  const emit = (running: boolean) => {
-    const error = unresolved ?? current;
-    args.onProgress?.({ running, done, total, ...(error ? { error } : {}) });
+  /** Test hook. The server uses `SIBLING_TOKEN_BUDGET`. */
+  siblingTokenBudget?: number;
+}): Promise<{ state: WorldState; ok: boolean; error?: string; name?: string; description?: string }> {
+  const id = args.id;
+  const emit = (status: DetailItemStatus) => {
+    args.onProgress?.(status);
   };
-  const note = (detail: string | undefined) => {
-    current = detail;
-    emit(true);
+  const note = (error: string | undefined) => {
+    emit({ running: true, id, ...(error ? { error } : {}) });
   };
-  emit(true);
+  const finish = (
+    state: WorldState,
+    ok: boolean,
+    error?: string,
+  ): { state: WorldState; ok: boolean; error?: string; name?: string; description?: string } => {
+    const summary = ok ? writtenSummary(state, id) : {};
+    emit({ running: false, id, ok, ...(error ? { error } : {}), ...summary });
+    return { state, ok, ...(error ? { error } : {}), ...summary };
+  };
 
-  for (const id of ids) {
-    const step = await fillItem(state, id, args.port, args.apply, note, budget);
-    state = step.state;
-    if (step.unresolved) {
-      unresolved = step.unresolved;
-    }
-    current = undefined;
-    done += 1;
-    emit(true);
+  const locks = narrativeLocks(args.state, id);
+  if (!locks) {
+    return finish(args.state, false, `unknown id ${id}`);
   }
-
-  emit(false);
-  return unresolved ? { state, error: unresolved } : { state };
+  note(undefined);
+  const filled = await fillItem(args.state, id, args.port, args.apply, note, args.ancestorTokenBudget ?? ANCESTOR_TOKEN_BUDGET, args.siblingTokenBudget ?? SIBLING_TOKEN_BUDGET);
+  if (filled.unresolved) {
+    return finish(filled.state, false, filled.unresolved);
+  }
+  return finish(filled.state, true);
 }
 
 async function fillItem(
@@ -83,11 +94,12 @@ async function fillItem(
   port: ModelPort,
   apply: DetailApply,
   note: (detail: string | undefined) => void,
-  budget: number,
+  ancestorBudget: number,
+  siblingBudget: number,
 ): Promise<{ state: WorldState; unresolved?: string }> {
   const locks = narrativeLocks(state, id);
   if (!locks) {
-    return { state };
+    return { state, unresolved: `unknown id ${id}` };
   }
   const nameOpen = locks.name === "open";
   const descriptionOpen = locks.description === "open";
@@ -95,16 +107,16 @@ async function fillItem(
   if (!nameOpen && !descriptionOpen) {
     const applied = apply(commandFor(id, { reason: skipReason(locks), attempt: 1, skipped }));
     if (!applied.ok) {
-      return fail(state, applied.detail, note);
+      return fail(state, applied.detail);
     }
     note(undefined);
     return { state: applied.state };
   }
 
   const schema = detailSchema({ name: nameOpen, description: descriptionOpen });
-  const base = detailMessages(state, id, budget);
   const failures: DetailFailure[] = [];
-  let avoid: string[] | undefined;
+  let extraTaken: string[] | undefined;
+  let nameNote = false;
   let collision:
     | { description?: string; model: string; attempt: number }
     | undefined;
@@ -112,7 +124,11 @@ async function fillItem(
 
   for (let tryN = 1; tryN <= 2; tryN += 1) {
     const call: ModelCall = {
-      messages: avoid ? withAvoid(base, avoid) : base,
+      messages: detailMessages(state, id, ancestorBudget, {
+        siblingBudget,
+        ...(extraTaken ? { extraTaken } : {}),
+        ...(nameNote ? { nameNote: true } : {}),
+      }),
       schema,
       schemaName: "detail",
       temperature: 0.3,
@@ -131,6 +147,13 @@ async function fillItem(
       note(live);
       continue;
     }
+    if (parsed.name !== undefined && rejectedName(state, parsed.name)) {
+      failures.push({ attempt: tryN, kind: "name" });
+      nameNote = true;
+      live = `name: ${DETAIL_NAME_RETRY}`;
+      note(live);
+      continue;
+    }
     const lint = notesLint([parsed.name, parsed.description].filter((part): part is string => part !== undefined).join("\n"));
     if (lint.length > 0) {
       failures.push({ attempt: tryN, kind: "lint" });
@@ -138,16 +161,9 @@ async function fillItem(
       note(live);
       continue;
     }
-    const previous = descriptionOf(state, id);
-    if (parsed.description !== undefined && !descriptionExtends(previous, parsed.description)) {
-      failures.push({ attempt: tryN, kind: "contradiction" });
-      live = "contradiction: description rewrites existing text";
-      note(live);
-      continue;
-    }
     if (parsed.name !== undefined && collidingNames(state, id, parsed.name).length > 0) {
       failures.push({ attempt: tryN, kind: "collision" });
-      avoid = collidingNames(state, id, parsed.name);
+      extraTaken = collidingNames(state, id, parsed.name);
       collision = {
         ...(parsed.description !== undefined ? { description: parsed.description } : {}),
         model: result.model,
@@ -169,7 +185,7 @@ async function fillItem(
       }),
     );
     if (!applied.ok) {
-      return fail(state, applied.detail, note);
+      return fail(state, applied.detail);
     }
     note(undefined);
     return { state: applied.state };
@@ -188,7 +204,7 @@ async function fillItem(
       }),
     );
     if (!applied.ok) {
-      return fail(state, applied.detail, note);
+      return fail(state, applied.detail);
     }
     note(undefined);
     return { state: applied.state };
@@ -196,7 +212,7 @@ async function fillItem(
 
   const applied = apply(commandFor(id, { reason: "detail pass failed", attempt: 2, failures, skipped }));
   if (!applied.ok) {
-    return fail(state, applied.detail, note);
+    return fail(state, applied.detail);
   }
   note(live);
   return { state: applied.state, unresolved: live };
@@ -246,7 +262,7 @@ function readDetail(
       return undefined;
     }
     name = record.name.trim();
-    if (name.length < 1 || name.length > DETAIL_NAME_MAX) {
+    if (name.length > DETAIL_NAME_MAX) {
       return undefined;
     }
   }
@@ -266,8 +282,36 @@ function readDetail(
   return { ...(name !== undefined ? { name } : {}), ...(description !== undefined ? { description } : {}) };
 }
 
-function descriptionOf(state: WorldState, id: string): string {
-  return state.maps[id]?.description ?? state.entities[id]?.description ?? "";
+/** Blank, an id prefix, or any campaign id (equal, or contained in the name). */
+function rejectedName(state: WorldState, name: string): boolean {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("map_") || lower.includes("ent_")) {
+    return true;
+  }
+  const ids = [...Object.keys(state.maps), ...Object.keys(state.entities)];
+  for (const id of ids) {
+    if (id.length === 0) {
+      continue;
+    }
+    if (lower === id.toLowerCase() || trimmed.includes(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function writtenSummary(state: WorldState, id: string): { name?: string; description?: string } {
+  const record = state.maps[id] ?? state.entities[id];
+  const name = record?.name.trim() ?? "";
+  const description = record?.description ?? "";
+  return {
+    ...(name ? { name } : {}),
+    ...(description.trim().length > 0 ? { description } : {}),
+  };
 }
 
 async function ask(port: ModelPort, call: ModelCall): Promise<ModelResult> {
@@ -279,11 +323,6 @@ async function ask(port: ModelPort, call: ModelCall): Promise<ModelResult> {
   }
 }
 
-function fail(
-  state: WorldState,
-  detail: string,
-  note: (detail: string | undefined) => void,
-): { state: WorldState; unresolved: string } {
-  note(detail);
+function fail(state: WorldState, detail: string): { state: WorldState; unresolved: string } {
   return { state, unresolved: detail };
 }

@@ -134,7 +134,7 @@ function sample(kind: Command["kind"]): Command {
     case "linkWorld":
       return { kind };
     case "addLink":
-      return { kind, sourceId: "ent_other", type: "parent", targetId: "world", reason: "placed", placement: true };
+      return { kind, sourceId: "ent_other", type: "home", targetId: "world", reason: "lives here" };
     case "flagLink":
       return { kind, id: "ent_other", flag: "noCandidate", reason: "none" };
     case "detailItem":

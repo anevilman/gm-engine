@@ -1,6 +1,7 @@
 import type { WorldState } from "@gm-engine/core";
 import { renderFields, yamlScalar } from "../prompt/yaml.ts";
 import type { CandidateView } from "./candidates.ts";
+import { relationTypes } from "./rules.ts";
 
 const PLACEMENT_SYSTEM = [
   "You choose a parent map for one existing loose place or creature.",
@@ -45,6 +46,7 @@ export function placementSchema(ids: readonly string[]): Record<string, unknown>
 }
 
 export function relationSchema(types: readonly string[], ids: readonly string[]): Record<string, unknown> {
+  const linkTypes = relationTypes(types);
   return {
     type: "object",
     additionalProperties: false,
@@ -58,7 +60,7 @@ export function relationSchema(types: readonly string[], ids: readonly string[])
           additionalProperties: false,
           required: ["type", "targetId", "reason"],
           properties: {
-            type: { type: "string", enum: [...types] },
+            type: { type: "string", enum: linkTypes },
             targetId: { type: "string", enum: [...ids] },
             reason: { type: "string", maxLength: 200 },
           },

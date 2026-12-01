@@ -354,11 +354,17 @@ export const CreateWorldCommandSchema = z
 
 export const LinkWorldCommandSchema = z.object({ kind: z.literal("linkWorld") }).strict();
 
+const LinkTypeSchema = z
+  .string()
+  .min(1)
+  .max(40)
+  .refine((value) => value !== "parent", { message: "parent is not a link type" });
+
 export const AddLinkCommandSchema = z
   .object({
     kind: z.literal("addLink"),
     sourceId: IdSchema,
-    type: z.string().min(1).max(40),
+    type: LinkTypeSchema.optional(),
     targetId: IdSchema,
     reason: z.string().min(1).max(200),
     model: z.string().min(1).max(200).optional(),

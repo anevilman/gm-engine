@@ -192,7 +192,7 @@ describe("parseSlash", () => {
       runGenerator: { generatorId: "fixture.pocket" },
       createWorld: { generatorId: "world.classic-fantasy", seed: "seed" },
       linkWorld: {},
-      addLink: { sourceId: "ent_f", type: "parent", targetId: "world", reason: "placed" },
+      addLink: { sourceId: "ent_f", type: "home", targetId: "world", reason: "lives here" },
       flagLink: { id: "ent_f", flag: "noCandidate", reason: "none" },
       detailItem: { id: "ent_f" },
       fillDetails: { id: "ent_f", reason: "detail pass" },

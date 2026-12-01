@@ -77,7 +77,7 @@ Import from a Foundry tree (not CI): `bun run --filter @gm-engine/content import
 
 **Add a server route.** Read routes go in `packages/server/src/handler.ts` and return JSON. A write is a command through `store.apply`, not a side path. Stamp `actor: {kind:"gm"}`. Cover it from `packages/server/src/*.test.ts` with `--data-dir`. Linking and detail progress stay in `model-jobs.ts`.
 
-**Bump the schema.** Change `SCHEMA_VERSION` in `packages/core/src/types.ts` only when stored shape changes. Do not add a migration. Opening an older file is HTTP 409 `{ ok:false, reason:"unsupportedSchema", found, supported }` (including `/ws` before upgrade). Update tests that assert the number. Trace, the debug toggle, and refactors do not bump it. It is 17.
+**Bump the schema.** Change `SCHEMA_VERSION` in `packages/core/src/types.ts` only when stored shape changes. Do not add a migration. Opening an older file is HTTP 409 `{ ok:false, reason:"unsupportedSchema", found, supported }` (including `/ws` before upgrade). Update tests that assert the number. Trace, the debug toggle, and refactors do not bump it. It is 18.
 
 **Adding a kind.** `<kind>.step.ts` / `.command.ts` / `.hook.ts` / `.activity.ts`, `<op>.beforeop.ts`, or `<name>.placeholder.ts` anywhere under `packages/core/src` except `__fixtures__`. `export default define*`. Add the kind to its union and const array when TS requires it. Then `bun run gen:registry`. `buildRegistry` throws on a duplicate (it names both files), a missing handler, an unknown kind, or a case-only command collision. A command with no permissions row fails the matrix test.
 

@@ -88,7 +88,6 @@ describe("linking commands", () => {
       {
         kind: "addLink",
         sourceId: "ent_fac",
-        type: "parent",
         targetId: "map_reg",
         reason: "works the downs",
         placement: true,
@@ -101,7 +100,16 @@ describe("linking commands", () => {
     expect(state.entities["ent_fac"]?.unplaced).toBeUndefined();
     expect(state.entities["ent_fac"]?.location).toEqual({ kind: "map", mapId: "map_reg" });
     expect(state.entities["ent_fac"]?.linkReview?.reason).toBe("works the downs");
-    expect(state.links.map((link) => link.type)).toEqual(["parent"]);
+    expect(state.links).toEqual([]);
+    const rejectedParent = execute(
+      state,
+      env({ kind: "addLink", sourceId: "ent_fac", type: "parent", targetId: "map_reg", reason: "nested" }, "no-parent"),
+    );
+    expect(rejectedParent.ok).toBe(false);
+    if (!rejectedParent.ok) {
+      expect(rejectedParent.reason).toBe("schema");
+      expect(rejectedParent.detail).toContain("parent");
+    }
 
     const territory = must(
       state,
@@ -110,7 +118,7 @@ describe("linking commands", () => {
     );
     state = territory.state;
     events.push(...territory.events);
-    expect(state.links[1]).toMatchObject({ type: "territory", targetId: "map_reg", reason: "holds the downs", fallback: true });
+    expect(state.links[0]).toMatchObject({ type: "territory", targetId: "map_reg", reason: "holds the downs", fallback: true });
     expect(state.entities["ent_fac"]?.location).toEqual({ kind: "map", mapId: "map_reg" });
 
     const flagged = must(state, { kind: "flagLink", id: "map_stone", flag: "noCandidate", reason: "no candidate" }, "flag");

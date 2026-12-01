@@ -12,7 +12,7 @@ import {
   trimCandidateIds,
 } from "./candidates.ts";
 import { placementMessages, placementSchema, relationMessages, relationSchema } from "./prompt.ts";
-import { rulesForTags, type LinkRule } from "./rules.ts";
+import { relationTypes, rulesForTags, type LinkRule } from "./rules.ts";
 
 export interface LinkProgress {
   running: boolean;
@@ -39,6 +39,7 @@ const FALLBACK_REASON = "seeded fallback";
  * unresolved and cleared once a later try or the seeded fallback is applied.
  * An earlier item that is still unresolved keeps its error.
  * A relationship whose source and target are already linked is not added.
+ * A model link of type `parent` is dropped. Parentage is a map id or a location.
  */
 export async function runLinkingPass(args: {
   state: WorldState;
@@ -156,7 +157,7 @@ async function placeItem(
   const map = state.maps[id];
   const command: Command = map
     ? { kind: "moveMap", mapId: id, newParent: parentId, reason, ...logged }
-    : { kind: "addLink", sourceId: id, type: "parent", targetId: parentId, reason, placement: true, ...logged };
+    : { kind: "addLink", sourceId: id, targetId: parentId, reason, placement: true, ...logged };
   const applied = apply(command);
   if (!applied.ok) {
     return noteFail(state, rng, applied.detail, note);
@@ -182,6 +183,9 @@ async function linkItem(
   const byType = new Map<string, string[]>();
   const typesById = new Map<string, string[]>();
   for (const rule of rules) {
+    if (rule.type === "parent") {
+      continue;
+    }
     const open = targetsForRule(state, id, rule).filter((target) => !taken.has(target));
     const trimmed = trimCandidateIds(rng, open, CANDIDATE_LIMIT);
     rng = trimmed.rng;
@@ -197,7 +201,7 @@ async function linkItem(
       typesById.set(target, list);
     }
   }
-  const types = [...byType.keys()];
+  const types = relationTypes([...byType.keys()]);
   const ids = [...typesById.keys()].sort();
   if (types.length === 0 || ids.length === 0) {
     return { state, rng };
@@ -224,7 +228,7 @@ async function linkItem(
   const logged = loggedDecision(model, attempt, fallback, decision.failures);
   let wrote = false;
   for (const link of links) {
-    if (taken.has(link.targetId)) {
+    if (link.type === "parent" || taken.has(link.targetId)) {
       continue;
     }
     const applied = apply({
@@ -261,15 +265,30 @@ function readParent(json: unknown, ids: readonly string[], schema: Record<string
   return { parentId, reason };
 }
 
+function withoutParentLinks(json: unknown): unknown {
+  if (!json || typeof json !== "object") {
+    return json;
+  }
+  const raw = (json as { links?: unknown }).links;
+  if (!Array.isArray(raw)) {
+    return json;
+  }
+  return {
+    ...(json as Record<string, unknown>),
+    links: raw.filter((item) => !item || typeof item !== "object" || (item as { type?: unknown }).type !== "parent"),
+  };
+}
+
 function readLinks(
   json: unknown,
   byType: ReadonlyMap<string, readonly string[]>,
   schema: Record<string, unknown>,
 ): { type: string; targetId: string; reason: string }[] | undefined {
-  if (!matchesJsonSchema(schema, json) || !json || typeof json !== "object") {
+  const cleaned = withoutParentLinks(json);
+  if (!matchesJsonSchema(schema, cleaned) || !cleaned || typeof cleaned !== "object") {
     return undefined;
   }
-  const raw = (json as { links?: unknown }).links;
+  const raw = (cleaned as { links?: unknown }).links;
   if (!Array.isArray(raw) || raw.length > 3) {
     return undefined;
   }
@@ -283,6 +302,9 @@ function readLinks(
     const reason = (item as { reason?: unknown }).reason;
     if (typeof type !== "string" || typeof targetId !== "string" || typeof reason !== "string") {
       return undefined;
+    }
+    if (type === "parent") {
+      continue;
     }
     const allowed = byType.get(type);
     if (!allowed || !allowed.includes(targetId) || reason.length === 0 || reason.length > 200) {

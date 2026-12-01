@@ -20,6 +20,9 @@ export default defineCommand({
   run: (ctx) =>
     runPatches(ctx, (writer) => {
       const command = ctx.command;
+      if (command.type === "parent") {
+        return reject("invariant", "parent is not a link type");
+      }
       const source = ctx.state.entities[command.sourceId];
       if (!source || source.kind === "activity") {
         return reject("unknownRef", `unknown entity ${command.sourceId}`);
@@ -48,6 +51,14 @@ export default defineCommand({
             failures: command.failures,
           }),
         );
+        const perceiverMapIds = [command.targetId];
+        if (source.location.kind === "map") {
+          perceiverMapIds.push(source.location.mapId);
+        }
+        return { perceiverMapIds, type: "addLink", payload: command };
+      }
+      if (!command.type) {
+        return reject("schema", "type is required");
       }
       const id = `link_${ctx.env.cmdId}`;
       const link = {

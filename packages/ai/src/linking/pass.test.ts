@@ -174,8 +174,7 @@ describe("linking pass", () => {
     expect(result.state.entities["ent_fac"]?.unplaced).toBeUndefined();
     expect(result.state.entities["ent_npc"]?.unplaced).toBeUndefined();
     const types = result.state.links.map((link) => `${link.sourceId}:${link.type}`);
-    expect(types).toContain("ent_fac:parent");
-    expect(types).toContain("ent_npc:parent");
+    expect(types.some((type) => type.endsWith(":parent"))).toBe(false);
     expect(types.some((type) => type.startsWith("ent_fac:territory") || type.startsWith("ent_fac:control") || type.startsWith("ent_fac:rivalry"))).toBe(true);
     expect(types).toContain("ent_npc:home");
     expect(calls.n).toBeGreaterThan(0);
@@ -350,9 +349,14 @@ describe("linking pass", () => {
     }
   });
 
-  test("a relationship that repeats the placement target is not added", async () => {
+  test("a model link of type parent is dropped and is not a failed try", async () => {
     let state = initialWorldState("camp", "Lands");
     state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
+    state = step(
+      state,
+      { kind: "createMap", parentMapId: "world", name: "Town", mapKind: "settlement", generationTags: ["settlement"] },
+      "town",
+    );
     state = step(
       state,
       {
@@ -364,27 +368,45 @@ describe("linking pass", () => {
       "fac",
     );
     state = markLoose(state, "ent_fac", ["region"]);
-    let linkCalls = 0;
+    let live = state;
     const result = await runLinkingPass({
       state,
       port: {
         async complete(call) {
           if (call.schemaName === "links") {
-            linkCalls += 1;
-            return { ok: true, json: { links: [{ type: "territory", targetId: "map_reg", reason: "same place" }] }, model: "fake", attempt: 1 };
+            expect(enumAt(call.schema, ["properties", "links", "items", "properties", "type"])).not.toContain("parent");
+            return {
+              ok: true,
+              json: {
+                links: [
+                  { type: "parent", targetId: "map_reg", reason: "nested under the downs" },
+                  { type: "territory", targetId: "map_town", reason: "holds the town" },
+                ],
+              },
+              model: "fake",
+              attempt: 1,
+            };
           }
           const ids = enumAt(call.schema, ["properties", "parentId"]);
           return { ok: true, json: { parentId: ids[0], reason: "placed" }, model: "fake", attempt: 1 };
         },
       },
-      apply: (command) => applyOn(state, command),
+      apply: (command) => {
+        const applied = applyOn(live, command);
+        if (applied.ok) {
+          live = applied.state;
+        }
+        return applied;
+      },
     });
-    expect(linkCalls).toBe(0);
-    expect(result.state.links.map((link) => link.type)).toEqual(["parent"]);
-    expect(result.state.links[0]).toMatchObject({ sourceId: "ent_fac", targetId: "map_reg" });
+    expect(result.error).toBeUndefined();
+    expect(result.state.entities["ent_fac"]?.location).toEqual({ kind: "map", mapId: "map_reg" });
+    expect(result.state.links.map((link) => link.type)).toEqual(["territory"]);
+    expect(result.state.links[0]).toMatchObject({ sourceId: "ent_fac", targetId: "map_town", model: "fake", reason: "holds the town" });
+    expect(result.state.links[0]?.fallback).toBeUndefined();
   });
 
-  test("a relationship fallback records failed tries and does not repeat the placement target", async () => {
+  test("a relationship fallback records failed tries and does not store a parent link", async () => {
     let state = initialWorldState("camp", "Lands");
     state = step(state, { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", generationTags: ["region"] }, "reg");
     state = step(
@@ -423,8 +445,11 @@ describe("linking pass", () => {
       },
     });
     const rows = result.state.links.filter((link) => link.sourceId === "ent_fac");
-    expect(rows.map((link) => `${link.type}:${link.targetId}`)).toEqual(["parent:map_reg", "territory:map_town"]);
-    expect(rows[1]).toMatchObject({
+    expect(rows.map((link) => link.type)).toEqual(["territory"]);
+    const targetId = rows[0]?.targetId;
+    expect(targetId === "map_reg" || targetId === "map_town").toBe(true);
+    expect(result.state.entities["ent_fac"]?.location).toEqual({ kind: "map", mapId: "map_reg" });
+    expect(rows[0]).toMatchObject({
       fallback: true,
       failures: [
         { attempt: 1, kind: "empty" },

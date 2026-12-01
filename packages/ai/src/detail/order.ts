@@ -100,7 +100,7 @@ export function placedEntities(state: WorldState, mapId: string): Entity[] {
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** Map this item hangs from. Unplaced entities prefer a `parent` link. */
+/** Map this item hangs from. An entity uses its location. */
 export function hostMapId(state: WorldState, id: string): string | undefined {
   const map = state.maps[id];
   if (map) {
@@ -109,12 +109,6 @@ export function hostMapId(state: WorldState, id: string): string | undefined {
   const entity = state.entities[id];
   if (!entity || entity.kind === "activity") {
     return undefined;
-  }
-  if (entity.unplaced) {
-    const link = (state.links ?? []).find((row) => row.sourceId === id && row.type === "parent" && state.maps[row.targetId]);
-    if (link) {
-      return link.targetId;
-    }
   }
   if (entity.location.kind === "map") {
     return entity.location.mapId;

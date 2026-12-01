@@ -128,7 +128,7 @@ export interface LinkReview {
   failures?: LinkFailure[];
 }
 
-/** A logged relationship or entity placement. `type: "parent"` places the entity on a map. */
+/** A logged relationship. A map's parent is `parentMapId`. An entity's place is `location`. */
 export interface WorldLink {
   id: string;
   sourceId: EntityId;
@@ -739,7 +739,7 @@ export interface WorldState {
   pending: CampaignPending | null;
   /** Quota and unique flags from generator runs. Empty when nothing was flagged. */
   generationFlags: GenerationFlag[];
-  /** Relationship and entity-placement links. Empty until the linking pass or `addLink`. */
+  /** Relationship links. Empty until `addLink`. Placement does not add a row. */
   links: WorldLink[];
 }
 
@@ -903,14 +903,18 @@ export type Command =
   | {
       kind: "addLink";
       sourceId: EntityId;
-      type: string;
+      /**
+       * Relationship type. Required unless `placement` is true.
+       * `parent` is rejected: parentage is a map or entity id, not a link.
+       */
+      type?: string;
       targetId: string;
       reason: string;
       fallback?: boolean;
       model?: string;
       attempt?: number;
       failures?: LinkFailure[];
-      /** When true, move the entity onto `targetId` (a map) and clear `unplaced`. */
+      /** When true, move the entity onto `targetId` (a map) and clear `unplaced`. Does not append a link. */
       placement?: boolean;
     }
   | {
@@ -959,7 +963,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [

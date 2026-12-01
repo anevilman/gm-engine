@@ -2,6 +2,7 @@ import {
   collidingNames,
   narrativeLocks,
   notesLint,
+  rejectedDetailName,
   skipReason,
   skippedNarrativeFields,
   type Command,
@@ -38,8 +39,9 @@ export type DetailApply = (command: Command) => { ok: true; state: WorldState } 
  * The item calls `complete()` at most twice. `complete()` retries once on empty
  * or invalid content and does not retry a timeout or a transport failure, so one
  * item sends at most four model requests. That cap stays.
- * A stat-like number or a blank or id-like name is a failed try. The try after an
- * id-like name says the name must be a short proper noun, never an id.
+ * A stat-like number or a blank or id-pattern name is a failed try. The try after an
+ * id-pattern name says the name must be a short proper noun, never an id.
+ * `rejectedDetailName` is that check: a `map_` or `ent_` prefix token, or a full id match.
  * A name collision is retried once with those names added to `taken_names`.
  * A second collision leaves the name blank and sets `flag: "nameCollision"`.
  * The pass does not invent a name in code and does not truncate a description.
@@ -147,7 +149,7 @@ async function fillItem(
       note(live);
       continue;
     }
-    if (parsed.name !== undefined && rejectedName(state, parsed.name)) {
+    if (parsed.name !== undefined && rejectedDetailName(state, parsed.name)) {
       failures.push({ attempt: tryN, kind: "name" });
       nameNote = true;
       live = `name: ${DETAIL_NAME_RETRY}`;
@@ -280,28 +282,6 @@ function readDetail(
     return undefined;
   }
   return { ...(name !== undefined ? { name } : {}), ...(description !== undefined ? { description } : {}) };
-}
-
-/** Blank, an id prefix, or any campaign id (equal, or contained in the name). */
-function rejectedName(state: WorldState, name: string): boolean {
-  const trimmed = name.trim();
-  if (trimmed.length === 0) {
-    return true;
-  }
-  const lower = trimmed.toLowerCase();
-  if (lower.includes("map_") || lower.includes("ent_")) {
-    return true;
-  }
-  const ids = [...Object.keys(state.maps), ...Object.keys(state.entities)];
-  for (const id of ids) {
-    if (id.length === 0) {
-      continue;
-    }
-    if (lower === id.toLowerCase() || trimmed.includes(id)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function writtenSummary(state: WorldState, id: string): { name?: string; description?: string } {

@@ -116,3 +116,29 @@ export function collidingNames(state: WorldState, id: string, name: string): str
 export function nameCollides(state: WorldState, id: string, name: string): boolean {
   return collidingNames(state, id, name).length > 0;
 }
+
+/**
+ * A proposed detail name the pass must not keep.
+ * Blank after trim, or a real id pattern:
+ * `map_` or `ent_` as a prefix token (case-insensitive; at the start of the
+ * name or after a non-alphanumeric), or a full match of any map or entity id
+ * (case-insensitive after trim).
+ * A longer name that only contains an id is allowed (`Underworld` when an id is `world`).
+ * The detail pass and `fillDetails` both call this.
+ */
+export function rejectedDetailName(state: WorldState, name: string): boolean {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  if (/(?:^|[^A-Za-z0-9])(?:map_|ent_)/i.test(trimmed)) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  for (const id of [...Object.keys(state.maps), ...Object.keys(state.entities)]) {
+    if (id.length > 0 && id.toLowerCase() === lower) {
+      return true;
+    }
+  }
+  return false;
+}

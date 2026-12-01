@@ -1,4 +1,4 @@
-import { collidingNames, narrativeLocks, skippedNarrativeFields } from "../narrative.ts";
+import { collidingNames, narrativeLocks, rejectedDetailName, skippedNarrativeFields } from "../narrative.ts";
 import { notesLint } from "../notes-lint.ts";
 import { reject, runPatches } from "../runtime.ts";
 import { validateEntity, validateMapNode } from "../state.ts";
@@ -12,6 +12,8 @@ const DESCRIPTION_MAX = 800;
  * Validated write to narrative fields only (`name`, `description`).
  * Pinned and GM-written fields are left as they are and noted on `detailReview`.
  * A colliding name is rejected. A stat-like number is rejected.
+ * A blank name, an id-prefix token, or a name equal to a campaign id is rejected
+ * by `rejectedDetailName`. A name that only contains an id is allowed.
  * A description may replace existing text. It is never truncated.
  * The model never writes state except through this command.
  */
@@ -47,6 +49,9 @@ export default defineCommand({
         const name = command.name.trim();
         if (name.length < 1 || name.length > NAME_MAX) {
           return reject("schema", "name must be 1 to 60 characters");
+        }
+        if (rejectedDetailName(ctx.state, name)) {
+          return reject("invariant", "name must be a short proper noun, never an id");
         }
         const lint = notesLint(name);
         if (lint.length > 0) {

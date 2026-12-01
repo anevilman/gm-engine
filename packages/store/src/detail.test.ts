@@ -75,6 +75,9 @@ describe("detail projection", () => {
       expect(reopened.getState().maps["map_reg"]?.detailReview).toBeUndefined();
       expect(reopened.eventsAfter(0).some((event) => event.command.type === "detailItem")).toBe(false);
       expect(reopened.eventsAfter(0).some((event) => event.command.type === "fillDetails")).toBe(false);
+      expect(canonicalJson(reopened.rebuild())).toBe(canonicalJson(reopened.getState()));
+      expect(reopened.apply(player({ kind: "rewind", toSeq: 0 }, "rewind")).ok).toBe(true);
+      expect(reopened.eventsAfter(0)).toEqual([]);
       reopened.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

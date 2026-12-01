@@ -287,6 +287,47 @@ describe("world tree", () => {
     expect(done).toContain("Redetail");
     expect(done).toContain("Millbrook — A quiet mill town.");
   });
+
+  test("Detail, Redetail, and Detailing... are the three button states", () => {
+    const world = sample();
+    const hamlet = world.maps["hamlet"];
+    const region = world.maps["region"];
+    if (hamlet) {
+      hamlet.detailReview = { reason: "detail pass" };
+    }
+    if (region) {
+      region.detailReview = { reason: "detail pass" };
+    }
+    const idle = renderToString(
+      <WorldPanel
+        world={world}
+        generators={[]}
+        labels={{}}
+        onCreate={() => {}}
+        onLookup={() => {}}
+        onDetailItem={() => {}}
+        selectedKey="hamlet"
+      />,
+    );
+    expect(idle).toContain(">Detail<");
+    expect(idle).toContain(">Redetail<");
+    expect(idle).not.toContain(">Detailing...<");
+    const busy = renderToString(
+      <WorldPanel
+        world={world}
+        generators={[]}
+        labels={{}}
+        onCreate={() => {}}
+        onLookup={() => {}}
+        onDetailItem={() => {}}
+        detailItem={{ running: true, id: "hamlet" }}
+        selectedKey="region"
+      />,
+    );
+    expect(busy).toContain(">Detailing...<");
+    expect(busy).toContain(">Detail<");
+    expect(busy).toContain(">Redetail<");
+  });
 });
 
 function flatten(nodes: WorldTreeNode[]): { key: string; name: string; flags?: string[]; detail?: string }[] {

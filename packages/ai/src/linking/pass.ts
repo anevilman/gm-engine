@@ -1,7 +1,8 @@
 import type { Command, LinkFailure, RngState, WorldState } from "@gm-engine/core";
 import { int } from "@gm-engine/core";
+import { askModel } from "../ports/ask.ts";
 import { matchesJsonSchema } from "../ports/schema.ts";
-import type { ModelCall, ModelPort, ModelResult } from "../ports/types.ts";
+import type { ModelCall, ModelPort } from "../ports/types.ts";
 import {
   CANDIDATE_LIMIT,
   candidateViews,
@@ -309,7 +310,7 @@ async function decide<T>(
 ): Promise<Choice<T>> {
   const failures: LinkFailure[] = [];
   for (let tryN = 1; tryN <= 2; tryN += 1) {
-    const result = await ask(port, call);
+    const result = await askModel(port, call);
     const parsed = result.ok ? read(result.json) : undefined;
     if (result.ok && parsed !== undefined) {
       return { value: parsed, model: result.model, attempt: Math.max(tryN, result.attempt), failures };
@@ -342,15 +343,6 @@ function linkedTargets(state: WorldState, sourceId: string): Set<string> {
     }
   }
   return taken;
-}
-
-async function ask(port: ModelPort, call: ModelCall): Promise<ModelResult> {
-  try {
-    return await port.complete(call);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "request failed";
-    return { ok: false, code: "transport", detail, attempt: 1 };
-  }
 }
 
 function pickId(rng: RngState, ids: readonly string[]): { id: string; rng: RngState } {

@@ -6,7 +6,7 @@ An AI game master for a tabletop RPG. Rules come from ORC-licensed Remaster cont
 - Phase 1 is player-driven with no AI: maps, chat with inline dice, a sidebar, one combat. Phase 2 adds the AI layers using the same commands.
 - It ships as a single Bun-compiled binary (Windows x64 first) that serves the UI on localhost.
 
-**Status: M4.2 UI + `legalCommands`.** Maps, freeform entities, chat, overrides, undo, and rewind go through commands into one SQLite file per campaign. The compiled binary serves the play UI at `/` and the debug page at `/debug`. See [PLAN.md](PLAN.md) for the design and [AGENTS.md](AGENTS.md) for contributor and agent rules.
+**Status: M13** (history and the calendar). M0–M9, M11, and M12 are done. M10 is not started. Maps, entities, chat, combat, generators, linking, and the detail pass go through commands into one SQLite file per campaign. The compiled binary serves the play UI at `/` and the debug page at `/debug`. See [PLAN.md](PLAN.md) for the design and [AGENTS.md](AGENTS.md) for the agent map.
 
 ## Develop
 

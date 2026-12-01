@@ -9,8 +9,9 @@ import {
   type DetailFailure,
   type WorldState,
 } from "@gm-engine/core";
+import { askModel } from "../ports/ask.ts";
 import { matchesJsonSchema } from "../ports/schema.ts";
-import type { ModelCall, ModelPort, ModelResult } from "../ports/types.ts";
+import type { ModelCall, ModelPort } from "../ports/types.ts";
 import {
   ANCESTOR_TOKEN_BUDGET,
   DETAIL_DESCRIPTION_MAX,
@@ -135,7 +136,7 @@ async function fillItem(
       schemaName: "detail",
       temperature: 0.3,
     };
-    const result = await ask(port, call);
+    const result = await askModel(port, call);
     if (!result.ok) {
       failures.push({ attempt: tryN, kind: result.code });
       live = `${result.code}: ${result.detail}`;
@@ -292,15 +293,6 @@ function writtenSummary(state: WorldState, id: string): { name?: string; descrip
     ...(name ? { name } : {}),
     ...(description.trim().length > 0 ? { description } : {}),
   };
-}
-
-async function ask(port: ModelPort, call: ModelCall): Promise<ModelResult> {
-  try {
-    return await port.complete(call);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "request failed";
-    return { ok: false, code: "transport", detail, attempt: 1 };
-  }
 }
 
 function fail(state: WorldState, detail: string): { state: WorldState; unresolved: string } {

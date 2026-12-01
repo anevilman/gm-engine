@@ -1,3 +1,5 @@
+import { errorText, isTimeout, timeoutError } from "./fetch-error.ts";
+import { firstChatCapable, firstLoadedChat, readModelList, type FetchLike } from "./model-list.ts";
 import { matchesJsonSchema } from "./schema.ts";
 import type { LmStudioConfig, ModelCall, ModelPort, ModelResult } from "./types.ts";
 
@@ -25,12 +27,10 @@ export function lmStudioConfig(env: Record<string, string | undefined>): LmStudi
   };
 }
 
-type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
-
 /**
  * OpenAI-compatible chat completions on LM Studio.
  * One item can cause up to four POSTs: this adapter retries once on empty or
- * schema-invalid content, and the linking pass calls `complete()` a second time.
+ * schema-invalid content, and a pass may call `complete()` a second time.
  * A timeout or a transport failure is not retried here.
  * Calls on one adapter run one at a time. Never loads, unloads, or switches models.
  *
@@ -58,7 +58,7 @@ export function createLmStudioPort(config: LmStudioConfig, fetchImpl: FetchLike 
     if (resolvedModel) {
       return resolvedModel;
     }
-    const native = await readModelList("/api/v0/models");
+    const native = await readModelList(fetchImpl, config.baseUrl, config.apiKey, config.timeoutMs, "/api/v0/models");
     if (native.status === "ok") {
       const id = firstLoadedChat(native.rows);
       if (!id) {
@@ -67,7 +67,7 @@ export function createLmStudioPort(config: LmStudioConfig, fetchImpl: FetchLike 
       resolvedModel = id;
       return id;
     }
-    const listed = await readModelList("/v1/models");
+    const listed = await readModelList(fetchImpl, config.baseUrl, config.apiKey, config.timeoutMs, "/v1/models");
     if (listed.status === "timeout") {
       throw timeoutError();
     }
@@ -80,35 +80,6 @@ export function createLmStudioPort(config: LmStudioConfig, fetchImpl: FetchLike 
     }
     resolvedModel = id;
     return id;
-  }
-
-  async function readModelList(path: string): Promise<{ status: "ok"; rows: ListedModel[] } | { status: "miss"; detail: string } | { status: "timeout" }> {
-    let response: Response;
-    try {
-      response = await fetchImpl(`${config.baseUrl}${path}`, {
-        method: "GET",
-        headers: { authorization: `Bearer ${config.apiKey}` },
-        signal: AbortSignal.timeout(config.timeoutMs),
-      });
-    } catch (error) {
-      if (isTimeout(error)) {
-        return { status: "timeout" };
-      }
-      return { status: "miss", detail: errorText(error) };
-    }
-    if (!response.ok) {
-      return { status: "miss", detail: String(response.status) };
-    }
-    try {
-      const body = (await response.json()) as { data?: unknown };
-      if (!Array.isArray(body.data)) {
-        return { status: "miss", detail: "bad model list" };
-      }
-      const rows = body.data.filter((row): row is ListedModel => !!row && typeof row === "object");
-      return { status: "ok", rows };
-    } catch (error) {
-      return { status: "miss", detail: errorText(error) };
-    }
   }
 
   async function once(call: ModelCall, model: string): Promise<{ kind: "ok"; json: unknown } | { kind: "empty" } | { kind: "invalid"; detail: string } | { kind: "timeout" } | { kind: "transport"; detail: string }> {
@@ -200,48 +171,6 @@ export function createLmStudioPort(config: LmStudioConfig, fetchImpl: FetchLike 
   };
 }
 
-interface ListedModel {
-  id?: unknown;
-  type?: unknown;
-  state?: unknown;
-}
-
-function modelIdOf(row: ListedModel): string | undefined {
-  return typeof row.id === "string" && row.id.length > 0 ? row.id : undefined;
-}
-
-function isEmbedding(row: ListedModel): boolean {
-  return row.type === "embedding" || row.type === "embeddings";
-}
-
-/** First loaded `llm` or `vlm`. Embedding rows and anything not loaded are skipped. */
-function firstLoadedChat(rows: readonly ListedModel[]): string | undefined {
-  for (const row of rows) {
-    const id = modelIdOf(row);
-    if (id && row.state === "loaded" && (row.type === "llm" || row.type === "vlm")) {
-      return id;
-    }
-  }
-  return undefined;
-}
-
-/** First id that is not an embedding. Rows with no type count as chat-capable. */
-function firstChatCapable(rows: readonly ListedModel[]): string | undefined {
-  for (const row of rows) {
-    const id = modelIdOf(row);
-    if (id && !isEmbedding(row)) {
-      return id;
-    }
-  }
-  return undefined;
-}
-
-function timeoutError(): Error {
-  const error = new Error("timed out");
-  error.name = "TimeoutError";
-  return error;
-}
-
 function readContent(body: unknown): string | undefined {
   if (!body || typeof body !== "object") {
     return undefined;
@@ -256,19 +185,4 @@ function readContent(body: unknown): string | undefined {
     return content;
   }
   return undefined;
-}
-
-function isTimeout(error: unknown): boolean {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-  const name = (error as { name?: string }).name;
-  return name === "TimeoutError" || name === "AbortError";
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return "request failed";
 }

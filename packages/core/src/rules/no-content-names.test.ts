@@ -10,7 +10,8 @@ import { describe, expect, test } from "bun:test";
  * The allowlist is empty. Participation is a `tag` hook read by `hasTag`.
  * Chat lines for knock out and dying are the step's `line` param.
  * `rules/core`, activity files, condition steps (`die`, `knockOut`, `startDying`),
- * tests, and fixtures are outside this scan. The quick bar is inside it:
+ * tests, and fixtures are outside this scan. The quick bar
+ * (`packages/web/src/components/BottomBar.tsx`) is inside it:
  * its labels come from `legalCommands`, and the activity kinds it still names
  * are the dedicated controls (strike, stride, step, crawl, stand, power attack, end turn).
  */
@@ -64,6 +65,9 @@ function scannedFiles(): string[] {
     "packages/core/src/trace.ts",
     "packages/core/src/protocol.ts",
     "packages/core/src/rules/runner.ts",
+    "packages/core/src/rules/runner-ops.ts",
+    "packages/core/src/rules/runner-types.ts",
+    "packages/core/src/rules/process-entry.ts",
     "packages/core/src/rules/hooks.ts",
     "packages/core/src/rules/effects.ts",
     "packages/core/src/rules/effective.ts",
@@ -80,6 +84,8 @@ function scannedFiles(): string[] {
     "packages/web/src/creature.ts",
     "packages/web/src/projection.ts",
     "packages/web/src/App.tsx",
+    "packages/web/src/components/BottomBar.tsx",
+    "packages/web/src/components/SelectedPanel.tsx",
   ];
   return [
     ...listed,

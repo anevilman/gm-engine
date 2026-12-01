@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { runDetailItem, runLinkingPass, type DetailItemStatus, type ModelPort } from "@gm-engine/ai";
+import type { ModelPort } from "@gm-engine/ai";
 import {
   ACTIVITY_KINDS,
   effective,
@@ -17,45 +17,16 @@ import {
 } from "@gm-engine/core";
 import type { Command } from "@gm-engine/core";
 import type { ServerWebSocket } from "bun";
+import { bundledAssetResponse } from "./bundled-assets.ts";
 import { createHub, type WsData } from "./hub.ts";
-import cellarJpgPath from "../../web/assets/placeholder-battlemap-cellar.jpg" with { type: "file" };
-import icon192Path from "../../web/assets/icons/icon-192.png" with { type: "file" };
-import icon512Path from "../../web/assets/icons/icon-512.png" with { type: "file" };
-import iconMaskablePath from "../../web/assets/icons/icon-maskable-512.png" with { type: "file" };
 import manifestText from "../../web/manifest.webmanifest" with { type: "text" };
+import { createModelJobs } from "./model-jobs.ts";
 import { importedText, renderHomepage } from "./html.ts";
 import { isOriginAllowed, type OriginPolicy } from "./origin.ts";
 import { CampaignRegistry } from "./registry.ts";
 import { UnsupportedSchemaError, type CampaignStore } from "@gm-engine/store";
 import { SERVICE_WORKER_SOURCE } from "../../web/src/sw-routing.ts";
 import { shippedGeneratorCatalog } from "./shipped-generators.ts";
-
-const BUNDLED_ASSETS: Record<string, { path: string; type: string }> = {
-  "/assets/placeholder-battlemap-cellar.jpg": { path: cellarJpgPath, type: "image/jpeg" },
-  "/icons/icon-192.png": { path: icon192Path, type: "image/png" },
-  "/icons/icon-512.png": { path: icon512Path, type: "image/png" },
-  "/icons/icon-maskable-512.png": { path: iconMaskablePath, type: "image/png" },
-};
-
-const bundledBodies = new Map<string, ArrayBuffer>();
-
-async function bundledAssetResponse(pathname: string): Promise<Response | undefined> {
-  const asset = BUNDLED_ASSETS[pathname];
-  if (!asset) {
-    return undefined;
-  }
-  let body = bundledBodies.get(pathname);
-  if (!body) {
-    body = await Bun.file(asset.path).arrayBuffer();
-    bundledBodies.set(pathname, body);
-  }
-  return new Response(body, {
-    headers: {
-      "content-type": asset.type,
-      "cache-control": "public, max-age=31536000, immutable",
-    },
-  });
-}
 
 const CreateCampaignBody = z
   .object({
@@ -96,17 +67,6 @@ export type HandlerOpts = {
   allowedOrigins?: readonly string[];
   /** Live linking calls. Tests inject a fake. Omitted means a port that fails closed and does not fetch. */
   modelPort?: ModelPort;
-};
-
-type PassStatus = { running: boolean; done: number; total: number; error?: string };
-
-type DetailLive = {
-  running: boolean;
-  id?: string;
-  ok?: boolean;
-  error?: string;
-  name?: string;
-  description?: string;
 };
 
 const CLOSED_PORT: ModelPort = {
@@ -165,9 +125,12 @@ export function createApp(opts: HandlerOpts) {
   };
   const debugPage = () => renderHomepage(opts.debugHtml, opts.noticeText);
   const manifestBody = importedText(manifestText);
-  const linking = new Map<string, PassStatus>();
-  const detailing = new Map<string, DetailLive>();
   const modelPort = opts.modelPort ?? CLOSED_PORT;
+  const jobs = createModelJobs({
+    modelPort,
+    publish: (campaignId, message) => hub.publish(campaignId, message),
+    applyEngine,
+  });
 
   function openStore(id: string): CampaignStore | Response {
     try {
@@ -294,12 +257,10 @@ export function createApp(opts: HandlerOpts) {
       return json(store.getState());
     }
     if (req.method === "GET" && route.tail === "/linking") {
-      const status = linking.get(route.id) ?? { running: false, done: 0, total: 0 };
-      return json(status);
+      return json(jobs.linkingStatus(route.id));
     }
     if (req.method === "GET" && route.tail === "/detail-item") {
-      const status = detailing.get(route.id) ?? { running: false };
-      return json(status);
+      return json(jobs.detailStatus(route.id));
     }
     if (req.method === "GET" && route.tail === "/legal") {
       const parsed = LegalQuery.safeParse({ actor: url.searchParams.get("actor") ?? "" });
@@ -371,20 +332,13 @@ export function createApp(opts: HandlerOpts) {
         visibility: "all" as const,
         command: parsed.command,
       };
-      if (parsed.command.kind === "linkWorld" && !claimLink(route.id)) {
-        return json({ ok: false, reason: "invariant", detail: "linking already running" }, 409);
-      }
-      if (parsed.command.kind === "detailItem" && !claimDetail(route.id, parsed.command.id)) {
-        return json({ ok: false, reason: "invariant", detail: "detail already running" }, 409);
+      const busy = jobs.claim(route.id, parsed.command);
+      if (busy) {
+        return json({ ok: false, reason: "invariant", detail: busy }, 409);
       }
       const applied = applyLive(route.id, store, envelope);
       publishCommand(route.id, applied);
-      if (parsed.command.kind === "linkWorld") {
-        beginLink(route.id, store, applied);
-      }
-      if (parsed.command.kind === "detailItem") {
-        beginDetail(route.id, store, applied, parsed.command.id);
-      }
+      jobs.start(route.id, store, applied, parsed.command);
       return json(applied.result, applied.result.ok ? 200 : 400);
     }
     if (req.method === "POST" && route.tail === "/commands") {
@@ -402,20 +356,13 @@ export function createApp(opts: HandlerOpts) {
       if (!parsed.ok) {
         return json({ ok: false, reason: "schema", detail: parsed.detail }, 400);
       }
-      if (parsed.envelope.command.kind === "linkWorld" && !claimLink(route.id)) {
-        return json({ ok: false, reason: "invariant", detail: "linking already running" }, 409);
-      }
-      if (parsed.envelope.command.kind === "detailItem" && !claimDetail(route.id, parsed.envelope.command.id)) {
-        return json({ ok: false, reason: "invariant", detail: "detail already running" }, 409);
+      const busy = jobs.claim(route.id, parsed.envelope.command);
+      if (busy) {
+        return json({ ok: false, reason: "invariant", detail: busy }, 409);
       }
       const applied = applyLive(route.id, store, parsed.envelope);
       publishCommand(route.id, applied);
-      if (parsed.envelope.command.kind === "linkWorld") {
-        beginLink(route.id, store, applied);
-      }
-      if (parsed.envelope.command.kind === "detailItem") {
-        beginDetail(route.id, store, applied, parsed.envelope.command.id);
-      }
+      jobs.start(route.id, store, applied, parsed.envelope.command);
       return json(applied.result, applied.result.ok ? 200 : 400);
     }
     return new Response("Not Found", { status: 404 });
@@ -455,143 +402,6 @@ export function createApp(opts: HandlerOpts) {
     }
     if (applied.trace) {
       hub.publishDebug(campaignId, applied.trace);
-    }
-  }
-
-  function linkWire(status: PassStatus) {
-    return {
-      type: "linking" as const,
-      running: status.running,
-      done: status.done,
-      total: status.total,
-      ...(status.error ? { error: status.error } : {}),
-    };
-  }
-
-  function detailWire(status: DetailLive) {
-    return {
-      type: "detailItem" as const,
-      running: status.running,
-      ...(status.id ? { id: status.id } : {}),
-      ...(status.ok !== undefined ? { ok: status.ok } : {}),
-      ...(status.error ? { error: status.error } : {}),
-      ...(status.name ? { name: status.name } : {}),
-      ...(status.description ? { description: status.description } : {}),
-    };
-  }
-
-  function publishLinking(campaignId: string) {
-    const status = linking.get(campaignId) ?? { running: false, done: 0, total: 0 };
-    hub.publish(campaignId, linkWire(status));
-  }
-
-  function claimLink(campaignId: string): boolean {
-    if (linking.get(campaignId)?.running) {
-      return false;
-    }
-    linking.set(campaignId, { running: true, done: 0, total: 0 });
-    publishLinking(campaignId);
-    return true;
-  }
-
-  function stopLink(campaignId: string, error: string) {
-    const current = linking.get(campaignId) ?? { running: false, done: 0, total: 0 };
-    linking.set(campaignId, { running: false, done: current.done, total: current.total, error });
-    publishLinking(campaignId);
-  }
-
-  function publishDetailing(campaignId: string) {
-    const status = detailing.get(campaignId) ?? { running: false };
-    hub.publish(campaignId, detailWire(status));
-  }
-
-  function claimDetail(campaignId: string, id: string): boolean {
-    if (detailing.get(campaignId)?.running) {
-      return false;
-    }
-    detailing.set(campaignId, { running: true, id });
-    publishDetailing(campaignId);
-    return true;
-  }
-
-  function stopDetail(campaignId: string, error: string) {
-    const current = detailing.get(campaignId) ?? { running: false };
-    detailing.set(campaignId, {
-      running: false,
-      ...(current.id ? { id: current.id } : {}),
-      ok: false,
-      error,
-    });
-    publishDetailing(campaignId);
-  }
-
-  function storeDetail(campaignId: string, status: DetailItemStatus) {
-    detailing.set(campaignId, {
-      running: status.running,
-      id: status.id,
-      ...(status.ok !== undefined ? { ok: status.ok } : {}),
-      ...(status.error ? { error: status.error } : {}),
-      ...(status.name ? { name: status.name } : {}),
-      ...(status.description ? { description: status.description } : {}),
-    });
-    publishDetailing(campaignId);
-  }
-
-  function beginDetail(campaignId: string, store: CampaignStore, applied: { result: ReturnType<CampaignStore["apply"]> }, id: string) {
-    if (!applied.result.ok) {
-      stopDetail(campaignId, applied.result.detail);
-      return;
-    }
-    const seq = applied.result.events[0]?.seq;
-    if (typeof seq !== "number") {
-      stopDetail(campaignId, "detailItem logged no event");
-      return;
-    }
-    void runDetailJob(campaignId, store, seq, id);
-  }
-
-  async function runDetailJob(campaignId: string, store: CampaignStore, causedBy: number, id: string) {
-    try {
-      await runDetailItem({
-        state: store.getState(),
-        id,
-        port: modelPort,
-        apply: (command: Command) => applyEngine(campaignId, store, causedBy, command, "d"),
-        onProgress: (progress) => {
-          storeDetail(campaignId, progress);
-        },
-      });
-    } catch (error) {
-      stopDetail(campaignId, error instanceof Error ? error.message : "detail failed");
-    }
-  }
-
-  function beginLink(campaignId: string, store: CampaignStore, applied: { result: ReturnType<CampaignStore["apply"]> }) {
-    if (!applied.result.ok) {
-      stopLink(campaignId, applied.result.detail);
-      return;
-    }
-    const seq = applied.result.events[0]?.seq;
-    if (typeof seq !== "number") {
-      stopLink(campaignId, "linkWorld logged no event");
-      return;
-    }
-    void runLinkJob(campaignId, store, seq);
-  }
-
-  async function runLinkJob(campaignId: string, store: CampaignStore, causedBy: number) {
-    try {
-      await runLinkingPass({
-        state: store.getState(),
-        port: modelPort,
-        apply: (command: Command) => applyEngine(campaignId, store, causedBy, command, "l"),
-        onProgress: (progress) => {
-          linking.set(campaignId, progress);
-          publishLinking(campaignId);
-        },
-      });
-    } catch (error) {
-      stopLink(campaignId, error instanceof Error ? error.message : "linking failed");
     }
   }
 
@@ -673,22 +483,13 @@ export function createApp(opts: HandlerOpts) {
         );
         return;
       }
-      if (envelope.command.kind === "linkWorld" && !claimLink(ws.data.campaignId)) {
+      const busy = jobs.claim(ws.data.campaignId, envelope.command);
+      if (busy) {
         ws.send(
           JSON.stringify({
             type: "result",
             cmdId: envelope.cmdId,
-            result: { ok: false, reason: "invariant", detail: "linking already running" },
-          }),
-        );
-        return;
-      }
-      if (envelope.command.kind === "detailItem" && !claimDetail(ws.data.campaignId, envelope.command.id)) {
-        ws.send(
-          JSON.stringify({
-            type: "result",
-            cmdId: envelope.cmdId,
-            result: { ok: false, reason: "invariant", detail: "detail already running" },
+            result: { ok: false, reason: "invariant", detail: busy },
           }),
         );
         return;
@@ -697,12 +498,7 @@ export function createApp(opts: HandlerOpts) {
       const result = applied.result;
       ws.send(JSON.stringify({ type: "result", cmdId: envelope.cmdId, result }));
       publishCommand(ws.data.campaignId, applied);
-      if (envelope.command.kind === "linkWorld") {
-        beginLink(ws.data.campaignId, store, applied);
-      }
-      if (envelope.command.kind === "detailItem") {
-        beginDetail(ws.data.campaignId, store, applied, envelope.command.id);
-      }
+      jobs.start(ws.data.campaignId, store, applied, envelope.command);
     },
     close(ws: ServerWebSocket<WsData>) {
       hub.remove(ws);

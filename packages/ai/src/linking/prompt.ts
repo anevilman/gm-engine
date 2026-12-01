@@ -1,4 +1,5 @@
 import type { WorldState } from "@gm-engine/core";
+import { renderFields, yamlScalar } from "../prompt/yaml.ts";
 import type { CandidateView } from "./candidates.ts";
 
 const PLACEMENT_SYSTEM = [
@@ -79,10 +80,7 @@ function userYaml(state: WorldState, item: CandidateView, candidates: CandidateV
   if (candidates.length > 0) {
     lines.push("candidates:");
     for (const candidate of candidates) {
-      const fields = blockFields(candidate);
-      fields.forEach((field, index) => {
-        lines.push(index === 0 ? `  - ${field}` : `    ${field}`);
-      });
+      lines.push(...renderFields(blockFields(candidate), 2));
     }
   }
   return lines.join("\n");
@@ -109,11 +107,4 @@ function blockFields(view: CandidateView): string[] {
     lines.push(`prompt: ${yamlScalar(view.prompt)}`);
   }
   return lines;
-}
-
-function yamlScalar(value: string): string {
-  if (value === "" || /[:#\n[\]{}&*!|>'"%@`,]/.test(value) || value !== value.trim()) {
-    return JSON.stringify(value);
-  }
-  return value;
 }

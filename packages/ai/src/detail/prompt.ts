@@ -1,4 +1,5 @@
 import { mapChildren, type WorldState } from "@gm-engine/core";
+import { renderFields, yamlScalar, yamlText } from "../prompt/yaml.ts";
 import { hostMapId } from "./order.ts";
 
 /**
@@ -210,12 +211,6 @@ function renderAncestor(node: NestedAncestor, dashIndent: number): string[] {
   return lines;
 }
 
-function renderFields(fields: readonly string[], dashIndent: number): string[] {
-  const dash = " ".repeat(dashIndent);
-  const field = " ".repeat(dashIndent + 2);
-  return fields.map((line, index) => (index === 0 ? `${dash}- ${line}` : `${field}${line}`));
-}
-
 function itemFields(state: WorldState, id: string): string[] {
   const map = state.maps[id];
   const entity = state.entities[id];
@@ -419,20 +414,4 @@ export function takenNames(state: WorldState, id: string, extra: readonly string
     names.push(trimmed);
   }
   return names;
-}
-
-/** Prompt lines. Commas and apostrophes are quoted, matching the hand-tuned prompts. */
-function yamlScalar(value: string): string {
-  if (value === "" || /[:#\n[\]{}&*!|>'"%@`,]/.test(value) || value !== value.trim()) {
-    return JSON.stringify(value);
-  }
-  return value;
-}
-
-/** Names and descriptions. Commas and apostrophes stay plain. A colon or quote is quoted. */
-function yamlText(value: string): string {
-  if (value === "" || value !== value.trim() || /[\n:#[\]{}&*!|>"'%@`]/.test(value) || /^[-?]/.test(value)) {
-    return JSON.stringify(value);
-  }
-  return value;
 }

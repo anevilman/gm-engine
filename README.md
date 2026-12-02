@@ -1,29 +1,38 @@
-# gm-engine (codename)
+# gm-engine
 
-An AI game master for a tabletop RPG. Rules come from ORC-licensed Remaster content, imported from the Foundry VTT system data (ORC-licensed documents only).
+**A local AI assistant for a human game master, where deterministic code owns the rules.**
 
-- Code owns rules, dice and state. AI only narrates and picks typed commands.
-- Phase 1 is player-driven with no AI: maps, chat with inline dice, a sidebar, one combat. Phase 2 adds the AI layers using the same commands.
-- It ships as a single Bun-compiled binary (Windows x64 first) that serves the UI on localhost.
+> Work in progress. Built and used by one developer; not a finished product.
 
-**Status: M13** (history and the calendar). M0–M9, M11, and M12 are done. M10 is not started. Maps, entities, chat, combat, generators, linking, and the detail pass go through commands into one SQLite file per campaign. The compiled binary serves the play UI at `/` and the debug page at `/debug`. See [PLAN.md](PLAN.md) for the design and [AGENTS.md](AGENTS.md) for the agent map.
+## The problem
 
-## Develop
+AI game-master tools let a language model track hit points, dice and rules. Models are probabilistic, so they get rules wrong and the game state drifts over a session. gm-engine splits the job: code is the single source of truth for rules, dice and state, and AI models only help the human GM with prep and narration.
+
+## What it does
+
+- **Rules engine in code.** Rules data comes from the open, ORC-licensed Remaster content, imported from public Foundry VTT system data. Dice, checks, combat and state changes all run as typed commands.
+- **Event-sourced state.** Every change is an event in one SQLite file per campaign, so replay and rewind are exact and never call a model.
+- **AI that proposes, never decides.** Local models running in LM Studio, with strict JSON-schema output, generate world content (maps, places, factions, NPCs), link it together and write detail passes. AI output can only go in as a proposal or note; the GM approves it, and code validates it.
+- **Play UI.** A browser UI for maps, entities, chat with inline dice, combat and a world view, served by a single compiled binary on localhost.
+
+## Stack
+
+TypeScript on Bun, React 19, SQLite (`bun:sqlite`), Zod schemas, and LM Studio for local models. It's a monorepo with `core` (rules and commands), `store`, `content`, `ai`, `server` and `web` packages, about 400 automated tests, and it compiles to one Windows x64 executable.
+
+## Status
+
+Milestones M0 to M9, M11 and M12 are done: rules core, combat, generators, the AI linking pass and the per-item detail pass. M13 (history and the calendar) is next. See [PLAN.md](PLAN.md) for the design.
+
+## Run it
 
 ```
 bun install
-bun run typecheck
-bun run lint
 bun test
-bun run check:licensing
-bun run check:denylist
-bun run dev          # http://127.0.0.1:7777  (--no-browser)
+bun run dev          # http://127.0.0.1:7777
 bun run build:win    # dist/gm-engine.exe
 ```
 
-The server binds `127.0.0.1`, creates the user data folder (`%APPDATA%\gm-engine` on Windows, `$XDG_DATA_HOME/gm-engine` or `~/.local/share/gm-engine` on Linux), and serves the play UI at `/` (Legal/NOTICE in the ☰ menu) plus the debug page at `/debug`. Flags: `--port N`, `--no-browser`, `--data-dir PATH`, `--lan`.
-
-Every control posts a command (`POST /api/campaigns/:id/commands`) or canonical slash text. `bun run play` is still only a pointer at the UI.
+The AI features need [LM Studio](https://lmstudio.ai/) running locally with a model loaded. The server binds `127.0.0.1`. Flags: `--port N`, `--no-browser`, `--data-dir PATH`, `--lan`. Contributor and agent notes are in [AGENTS.md](AGENTS.md).
 
 ## Licensing
 

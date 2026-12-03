@@ -2,7 +2,7 @@
 
 Every milestone ends green on `bun run typecheck && bun run lint && bun test`. CI is manual and runs checks only; the Windows exe is built locally (`bun run build:win`). Unit tests make no network calls.
 
-**Current milestone: M13** (History and the calendar). M0–M9, M11, and M12 are done. M10 (Prep edit, pin, and reroll) is not started. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
+**Current milestone: M12.1** (Feature attributes). M0–M9, M11, and M12 are done. M13 (History and the calendar) follows M12.1. M10 (Prep edit, pin, and reroll) is not started. Combat (hooks, step queue, the M5 fight) is the rules base and is not rebuilt.
 
 ## Done (details in git history)
 - M0: scaffold, licensing gates, hello-world exe — `adc7446` (CI: `a1035f6`)
@@ -78,6 +78,52 @@ Open questions still in generators.md (tag vocabulary, history dates/participant
 **Deliverables.** `detailItem {id}` logs the start for one map or non-activity entity and does not call the model. The server runs that item, one campaign at a time. One `complete()` per item, at most twice, so one item is at most four model requests. The schema is strict `{ name: string (1..60), description: string (1..800) }` when both fields are open. `name` is omitted when the name is already filled and the item has no `detailReview`, or when the name is GM-written or pinned. `description` is omitted when `descriptionFromGm` is set or the description is pinned. A later run on an item that already has a `detailReview` may replace the previous AI-written name and description. Temperature is 0.3. `max_tokens` is `LMSTUDIO_MAX_TOKENS` (default 10000). The user message is compact YAML: `item` (id, kind, tags, prompt, description); nested `ancestors` (outermost first, `children` only along the path, fields id, name, description, prompt) trimmed to `ANCESTOR_TOKEN_BUDGET` (1500, characters / 4, farthest first); `siblings` for maps with the same `parentMapId` or entities on the same host, only those with a `detailReview`, budget `SIBLING_TOKEN_BUDGET` (800), later siblings dropped first, then descriptions cut; `taken_names` for other written names, siblings first, then nearest ancestors' relatives, cap 80. Empty fields and empty sections are omitted. There is no `links` section. A blank name, a `map_` or `ent_` prefix token, or a name equal to a map or entity id (trimmed, case-insensitive) is a failed try (`rejectedDetailName` in `packages/core/src/narrative.ts`) and the retry says the name must be a short proper noun, never an id. A longer name that only contains an id is kept. `notesLint` rejects HP, AC, DC, damage, level, dice, and to-hit patterns. A non-blank generated name stays until the item has been detailed. A description may replace existing text. The code does not truncate a description over 800 characters. A colliding name (case-insensitive, trimmed, every map and entity) is retried once with those names added to `taken_names`, then left blank with `flag: "nameCollision"`. The pass does not invent a replacement name. `fillDetails` writes `name` and `description` only, with `reason`, `model`, `attempt`, `failures`, and `causedBy` the `detailItem` seq. `GET /api/campaigns/:id/detail-item` and a `detailItem` websocket frame report `{ running, id, ok?, error?, name?, description? }`. A total failure keeps the error. A second start while running is HTTP 409 `{ detail: "detail already running" }`. Endpoint failures stay on that record. Undo of the `detailItem` tree removes that item's fill. Replay and rewind fold patches and never call the port. The World view's Detail button posts `detailItem` for that row. It reads Redetail once a `detailReview` is stored, and the row shows Detailing... while that id runs. The inspector shows the result or the error. The tree and inspector show the filled name and description, the reason, model, and attempt, and the flags `nameCollision`, `skipped`, `pinned`, and `failed`. Editing waits for M10. `editMap` of `description` sets `descriptionFromGm`. `SCHEMA_VERSION` is 18.
 
 **Exit.** Fixture + fake: blanks get names; pre-filled names stay until the item has a detail record; a numeric HP/AC in a description is rejected and retried. A child prompt can include an ancestor name that is already written. A unique-name collision retries once, then leaves the name blank and flags `nameCollision`. GM-written and pinned fields stay. A description may replace existing text. A description over 800 characters is rejected and not truncated. `Underworld` and `Worldspire` are kept when the root id is `world`; a blank name, a `map_` or `ent_` prefix token, and a name equal to an id are not. One item sends at most four model requests. The same fake yields the same prose. Replay, rewind, rebuild, and undo never call the port. Per-item progress and a second start (409) are covered. Ancestor prompts past the token budget are trimmed. The tree view shows Detail, Redetail, and Detailing... on each map and entity.
+
+## M12.1 — Feature attributes
+**Goal.** Generated maps and entities carry concrete, rolled details (height, eye color, speech mannerisms, climate) so the detail pass, later image prompts, and later conversations have specifics to work from instead of vague prose.
+
+**Deliverables.**
+- **Stored shape.** A new optional list `features` on both maps and entities (not `attributes`: creatures already use `attributes` for PF2e conditions). Each feature is an object: `{ id, type, name, value, tags, sourceGeneratorId?, sourceEntryIndex?, pinned? }`. `id` is `fea_<n>`, assigned by code. `type` is the slot (`eye_color`, `height`, `mannerism`). `name` is the display label. `value` is a string or a list of strings. `tags` classifies the feature for consumers (`appearance`, `visual`, `speech`, `conversation`).
+- **Generator output.** A third entry output, `attribute`, beside `map` and `entity`. An attribute entry names `type`, `name`, `value` (string or list of strings), optional `tags`, and `weight` like other entries. Running it creates no map or entity: it appends one feature to whatever map or entity ran it (the host of the `run` line). Its `run` line uses the existing compact syntax (`1 attr.npc-eyes`, `1d2 attr.npc-mannerism`, `30% attr.npc-scar`, `unique`). An attribute result cannot be `as loose` or deferred; the loader rejects those.
+- **Duplicates.** The existing `unique` modifier only stops the same entry repeating. For a type that should hold one value (for example `eye_color`), the attribute generator sets `single: true` at the generator level. A roll that would add a second feature of a single type to the same host is skipped. Default: features of the same type stack as separate objects.
+- **Pins.** A feature is pinned with `pinned: true` on the feature itself, so maps and entities work the same way (maps have no `pins` list today). A reroll of the host keeps pinned features and replaces the rest. GM-edited feature values are pinned automatically.
+- **Commands.** Generator writes are logged engine events with the dice, so replay reproduces the same features. The GM can add, edit, remove, and pin a feature by command (GM-only). The AI never writes features directly.
+- **Detail pass.** The detail user message gets a `features:` section for the item: one line per feature, `type: value` plus its tags, omitted when empty. The system prompt says to use these features and not contradict them or invent new physical traits. Ancestors' features are not included (token budget).
+- **Starter content.** A few attribute generators for NPCs (`attr.npc-eyes`, `attr.npc-height`, `attr.npc-mannerism`) and one for regions (`attr.region-climate`), wired into the existing NPC and region `run` lists. License `own`.
+- `SCHEMA_VERSION` bumps from 18 to 19 (no migrations or aliases).
+
+Attribute generator example:
+
+```yaml
+id: attr.npc-mannerism
+name: NPC mannerism
+license: own
+entries:
+  - weight: 2
+    output: attribute
+    type: mannerism
+    name: Mannerism
+    value: clips his sentences
+    tags: [speech, conversation]
+  - weight: 1
+    output: attribute
+    type: mannerism
+    name: Mannerism
+    value: [repeats the last word you said, smiles before answering]
+    tags: [speech, conversation]
+```
+
+Parent entry calling it:
+
+```yaml
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"
+      - "30% attr.npc-scar"
+```
+
+**Exit.** A fixture world with a fixed seed gives NPCs and regions the same features every run. An attribute entry creates no map or entity. A list `value` is stored as a list. A second feature of a `unique` type is skipped. A pinned feature survives a reroll of its host. The detail prompt for an item with features includes the `features:` section, and an item without features omits it. Replay and rewind never call the model. Schema 18 campaigns open as `unsupportedSchema`.
 
 ## M13 — History and the calendar
 **Goal.** The world has a past and a scheduled future, tracked in days.

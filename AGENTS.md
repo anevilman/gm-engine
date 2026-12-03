@@ -2,7 +2,7 @@
 
 A GM console on PF2e Remaster ORC rules. The human GM runs the game, combat included, and has the final say. The code owns rules, dice, and numbers. The AI cannot invent them. Phase 1 is the console and random-table generators. Phase 2 is an assistant on local models (no hosted models) that proposes changes the GM accepts, edits, or rejects.
 
-**Design:** `docs/plan/` (index `PLAN.md`). **Current milestone: M13** (history and the calendar). M0–M9, M11, and M12 are done. M10 is not started. Read the plan file for the area you touch before changing it. Rules readings go in `docs/rules-questions.md`.
+**Design:** `docs/plan/` (index `PLAN.md`). **Current milestone: M12.1** (feature attributes), then M13 (history and the calendar). M0–M9, M11, and M12 are done. M10 is not started. Read the plan file for the area you touch before changing it. Rules readings go in `docs/rules-questions.md`.
 
 ## Docs rule
 Plan edits touch only the relevant `docs/plan/*.md` file, written as the current design in present tense. Git history is the record: no change notes, version logs, "was/now" text, or manual doc backups. An answered question in `docs/plan/questions.md` is folded into the design file and deleted.

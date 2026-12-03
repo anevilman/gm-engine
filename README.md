@@ -21,7 +21,7 @@ TypeScript on Bun, React 19, SQLite (`bun:sqlite`), Zod schemas, and LM Studio f
 
 ## Status
 
-Milestones M0 to M9, M11 and M12 are done: rules core, combat, generators, the AI linking pass and the per-item detail pass. M13 (history and the calendar) is next. See [PLAN.md](PLAN.md) for the design.
+Milestones M0 to M9, M11 and M12 are done: rules core, combat, generators, the AI linking pass and the per-item detail pass. M12.1 (feature attributes) is next, then M13 (history and the calendar). See [PLAN.md](PLAN.md) for the design.
 
 ## Run it
 

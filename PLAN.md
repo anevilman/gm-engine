@@ -2,7 +2,7 @@
 
 gm-engine (codename) is a game-master console with an AI assistant, running PF2e Remaster rules from ORC-licensed content. A human GM runs the game, combat included, and has final authority. Every state change is a typed command recorded in a per-campaign SQLite event log; a pure TypeScript rules engine resolves game systems as activities, steps and data hooks; the GM can pin or override anything and undo or rewind at will. Phase 1 is the GM console with no AI (map tree, combat tracker, roll cards, random-table generators), shipped as one Bun binary. Phase 2 adds an assistant on local models that proposes changes the GM approves, fills in generated details, voices NPCs on request, and makes map images; it uses the same commands and never sets numbers itself.
 
-**Current milestone: M13** (History and the calendar). M0–M9, M11, and M12 are done. M10 (Prep edit, pin, and reroll) is not started.
+**Current milestone: M12.1** (Feature attributes), then M13 (History and the calendar). M0–M9, M11, and M12 are done. M10 (Prep edit, pin, and reroll) is not started.
 
 ## Plan files (`docs/plan/`)
 - [overview.md](docs/plan/overview.md): vision, phases, scope guard, architecture, licensing rules, research provenance.
@@ -17,7 +17,7 @@ gm-engine (codename) is a game-master console with an AI assistant, running PF2e
 - [generators.md](docs/plan/generators.md): random-table generator and world generation design.
 - [memory.md](docs/plan/memory.md): derived memory design and research (Phase 2).
 - [distribution.md](docs/plan/distribution.md): repo layout, stack, binary, data folder, CI.
-- [milestones.md](docs/plan/milestones.md): done milestones (M0–M9, M11, M12) and the M10–M20 plan. M13 is the current slice. M10 is not started.
+- [milestones.md](docs/plan/milestones.md): done milestones (M0–M9, M11, M12) and the M10–M20 plan. M12.1 is the current slice, then M13. M10 is not started.
 - [questions.md](docs/plan/questions.md): open questions for Bradley.
 
 Rules readings: [docs/rules-questions.md](docs/rules-questions.md). Contributor and agent rules: [AGENTS.md](AGENTS.md).

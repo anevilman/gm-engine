@@ -123,7 +123,7 @@ Parent entry calling it:
       - "30% attr.npc-scar"
 ```
 
-**Exit.** A fixture world with a fixed seed gives NPCs and regions the same features every run. An attribute entry creates no map or entity. A list `value` is stored as a list. A second feature of a `unique` type is skipped. A pinned feature survives a reroll of its host. The detail prompt for an item with features includes the `features:` section, and an item without features omits it. Replay and rewind never call the model. Schema 18 campaigns open as `unsupportedSchema`.
+**Exit.** A fixture world with a fixed seed gives NPCs and regions the same features every run. An attribute entry creates no map or entity. A list `value` is stored as a list. A second feature of a `single: true` type on the same host is skipped. A pinned feature survives a reroll of its host. The detail prompt for an item with features includes the `features:` section, and an item without features omits it. Replay and rewind never call the model. Schema 18 campaigns open as `unsupportedSchema`.
 
 ## M13 — History and the calendar
 **Goal.** The world has a past and a scheduled future, tracked in days.

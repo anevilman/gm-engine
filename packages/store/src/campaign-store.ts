@@ -262,6 +262,9 @@ export class CampaignStore {
         if (extra.detailReview !== undefined) {
           node.detailReview = extra.detailReview;
         }
+        if (extra.features !== undefined) {
+          node.features = extra.features;
+        }
       }
       maps[row.id] = node;
     }
@@ -670,6 +673,9 @@ function mapGeneration(map: MapNode): string | null {
   }
   if (map.detailReview !== undefined) {
     blob["detailReview"] = map.detailReview;
+  }
+  if (map.features !== undefined && map.features.length > 0) {
+    blob["features"] = map.features;
   }
   return Object.keys(blob).length === 0 ? null : JSON.stringify(blob);
 }

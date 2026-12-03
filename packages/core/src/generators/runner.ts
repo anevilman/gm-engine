@@ -1,10 +1,12 @@
 import type { DraftWriter } from "../draft.ts";
+import { eachFeature, isAttributeTable, nextFeatureId } from "../features.ts";
 import { nextLinkSeq } from "../map-tree.ts";
 import { rollDice } from "../rules/dice.ts";
 import { int } from "../rules/rng.ts";
 import { emptyNotes, materializeFreeform, validateMapNode } from "../state.ts";
 import {
   MAP_KINDS,
+  type FeatureAttribute,
   type GenerationFlag,
   type GenerationRef,
   type MapKind,
@@ -140,6 +142,11 @@ function countExisting(state: WorldState, generatorId: string): number {
       n += 1;
     }
   }
+  eachFeature(state, (feature) => {
+    if (feature.sourceGeneratorId === generatorId) {
+      n += 1;
+    }
+  });
   return n;
 }
 
@@ -157,7 +164,13 @@ function worldHasEntry(state: WorldState, generatorId: string, index: number): b
       return true;
     }
   }
-  return false;
+  let found = false;
+  eachFeature(state, (feature) => {
+    if (feature.sourceGeneratorId === generatorId && feature.sourceEntryIndex === index) {
+      found = true;
+    }
+  });
+  return found;
 }
 
 function entryUsed(ctx: GenCtx, generatorId: string, index: number, unique: "run" | "world"): boolean {
@@ -315,6 +328,59 @@ function nextLocalId(ctx: GenCtx, prefix: "map" | "ent"): string {
   return id;
 }
 
+function readFeatures(state: WorldState, host: GenHost): FeatureAttribute[] | GenHalt {
+  if (host.kind === "map") {
+    const map = state.maps[host.id];
+    if (!map) {
+      return halt("unknownRef", `unknown map ${host.id}`);
+    }
+    return map.features ?? [];
+  }
+  const entity = state.entities[host.id];
+  if (!entity) {
+    return halt("unknownRef", `unknown entity ${host.id}`);
+  }
+  if (entity.kind === "activity") {
+    return halt("schema", "activities have no features");
+  }
+  return entity.features ?? [];
+}
+
+function featuresPath(host: GenHost): (string | number)[] {
+  return host.kind === "map" ? ["maps", host.id, "features"] : ["entities", host.id, "features"];
+}
+
+/** Append one feature to the host. A `single` table skips a second feature of that name. */
+function appendFeature(
+  ctx: GenCtx,
+  table: GeneratorTable,
+  entryIndex: number,
+  host: GenHost,
+): { ok: true; host: GenHost; createdId: string; output: "attribute" } | GenHalt {
+  const entry = table.entries[entryIndex];
+  if (!entry || entry.output !== "attribute" || typeof entry.value !== "string") {
+    return halt("schema", `generator ${table.id} entry ${entryIndex} is not an attribute`);
+  }
+  const current = readFeatures(ctx.writer.working, host);
+  if (!Array.isArray(current)) {
+    return current;
+  }
+  if (table.single === true && current.some((feature) => feature.name === entry.name)) {
+    return { ok: true, host, createdId: host.id, output: "attribute" };
+  }
+  const feature: FeatureAttribute = {
+    id: nextFeatureId(ctx.writer.working),
+    name: entry.name,
+    value: entry.value,
+    tags: [...entry.tags],
+    sourceGeneratorId: table.id,
+    sourceEntryIndex: entryIndex,
+  };
+  ctx.writer.set(featuresPath(host), [...current, feature]);
+  ctx.seen.add(entryKey(table.id, entryIndex));
+  return { ok: true, host, createdId: feature.id, output: "attribute" };
+}
+
 function placeEntry(
   ctx: GenCtx,
   table: GeneratorTable,
@@ -322,10 +388,16 @@ function placeEntry(
   host: GenHost,
   attach: AttachSpec | undefined,
   looseTags: string[] | undefined,
-): { ok: true; host: GenHost } | GenHalt {
+): { ok: true; host: GenHost; createdId: string; output: "map" | "entity" | "attribute" } | GenHalt {
   const entry = table.entries[entryIndex];
   if (!entry) {
     return halt("invariant", `generator ${table.id} has no entry ${entryIndex}`);
+  }
+  if (entry.output === "attribute") {
+    if (attach === "loose" || (looseTags !== undefined && looseTags.length > 0)) {
+      return halt("schema", "an attribute result cannot be loose");
+    }
+    return appendFeature(ctx, table, entryIndex, host);
   }
   const where = resolvePlacement(ctx, host, attach, entry.output, table.id);
   if (isHalt(where)) {
@@ -363,7 +435,7 @@ function placeEntry(
     }
     ctx.writer.set(["maps", id], checked.map);
     ctx.seen.add(entryKey(table.id, entryIndex));
-    return { ok: true, host: { kind: "map", id } };
+    return { ok: true, host: { kind: "map", id }, createdId: id, output: "map" };
   }
   const kind = entry.kind ?? "npc";
   if (kind !== "npc" && kind !== "creature" && kind !== "item" && kind !== "feature") {
@@ -395,10 +467,15 @@ function placeEntry(
   };
   ctx.writer.set(["entities", id], entity);
   ctx.seen.add(entryKey(table.id, entryIndex));
-  return { ok: true, host: { kind: "entity", id } };
+  return { ok: true, host: { kind: "entity", id }, createdId: id, output: "entity" };
 }
 
-type Placed = { ok: true; created: boolean };
+type Placed = {
+  ok: true;
+  created: boolean;
+  createdId?: string;
+  output?: "map" | "entity" | "attribute";
+};
 
 function rollAndPlace(
   ctx: GenCtx,
@@ -464,7 +541,7 @@ function placeResolved(
       return step;
     }
   }
-  return { ok: true, created: true };
+  return { ok: true, created: true, createdId: placed.createdId, output: placed.output };
 }
 
 function quotaTarget(run: RunSpec): string | undefined {
@@ -621,13 +698,17 @@ export interface RealizeArgs {
 }
 
 /** Materialize one already-rolled entry and run its list. Nested tables roll here. */
-export function realizeEntry(writer: DraftWriter, args: RealizeArgs): { ok: true; createdId: string; output: "map" | "entity" } | GenHalt {
+export function realizeEntry(
+  writer: DraftWriter,
+  args: RealizeArgs,
+): { ok: true; createdId: string; output: "map" | "entity" | "attribute" } | GenHalt {
   const table = tableById(args.generatorId);
   if (isHalt(table)) {
     return table;
   }
   const ctx: GenCtx = { writer, cmdId: args.cmdId, dice: [], seq: { n: 0 }, seen: new Set() };
   const hook = currentPlacedRootHook();
+  const rootOutput = table.entries[args.entryIndex]?.output;
   const placed = placeResolved(
     ctx,
     table,
@@ -636,26 +717,74 @@ export function realizeEntry(writer: DraftWriter, args: RealizeArgs): { ok: true
     args.attach,
     args.depth,
     undefined,
-    hook
+    hook && rootOutput !== "attribute"
       ? (created) =>
           hook(ctx.writer, {
             id: created.id,
-            output: table.entries[args.entryIndex]?.output === "entity" ? "entity" : "map",
+            output: rootOutput === "entity" ? "entity" : "map",
           })
       : undefined,
   );
   if (isHalt(placed)) {
     return placed;
   }
-  const created = ctx.writer.working.maps[`map_${args.cmdId}_g0`]
-    ? { id: `map_${args.cmdId}_g0`, output: "map" as const }
-    : { id: `ent_${args.cmdId}_g0`, output: "entity" as const };
-  const entry = table.entries[args.entryIndex];
-  return {
-    ok: true,
-    createdId: entry?.output === "entity" ? `ent_${args.cmdId}_g0` : `map_${args.cmdId}_g0`,
-    output: entry?.output ?? created.output,
-  };
+  if (!placed.createdId || !placed.output) {
+    return halt("invariant", `generator ${args.generatorId} produced no result`);
+  }
+  return { ok: true, createdId: placed.createdId, output: placed.output };
+}
+
+/**
+ * Drop the host's unpinned features and roll its source entry's attribute runs again.
+ * Pinned features stay. Child maps and entities stay. Dice land on the caller's event.
+ */
+export function rerollHostFeatures(writer: DraftWriter, host: GenHost): { ok: true } | GenHalt {
+  const current = readFeatures(writer.working, host);
+  if (!Array.isArray(current)) {
+    return current;
+  }
+  const record = host.kind === "map" ? writer.working.maps[host.id] : writer.working.entities[host.id];
+  if (!record || record.sourceGeneratorId === undefined || record.sourceEntryIndex === undefined) {
+    return halt("invariant", "host has no source generator");
+  }
+  const table = tableById(record.sourceGeneratorId);
+  if (isHalt(table)) {
+    return table;
+  }
+  const entry = table.entries[record.sourceEntryIndex];
+  if (!entry) {
+    return halt("invariant", `generator ${record.sourceGeneratorId} has no entry ${record.sourceEntryIndex}`);
+  }
+  const kept = current.filter((feature) => feature.pinned === true);
+  if (kept.length === 0) {
+    if (current.length > 0) {
+      writer.del(featuresPath(host));
+    }
+  } else if (kept.length !== current.length) {
+    writer.set(featuresPath(host), kept);
+  }
+  const ctx: GenCtx = { writer, cmdId: "", dice: [], seq: { n: 0 }, seen: new Set() };
+  for (const run of entry.run) {
+    if (run.deferred === true || run.ref) {
+      continue;
+    }
+    const id = run.pick ?? run.generator;
+    if (!id) {
+      continue;
+    }
+    const target = tableById(id);
+    if (isHalt(target)) {
+      return target;
+    }
+    if (!isAttributeTable(target)) {
+      continue;
+    }
+    const step = executeRun(ctx, host, run, 0);
+    if (isHalt(step)) {
+      return step;
+    }
+  }
+  return { ok: true };
 }
 
 export function rollTableEntry(writer: DraftWriter, generatorId: string): { ok: true; entryIndex: number } | GenHalt {

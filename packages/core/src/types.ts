@@ -186,6 +186,8 @@ export interface MapNode {
   linkReview?: LinkReview;
   /** Narrative fill from the detail pass. */
   detailReview?: DetailReview;
+  /** Rolled or GM-written details. Absent when the map has none. */
+  features?: FeatureAttribute[];
   kind: MapKind;
   grid?: Grid;
   /** Optional battlemap art, stretched under the grid. */
@@ -643,6 +645,23 @@ export interface FeatureFields {
   effects: EffectInstance[];
 }
 
+/**
+ * One rolled or GM-written detail on a map or entity.
+ * This is not a PF2e condition. Those stay at `fields.attributes`.
+ * `id` is `fea_<n>`, assigned when the feature is created.
+ * `value` is one string. Several values of one feature are several objects with the same `name`.
+ */
+export interface FeatureAttribute {
+  id: string;
+  name: string;
+  value: string;
+  tags: string[];
+  sourceGeneratorId?: string;
+  sourceEntryIndex?: number;
+  /** On the feature itself. A GM edit of `value` sets it. A host reroll keeps these. */
+  pinned?: true;
+}
+
 interface EntityBase {
   id: EntityId;
   name: string;
@@ -672,6 +691,8 @@ interface EntityBase {
   linkReview?: LinkReview;
   /** Narrative fill from the detail pass. */
   detailReview?: DetailReview;
+  /** Rolled or GM-written details. Absent when the entity has none. Not `fields.attributes`. */
+  features?: FeatureAttribute[];
   location: Location;
   notes: Notes;
   controller: Controller;
@@ -942,7 +963,19 @@ export type Command =
       flag?: "nameCollision";
       /** GM-written or pinned fields this command did not change. */
       skipped?: ("name" | "description")[];
-    };
+    }
+  | { kind: "addFeature"; id: EntityId | MapId; name: string; value: string; tags?: string[] }
+  | {
+      kind: "editFeature";
+      id: EntityId | MapId;
+      featureId: string;
+      name?: string;
+      value?: string;
+      tags?: string[];
+    }
+  | { kind: "removeFeature"; id: EntityId | MapId; featureId: string }
+  | { kind: "pinFeature"; id: EntityId | MapId; featureId: string }
+  | { kind: "rerollHost"; id: EntityId | MapId };
 
 /** Spawn input. `id` and `pins` are assigned by execute. Omit is distributive so kind still narrows. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -963,7 +996,7 @@ export type CommandResult =
 
 /** Id of the map created with a new campaign. The root is `WorldState.worldMapId`, not this constant. */
 export const WORLD_MAP_ID = "world";
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /** Every `Command["kind"]`, in union order. A drift against the union is a type error. */
 export const COMMAND_KINDS = [
@@ -1005,6 +1038,11 @@ export const COMMAND_KINDS = [
   "flagLink",
   "detailItem",
   "fillDetails",
+  "addFeature",
+  "editFeature",
+  "removeFeature",
+  "pinFeature",
+  "rerollHost",
 ] as const satisfies readonly Command["kind"][];
 
 type MissingCommandKind = Exclude<Command["kind"], (typeof COMMAND_KINDS)[number]>;

@@ -9,6 +9,10 @@ entries:
     name: ""
     description: ""
     prompt: "On the road alone. Has a trade and a reason not to stay. No home is set yet."
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"
   - weight: 1
     output: entity
     kind: npc
@@ -16,3 +20,7 @@ entries:
     name: ""
     description: "A surveyor with a tin case of charcoal maps."
     prompt: "Maps roads for whoever pays. Keeps a second set of notes she does not sell."
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"

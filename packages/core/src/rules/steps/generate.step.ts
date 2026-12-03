@@ -22,7 +22,7 @@ export default defineStep({
     .object({
       ok: z.literal(true),
       createdId: z.string(),
-      output: z.enum(["map", "entity"]),
+      output: z.enum(["map", "entity", "attribute"]),
       generatorId: z.string(),
       entryIndex: z.number().int().nonnegative(),
     })
@@ -71,7 +71,7 @@ export default defineStep({
       type: "generated",
       payload: { createdId: placed.createdId, output: placed.output, generatorId, entryIndex },
       output,
-      perceiverIds: [placed.createdId, hostId],
+      perceiverIds: placed.output === "attribute" ? [hostId] : [placed.createdId, hostId],
       actorEntityId: ctx.actor,
     };
   },

@@ -28,7 +28,7 @@ describe("schema", () => {
       db.exec(OLD_SCHEMA);
       db.run(
         "INSERT INTO campaign (id, name, schema_version, rng_state, pending) VALUES (?, ?, ?, ?, ?)",
-        ["old", "Old", SCHEMA_VERSION - 1, JSON.stringify({ algo: "pcg32", state: "0", inc: "1" }), null],
+        ["old", "Old", 18, JSON.stringify({ algo: "pcg32", state: "0", inc: "1" }), null],
       );
       db.close();
       expect(() => CampaignStore.open(dir, "old")).toThrow(UnsupportedSchemaError);
@@ -37,6 +37,8 @@ describe("schema", () => {
       } catch (error) {
         expect(error).toBeInstanceOf(UnsupportedSchemaError);
         expect((error as UnsupportedSchemaError).reason).toBe("unsupportedSchema");
+        expect((error as UnsupportedSchemaError).found).toBe(18);
+        expect((error as UnsupportedSchemaError).supported).toBe(19);
         expect((error as Error).message).toContain("unsupportedSchema");
       }
     } finally {
@@ -49,7 +51,7 @@ describe("schema", () => {
     try {
       const store = CampaignStore.create(dir, "camp", "Test");
       const version = store.database().query("SELECT schema_version FROM campaign").get() as { schema_version: number };
-      expect(SCHEMA_VERSION).toBe(18);
+      expect(SCHEMA_VERSION).toBe(19);
       expect(version.schema_version).toBe(SCHEMA_VERSION);
       store.close();
     } finally {

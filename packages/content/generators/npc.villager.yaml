@@ -9,6 +9,10 @@ entries:
     name: ""
     description: ""
     prompt: "Lives in this settlement. Knows the neighbors and little beyond the next hill."
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"
   - weight: 1
     output: entity
     kind: npc
@@ -16,6 +20,10 @@ entries:
     name: ""
     description: "Keeps the well and the argument about whose turn it is."
     prompt: "Practical, tired, and the person others send a stranger to."
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"
   - weight: 1
     output: entity
     kind: npc
@@ -23,3 +31,7 @@ entries:
     name: ""
     description: "Sells tallow and listens more than she speaks."
     prompt: "Shop on the green. Remembers who owes what. Will not say so unasked."
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"

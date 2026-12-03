@@ -141,6 +141,16 @@ function sample(kind: Command["kind"]): Command {
       return { kind, id: "world" };
     case "fillDetails":
       return { kind, id: "ent_other", reason: "detail pass" };
+    case "addFeature":
+      return { kind, id: "ent_other", name: "eye_color", value: "grey" };
+    case "editFeature":
+      return { kind, id: "ent_other", featureId: "fea_1", value: "green" };
+    case "removeFeature":
+      return { kind, id: "ent_other", featureId: "fea_1" };
+    case "pinFeature":
+      return { kind, id: "ent_other", featureId: "fea_1" };
+    case "rerollHost":
+      return { kind, id: "ent_other" };
     default: {
       const unreachable: never = kind;
       return unreachable;

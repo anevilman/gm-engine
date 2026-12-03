@@ -1,0 +1,30 @@
+id: attr.region-climate
+name: Region climate
+license: own
+single: true
+entries:
+  - weight: 1
+    output: attribute
+    name: climate
+    value: mild and wet
+    tags: [climate]
+  - weight: 1
+    output: attribute
+    name: climate
+    value: dry and windy
+    tags: [climate]
+  - weight: 1
+    output: attribute
+    name: climate
+    value: cold winters and short summers
+    tags: [climate]
+  - weight: 1
+    output: attribute
+    name: climate
+    value: fog that sits in the valleys
+    tags: [climate]
+  - weight: 1
+    output: attribute
+    name: climate
+    value: hot days and cold nights
+    tags: [climate]

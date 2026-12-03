@@ -404,6 +404,54 @@ export const FillDetailsCommandSchema = z
   })
   .strict();
 
+const FeatureNameSchema = z.string().min(1).max(80);
+const FeatureValueSchema = z.string().min(1).max(400);
+const FeatureTagsSchema = z.array(z.string().min(1).max(40)).max(12);
+
+export const AddFeatureCommandSchema = z
+  .object({
+    kind: z.literal("addFeature"),
+    id: IdSchema,
+    name: FeatureNameSchema,
+    value: FeatureValueSchema,
+    tags: FeatureTagsSchema.optional(),
+  })
+  .strict();
+
+export const EditFeatureCommandSchema = z
+  .object({
+    kind: z.literal("editFeature"),
+    id: IdSchema,
+    featureId: IdSchema,
+    name: FeatureNameSchema.optional(),
+    value: FeatureValueSchema.optional(),
+    tags: FeatureTagsSchema.optional(),
+  })
+  .strict();
+
+export const RemoveFeatureCommandSchema = z
+  .object({
+    kind: z.literal("removeFeature"),
+    id: IdSchema,
+    featureId: IdSchema,
+  })
+  .strict();
+
+export const PinFeatureCommandSchema = z
+  .object({
+    kind: z.literal("pinFeature"),
+    id: IdSchema,
+    featureId: IdSchema,
+  })
+  .strict();
+
+export const RerollHostCommandSchema = z
+  .object({
+    kind: z.literal("rerollHost"),
+    id: IdSchema,
+  })
+  .strict();
+
 export const UndoCommandSchema = z.object({ kind: z.literal("undo") }).strict();
 
 export const RewindCommandSchema = z
@@ -459,6 +507,11 @@ export const CommandSchema: z.ZodType<Command, z.ZodTypeDef, unknown> = z.lazy((
     FlagLinkCommandSchema,
     DetailItemCommandSchema,
     FillDetailsCommandSchema,
+    AddFeatureCommandSchema,
+    EditFeatureCommandSchema,
+    RemoveFeatureCommandSchema,
+    PinFeatureCommandSchema,
+    RerollHostCommandSchema,
   ]) as z.ZodType<Command, z.ZodTypeDef, unknown>,
 );
 
@@ -562,6 +615,11 @@ export const COMMAND_SCHEMAS = {
   flagLink: FlagLinkCommandSchema,
   detailItem: DetailItemCommandSchema,
   fillDetails: FillDetailsCommandSchema,
+  addFeature: AddFeatureCommandSchema,
+  editFeature: EditFeatureCommandSchema,
+  removeFeature: RemoveFeatureCommandSchema,
+  pinFeature: PinFeatureCommandSchema,
+  rerollHost: RerollHostCommandSchema,
 } as const;
 
 function exportedSchema(schema: z.ZodTypeAny, name: string): object {

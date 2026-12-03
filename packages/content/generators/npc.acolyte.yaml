@@ -9,3 +9,7 @@ entries:
     name: ""
     description: ""
     prompt: "Tends this shrine. Not placed until someone comes looking."
+    run:
+      - "1 attr.npc-eyes"
+      - "1 attr.npc-height"
+      - "1d2 attr.npc-mannerism"

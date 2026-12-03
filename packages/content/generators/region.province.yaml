@@ -9,6 +9,8 @@ entries:
     name: ""
     description: "Chalk hills cut by sheep tracks and low stone walls."
     prompt: "Wind, gorse, and barrows nobody admits to opening. The nearest lord is a day's ride."
+    run:
+      - "1 attr.region-climate"
   - weight: 1
     output: map
     kind: region
@@ -16,6 +18,8 @@ entries:
     name: ""
     description: "Oak and beech, with charcoal clearings that grow back crooked."
     prompt: "The wood is worked, not wild. Charcoalers know the paths. Strangers do not."
+    run:
+      - "1 attr.region-climate"
   - weight: 1
     output: map
     kind: region
@@ -23,6 +27,8 @@ entries:
     name: ""
     description: "A long shingle coast and a tide that uncovers old posts."
     prompt: "Fishing families, wreck timber, and a lighthouse that is sometimes lit."
+    run:
+      - "1 attr.region-climate"
   - weight: 1
     output: map
     kind: region
@@ -30,3 +36,5 @@ entries:
     name: ""
     description: ""
     prompt: "Reed water, raised causeways, and villages that move when the river does."
+    run:
+      - "1 attr.region-climate"

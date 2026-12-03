@@ -1,0 +1,19 @@
+id: attr.npc-mannerism
+name: NPC mannerism
+license: own
+entries:
+  - weight: 2
+    output: attribute
+    name: Mannerism
+    value: clips his sentences
+    tags: [speech, conversation]
+  - weight: 1
+    output: attribute
+    name: Mannerism
+    value: repeats the last word you said
+    tags: [speech, conversation]
+  - weight: 1
+    output: attribute
+    name: Mannerism
+    value: smiles before answering
+    tags: [speech, conversation]

@@ -61,6 +61,55 @@ function userOf(state: WorldState, id: string, budget = ANCESTOR_TOKEN_BUDGET, s
 }
 
 describe("detail prompt", () => {
+  test("features are one line each on every detail call, and ancestors' features stay out", () => {
+    let state = initialWorldState("camp", "Lands");
+    state = step(state, { kind: "editMap", mapId: "world", patch: [{ op: "set", path: ["prompt"], value: "old roads" }] }, "root");
+    state = step(
+      state,
+      { kind: "createMap", parentMapId: "world", name: "Downs", mapKind: "region", prompt: "open hills" },
+      "region",
+    );
+    state = step(state, { kind: "createMap", parentMapId: "map_region", name: "Temp", mapKind: "site", prompt: "a mill" }, "mill");
+    state = blankName(state, "map_mill");
+    const bare = userOf(state, "map_mill");
+    expect(bare).not.toContain("features:");
+    const region = state.maps["map_region"];
+    const mill = state.maps["map_mill"];
+    if (!region || !mill) {
+      throw new Error("missing maps");
+    }
+    state = {
+      ...state,
+      maps: {
+        ...state.maps,
+        map_region: {
+          ...region,
+          features: [{ id: "fea_1", name: "climate", value: "peat smoke", tags: ["climate"] }],
+        },
+        map_mill: {
+          ...mill,
+          features: [
+            { id: "fea_2", name: "eye_color", value: "grey", tags: ["appearance", "visual"] },
+            { id: "fea_3", name: "Mannerism", value: "clips his sentences", tags: ["speech", "conversation"] },
+          ],
+          detailReview: { reason: "detail pass" },
+        },
+      },
+    };
+    const first = detailMessages(state, "map_mill");
+    const again = detailMessages(state, "map_mill");
+    expect(first[0]?.content).toBe(DETAIL_SYSTEM);
+    expect(again[0]?.content).toBe(DETAIL_SYSTEM);
+    const text = first[1]?.content ?? "";
+    expect(again[1]?.content).toBe(text);
+    expect(text.indexOf("item:")).toBeLessThan(text.indexOf("features:"));
+    expect(text.indexOf("features:")).toBeLessThan(text.indexOf("ancestors:"));
+    expect(text).toContain("  - eye_color: grey [appearance, visual]");
+    expect(text).toContain("  - Mannerism: clips his sentences [speech, conversation]");
+    expect(text).not.toContain("peat smoke");
+    expect(text).not.toContain("climate:");
+  });
+
   test("the system prompt matches the code constant and Bradley's payload text", () => {
     expect(DETAIL_SYSTEM).toBe(BRADLEY_SYSTEM);
     let state = initialWorldState("camp", "Lands");

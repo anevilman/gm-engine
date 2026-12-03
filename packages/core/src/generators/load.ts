@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAttributeTable } from "../features.ts";
 import { MAP_KINDS } from "../types.ts";
 import { normalizeRun, parseRun } from "./run-syntax.ts";
 import { GENERATOR_LICENSES, type GeneratorCatalog, type GeneratorEntry, type GeneratorLoadError, type GeneratorTable, type RunSpec } from "./types.ts";
@@ -115,10 +116,13 @@ function loadEntry(loc: YamlLoc, generatorId: string, file?: string): { ok: true
   }
   const weightLoc = mapGet(loc, "weight");
   const rangeLoc = mapGet(loc, "range");
+  if (mapGet(loc, "single")) {
+    return err(generatorId, mapGet(loc, "single")?.line ?? loc.line, "single belongs on the generator, not an entry", file);
+  }
   const outputLoc = mapGet(loc, "output");
   const output = scalar(outputLoc?.value);
-  if (output !== "map" && output !== "entity") {
-    return err(generatorId, outputLoc?.line ?? loc.line, "output must be map or entity", file);
+  if (output !== "map" && output !== "entity" && output !== "attribute") {
+    return err(generatorId, outputLoc?.line ?? loc.line, "output must be map, entity, or attribute", file);
   }
   let weight: number | undefined;
   let range: [number, number] | undefined;
@@ -151,6 +155,9 @@ function loadEntry(loc: YamlLoc, generatorId: string, file?: string): { ok: true
     if (typeof kindRaw !== "string" || kindRaw.length === 0) {
       return err(generatorId, mapGet(loc, "kind")?.line ?? loc.line, "kind must be a string", file);
     }
+    if (output === "attribute") {
+      return err(generatorId, mapGet(loc, "kind")?.line ?? loc.line, "attribute entries have no kind", file);
+    }
     if (output === "map" && !(MAP_KINDS as readonly string[]).includes(kindRaw)) {
       return err(generatorId, mapGet(loc, "kind")?.line ?? loc.line, `unknown map kind ${kindRaw}`, file);
     }
@@ -159,6 +166,20 @@ function loadEntry(loc: YamlLoc, generatorId: string, file?: string): { ok: true
     }
     kind = kindRaw;
   }
+  const valueLoc = mapGet(loc, "value");
+  let value: string | undefined;
+  if (output === "attribute") {
+    if (!valueLoc || valueLoc.value.t === "list") {
+      return err(generatorId, valueLoc?.line ?? loc.line, "value must be one string", file);
+    }
+    const raw = scalar(valueLoc.value);
+    if (typeof raw !== "string") {
+      return err(generatorId, valueLoc.line, "value must be one string", file);
+    }
+    value = raw;
+  } else if (valueLoc) {
+    return err(generatorId, valueLoc.line, "value is only for an attribute entry", file);
+  }
   const tags = stringList(mapGet(loc, "tags")?.value, generatorId, file);
   if (!tags.ok) {
     return tags;
@@ -166,6 +187,9 @@ function loadEntry(loc: YamlLoc, generatorId: string, file?: string): { ok: true
   const nameRaw = scalar(mapGet(loc, "name")?.value);
   const descriptionRaw = scalar(mapGet(loc, "description")?.value);
   const promptRaw = scalar(mapGet(loc, "prompt")?.value);
+  if (output === "attribute" && (typeof nameRaw !== "string" || nameRaw.length === 0)) {
+    return err(generatorId, mapGet(loc, "name")?.line ?? loc.line, "name must be a string", file);
+  }
   if (nameRaw !== undefined && nameRaw !== null && typeof nameRaw !== "string") {
     return err(generatorId, mapGet(loc, "name")?.line ?? loc.line, "name must be a string", file);
   }
@@ -194,6 +218,7 @@ function loadEntry(loc: YamlLoc, generatorId: string, file?: string): { ok: true
     name: typeof nameRaw === "string" ? nameRaw : "",
     description: typeof descriptionRaw === "string" ? descriptionRaw : "",
     prompt: typeof promptRaw === "string" ? promptRaw : "",
+    ...(value !== undefined ? { value } : {}),
     run: runs.runs.map((item) => item.run),
   };
   return { ok: true, entry, line: loc.line };
@@ -203,12 +228,23 @@ function finishTable(
   id: string,
   license: GeneratorTable["license"],
   name: string | undefined,
+  single: true | undefined,
+  singleLine: number,
   entries: GeneratorEntry[],
   entryLines: number[],
   file?: string,
 ): { ok: true; table: GeneratorTable } | GeneratorLoadError {
   if (entries.length === 0) {
     return err(id, 1, "generator needs an entry", file);
+  }
+  const attribute = entries.some((entry) => entry.output === "attribute");
+  const places = entries.some((entry) => entry.output !== "attribute");
+  if (attribute && places) {
+    const line = entryLines[entries.findIndex((entry) => entry.output === "attribute")] ?? 1;
+    return err(id, line, "a table is either places or attributes", file);
+  }
+  if (single && !attribute) {
+    return err(id, singleLine, "single is only for an attribute generator", file);
   }
   const weighted = entries.some((entry) => entry.weight !== undefined);
   const ranged = entries.some((entry) => entry.range !== undefined);
@@ -236,6 +272,7 @@ function finishTable(
     id,
     ...(name ? { name } : {}),
     license,
+    ...(single ? { single } : {}),
     mode: ranged ? "range" : "weight",
     ...(ranged ? { rangeFaces: Math.max(...entries.map((entry) => entry.range?.[1] ?? 1)) } : {}),
     entries,
@@ -264,6 +301,14 @@ export function loadGeneratorYaml(text: string, file?: string): { ok: true; tabl
   if (typeof license !== "string" || !(GENERATOR_LICENSES as readonly string[]).includes(license)) {
     return err(generatorId, licenseLoc?.line ?? parsed.doc.line, "license must be ORC, own, or user", file);
   }
+  const singleLoc = mapGet(parsed.doc, "single");
+  let single: true | undefined;
+  if (singleLoc) {
+    if (scalar(singleLoc.value) !== true) {
+      return err(generatorId, singleLoc.line, "single must be true", file);
+    }
+    single = true;
+  }
   const nameLoc = mapGet(parsed.doc, "name");
   const nameRaw = scalar(nameLoc?.value);
   let name: string | undefined;
@@ -290,7 +335,7 @@ export function loadGeneratorYaml(text: string, file?: string): { ok: true; tabl
     entries.push(loaded.entry);
     entryLines.push(loaded.line);
   }
-  return finishTable(id, license as GeneratorTable["license"], name, entries, entryLines, file);
+  return finishTable(id, license as GeneratorTable["license"], name, single, singleLoc?.line ?? 1, entries, entryLines, file);
 }
 
 function idFromBroken(text: string): string {
@@ -359,9 +404,18 @@ export function buildGeneratorCatalog(
           continue;
         }
         for (const id of referencedIds(run)) {
+          const line = runLines[entryIndex]?.[runIndex] ?? 1;
           if (!tables.has(id)) {
-            const line = runLines[entryIndex]?.[runIndex] ?? 1;
             return err(table.id, line, `unknown generator ${id}`, files.get(table.id));
+          }
+          const target = tables.get(id);
+          if (target && isAttributeTable(target)) {
+            if (run.deferred === true) {
+              return err(table.id, line, "an attribute result cannot be deferred", files.get(table.id));
+            }
+            if (run.attach === "loose") {
+              return err(table.id, line, "an attribute result cannot be loose", files.get(table.id));
+            }
           }
         }
       }

@@ -1,0 +1,30 @@
+id: attr.npc-eyes
+name: NPC eyes
+license: own
+single: true
+entries:
+  - weight: 3
+    output: attribute
+    name: eye_color
+    value: brown
+    tags: [appearance, visual]
+  - weight: 2
+    output: attribute
+    name: eye_color
+    value: grey
+    tags: [appearance, visual]
+  - weight: 1
+    output: attribute
+    name: eye_color
+    value: green
+    tags: [appearance, visual]
+  - weight: 1
+    output: attribute
+    name: eye_color
+    value: amber
+    tags: [appearance, visual]
+  - weight: 1
+    output: attribute
+    name: eye_color
+    value: pale blue
+    tags: [appearance, visual]

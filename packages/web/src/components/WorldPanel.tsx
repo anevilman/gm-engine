@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { GeneratorListing } from "../api.ts";
-import type { Entity, MapNode, WorldLink, WorldState } from "../model.ts";
+import type { Entity, FeatureAttribute, MapNode, WorldLink, WorldState } from "../model.ts";
 import { findWorldNode, projectWorldTree, type WorldTreeNode } from "../world-tree.ts";
 
 export type LinkingStatus = { running: boolean; done: number; total: number; error?: string };
@@ -248,6 +248,7 @@ function Inspector(props: {
       <Field label="Description" value={record?.description ?? ""} />
       <Field label="Prompt" value={record?.prompt ?? ""} />
       <Field label="Tags" value={(record?.generationTags ?? []).join(", ")} />
+      <Features features={record?.features} />
       <Field label="Visibility" value={record?.visibility ?? ""} />
       <Field label="Placement" value={placementText(record)} />
       <Field label="Details" value={detailText(record)} />
@@ -270,6 +271,23 @@ function DetailStatusLine(props: { status?: DetailItemStatus | null; id: string 
   }
   const summary = [status.name, status.description].filter((part) => part && part.trim().length > 0).join(" — ");
   return summary ? <p className="muted">{summary}</p> : null;
+}
+
+function Features(props: { features?: FeatureAttribute[] }) {
+  const features = props.features ?? [];
+  if (features.length === 0) {
+    return null;
+  }
+  return (
+    <div>
+      <div className="section-label">Features</div>
+      {features.map((feature) => (
+        <p key={feature.id}>
+          {`${feature.name}: ${feature.value}${feature.tags.length > 0 ? ` [${feature.tags.join(", ")}]` : ""}${feature.pinned === true ? " · pinned" : ""}`}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 function detailText(record: MapNode | Entity | undefined): string {

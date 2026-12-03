@@ -94,6 +94,16 @@ export type WorldLink = {
   failures?: LinkFailure[];
 };
 
+export type FeatureAttribute = {
+  id: string;
+  name: string;
+  value: string;
+  tags: string[];
+  sourceGeneratorId?: string;
+  sourceEntryIndex?: number;
+  pinned?: true;
+};
+
 export type Entity = {
   id: string;
   name: string;
@@ -116,6 +126,7 @@ export type Entity = {
   descriptionFromGm?: true;
   linkReview?: LinkReview;
   detailReview?: DetailReview;
+  features?: FeatureAttribute[];
   pins: string[];
   controller: { kind: string; playerId?: string };
   fields: CreatureFields;
@@ -143,6 +154,7 @@ export type MapNode = {
   descriptionFromGm?: true;
   linkReview?: LinkReview;
   detailReview?: DetailReview;
+  features?: FeatureAttribute[];
   grid?: { cols: number; rows: number; squareFt: number; blocked: { x: number; y: number }[] };
   background?: { asset: string };
   notes: { public: string; gm: string };

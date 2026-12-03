@@ -286,6 +286,20 @@ describe("world tree", () => {
     );
     expect(done).toContain("Redetail");
     expect(done).toContain("Millbrook — A quiet mill town.");
+    const featured = sample();
+    const row = featured.maps["hamlet"];
+    if (row) {
+      row.features = [
+        { id: "fea_1", name: "climate", value: "mild and wet", tags: ["climate"], pinned: true },
+        { id: "fea_2", name: "eye_color", value: "grey", tags: ["appearance", "visual"] },
+      ];
+    }
+    const inspector = renderToString(
+      <WorldPanel world={featured} generators={[]} labels={{}} onCreate={() => {}} onLookup={() => {}} selectedKey="hamlet" />,
+    );
+    expect(inspector).toContain("Features");
+    expect(inspector).toContain("climate: mild and wet [climate] · pinned");
+    expect(inspector).toContain("eye_color: grey [appearance, visual]");
   });
 
   test("Detail, Redetail, and Detailing... are the three button states", () => {

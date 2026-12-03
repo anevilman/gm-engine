@@ -94,6 +94,7 @@ export type {
   LinkReview,
   DetailFailure,
   DetailReview,
+  FeatureAttribute,
   WorldLink,
   Location,
   MapId,

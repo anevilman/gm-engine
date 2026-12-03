@@ -1,4 +1,4 @@
-import { mapChildren, type WorldState } from "@gm-engine/core";
+import { mapChildren, type FeatureAttribute, type WorldState } from "@gm-engine/core";
 import { renderFields, yamlScalar, yamlText } from "../prompt/yaml.ts";
 import { hostMapId } from "./order.ts";
 
@@ -162,6 +162,7 @@ function userYaml(state: WorldState, id: string, budget: number, opts: DetailMes
   for (const line of itemFields(state, id)) {
     lines.push(`  ${line}`);
   }
+  lines.push(...featureLines(featuresOf(state, id)));
   const nested = nestAncestors(trimAncestors(ancestorChain(state, id), budget));
   if (nested) {
     lines.push("ancestors:");
@@ -207,6 +208,31 @@ function renderAncestor(node: NestedAncestor, dashIndent: number): string[] {
   if (node.child) {
     lines.push(`${" ".repeat(dashIndent + 2)}children:`);
     lines.push(...renderAncestor(node.child, dashIndent + 4));
+  }
+  return lines;
+}
+
+function featuresOf(state: WorldState, id: string): FeatureAttribute[] {
+  const map = state.maps[id];
+  if (map) {
+    return map.features ?? [];
+  }
+  const entity = state.entities[id];
+  if (!entity || entity.kind === "activity") {
+    return [];
+  }
+  return entity.features ?? [];
+}
+
+/** One line per feature. Omitted when the item has none. Ancestors are not included. */
+function featureLines(features: readonly FeatureAttribute[]): string[] {
+  if (features.length === 0) {
+    return [];
+  }
+  const lines = ["features:"];
+  for (const feature of features) {
+    const tags = feature.tags.length > 0 ? ` [${feature.tags.join(", ")}]` : "";
+    lines.push(`  - ${yamlScalar(feature.name)}: ${yamlText(feature.value)}${tags}`);
   }
   return lines;
 }

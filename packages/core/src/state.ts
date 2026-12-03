@@ -555,6 +555,18 @@ const DetailReviewSchema = z
   })
   .strict();
 
+const FeatureAttributeSchema = z
+  .object({
+    id: z.string().regex(/^fea_[1-9]\d*$/),
+    name: z.string().min(1),
+    value: z.string(),
+    tags: z.array(z.string().min(1)).default([]),
+    sourceGeneratorId: z.string().min(1).optional(),
+    sourceEntryIndex: z.number().int().nonnegative().optional(),
+    pinned: z.literal(true).optional(),
+  })
+  .strict();
+
 const ControllerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("player"), playerId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("gm") }).strict(),
@@ -587,6 +599,7 @@ const EntityCommon = {
   descriptionFromGm: z.literal(true).optional(),
   linkReview: LinkReviewSchema.optional(),
   detailReview: DetailReviewSchema.optional(),
+  features: z.array(FeatureAttributeSchema).optional(),
   location: LocationSchema,
   notes: NotesSchema,
   controller: ControllerSchema,
@@ -657,6 +670,7 @@ export const MapNodeSchema = z
     descriptionFromGm: z.literal(true).optional(),
     linkReview: LinkReviewSchema.optional(),
     detailReview: DetailReviewSchema.optional(),
+    features: z.array(FeatureAttributeSchema).optional(),
     kind: z.enum(MAP_KINDS),
     grid: GridSchema.optional(),
     background: MapBackgroundSchema.optional(),

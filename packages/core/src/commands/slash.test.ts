@@ -196,6 +196,11 @@ describe("parseSlash", () => {
       flagLink: { id: "ent_f", flag: "noCandidate", reason: "none" },
       detailItem: { id: "ent_f" },
       fillDetails: { id: "ent_f", reason: "detail pass" },
+      addFeature: { id: "ent_f", name: "eye_color", value: "grey" },
+      editFeature: { id: "ent_f", featureId: "fea_1", value: "green" },
+      removeFeature: { id: "ent_f", featureId: "fea_1" },
+      pinFeature: { id: "ent_f", featureId: "fea_1" },
+      rerollHost: { id: "ent_f" },
     };
     for (const kind of COMMAND_KINDS) {
       const flipped = kind[0] === kind[0]!.toLowerCase() ? kind.toUpperCase() : kind.toLowerCase();

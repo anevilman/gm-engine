@@ -48,13 +48,15 @@ export type AttachSpec = NonNullable<RunSpec["attach"]>;
 export interface GeneratorEntry {
   weight?: number;
   range?: [number, number];
-  output: "map" | "entity";
-  /** Map kind or entity kind. Default map `site`, entity `npc`. */
+  output: "map" | "entity" | "attribute";
+  /** Map kind or entity kind. Default map `site`, entity `npc`. Absent on an attribute. */
   kind?: string;
   tags: string[];
   name: string;
   description: string;
   prompt: string;
+  /** One string. Present only when `output` is `attribute`. */
+  value?: string;
   run: RunSpec[];
 }
 
@@ -65,6 +67,12 @@ export interface GeneratorTable {
   license: GeneratorLicense;
   /** `weight` or `range`. A table is one or the other, never mixed. */
   mode: "weight" | "range";
+  /**
+   * When true, a roll that would add a second feature of the same name to the
+   * same host is skipped. Absent means features of that name stack.
+   * Only an attribute table may set this.
+   */
+  single?: true;
   /** Highest inclusive range end. Present for dice-range tables. */
   rangeFaces?: number;
   entries: GeneratorEntry[];

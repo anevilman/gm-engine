@@ -1,0 +1,25 @@
+id: attr.npc-height
+name: NPC height
+license: own
+single: true
+entries:
+  - weight: 1
+    output: attribute
+    name: height
+    value: short
+    tags: [appearance, visual]
+  - weight: 2
+    output: attribute
+    name: height
+    value: average
+    tags: [appearance, visual]
+  - weight: 1
+    output: attribute
+    name: height
+    value: tall
+    tags: [appearance, visual]
+  - weight: 1
+    output: attribute
+    name: height
+    value: a head above the crowd
+    tags: [appearance, visual]

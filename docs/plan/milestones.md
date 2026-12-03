@@ -83,12 +83,12 @@ Open questions still in generators.md (tag vocabulary, history dates/participant
 **Goal.** Generated maps and entities carry concrete, rolled details (height, eye color, speech mannerisms, climate) so the detail pass, later image prompts, and later conversations have specifics to work from instead of vague prose.
 
 **Deliverables.**
-- **Stored shape.** A new optional list `features` on both maps and entities (not `attributes`: creatures already use `attributes` for PF2e conditions). Each feature is an object: `{ id, type, name, value, tags, sourceGeneratorId?, sourceEntryIndex?, pinned? }`. `id` is `fea_<n>`, assigned by code. `type` is the slot (`eye_color`, `height`, `mannerism`). `name` is the display label. `value` is one string, never a list. When one feature needs several values, the `features` list holds several objects with the same `name`, one per value. `tags` classifies the feature for consumers (`appearance`, `visual`, `speech`, `conversation`).
-- **Generator output.** A third entry output, `attribute`, beside `map` and `entity`. An attribute entry names `type`, `name`, `value` (one string), optional `tags`, and `weight` like other entries. Running it creates no map or entity: it appends one feature to whatever map or entity ran it (the host of the `run` line). Its `run` line uses the existing compact syntax (`1 attr.npc-eyes`, `1d2 attr.npc-mannerism`, `30% attr.npc-scar`, `unique`). An attribute result cannot be `as loose` or deferred; the loader rejects those.
-- **Duplicates.** The existing `unique` modifier only stops the same entry repeating. For a type that should hold one value (for example `eye_color`), the attribute generator sets `single: true` at the generator level. A roll that would add a second feature of a single type to the same host is skipped. Default: features of the same name stack as separate objects, each with its own value.
+- **Stored shape.** A new optional list `features` on both maps and entities (not `attributes`: creatures already use `attributes` for PF2e conditions). Each feature is an object: `{ id, name, value, tags, sourceGeneratorId?, sourceEntryIndex?, pinned? }`. `id` is `fea_<n>`, assigned by code. `name` is the feature (`eye_color`, `height`, `mannerism`). There is no separate `type`. `value` is one string, never a list. When one feature needs several values, the `features` list holds several objects with the same `name`, one per value. `tags` classifies the feature for consumers (`appearance`, `visual`, `speech`, `conversation`).
+- **Generator output.** A third entry output, `attribute`, beside `map` and `entity`. An attribute entry names `name`, `value` (one string), optional `tags`, and `weight` like other entries. Running it creates no map or entity: it appends one feature to whatever map or entity ran it (the host of the `run` line). Its `run` line uses the existing compact syntax (`1 attr.npc-eyes`, `1d2 attr.npc-mannerism`, `30% attr.npc-scar`, `unique`). An attribute result cannot be `as loose` or deferred; the loader rejects those.
+- **Duplicates.** The existing `unique` modifier only stops the same entry repeating. For a name that should hold one value (for example `eye_color`), the attribute generator sets `single: true` at the generator level. A roll that would add a second feature with that name to the same host is skipped. Default: features of the same name stack as separate objects, each with its own value.
 - **Pins.** A feature is pinned with `pinned: true` on the feature itself, so maps and entities work the same way (maps have no `pins` list today). A reroll of the host keeps pinned features and replaces the rest. GM-edited feature values are pinned automatically.
 - **Commands.** Generator writes are logged engine events with the dice, so replay reproduces the same features. The GM can add, edit, remove, and pin a feature by command (GM-only). The AI never writes features directly.
-- **Detail pass.** The detail user message gets a `features:` section for the item: one line per feature, `type: value` plus its tags, omitted when empty. The system prompt text is unchanged. Every detail call includes this section, including Redetail. Ancestors' features are not included (token budget).
+- **Detail pass.** The detail user message gets a `features:` section for the item: one line per feature, `name: value` plus its tags, omitted when empty. The system prompt text is unchanged. Every detail call includes this section, including Redetail. Ancestors' features are not included (token budget).
 - **Starter content.** A few attribute generators for NPCs (`attr.npc-eyes`, `attr.npc-height`, `attr.npc-mannerism`) and one for regions (`attr.region-climate`), wired into the existing NPC and region `run` lists. License `own`.
 - `SCHEMA_VERSION` bumps from 18 to 19 (no migrations or aliases).
 
@@ -101,19 +101,16 @@ license: own
 entries:
   - weight: 2
     output: attribute
-    type: mannerism
     name: Mannerism
     value: clips his sentences
     tags: [speech, conversation]
   - weight: 1
     output: attribute
-    type: mannerism
     name: Mannerism
     value: repeats the last word you said
     tags: [speech, conversation]
   - weight: 1
     output: attribute
-    type: mannerism
     name: Mannerism
     value: smiles before answering
     tags: [speech, conversation]
@@ -129,7 +126,7 @@ Parent entry calling it:
       - "30% attr.npc-scar"
 ```
 
-**Exit.** A fixture world with a fixed seed gives NPCs and regions the same features every run. An attribute entry creates no map or entity. A `value` that is a list is rejected by the loader. Two features with the same name on one host are both stored. A second feature of a `single: true` type on the same host is skipped. A pinned feature survives a reroll of its host. The detail prompt for an item with features includes the `features:` section, and an item without features omits it. Replay and rewind never call the model. Schema 18 campaigns open as `unsupportedSchema`.
+**Exit.** A fixture world with a fixed seed gives NPCs and regions the same features every run. An attribute entry creates no map or entity. A `value` that is a list is rejected by the loader. Two features with the same name on one host are both stored. A second feature with a `single: true` name on the same host is skipped. A pinned feature survives a reroll of its host. The detail prompt for an item with features includes the `features:` section, and an item without features omits it. Replay and rewind never call the model. Schema 18 campaigns open as `unsupportedSchema`.
 
 ## M13 — History and the calendar
 **Goal.** The world has a past and a scheduled future, tracked in days.
